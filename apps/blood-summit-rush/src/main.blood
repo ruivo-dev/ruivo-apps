@@ -1,0 +1,760 @@
+// BLOOD // SUMMIT RUSH — the whole game simulation lives in this file and
+// compiles to a dependency-free WebAssembly core. The browser host only feeds
+// input, ticks this state machine and renders the snapshot it writes out.
+namespace summit
+
+const FINISH_Z: f32 = -9000.0
+const RING_COUNT: u64 = 40
+const OBS_COUNT: u64 = 52
+
+const EV_RING: u32 = 1
+const EV_RISKY: u32 = 2
+const EV_BOOST: u32 = 4
+const EV_LANDMARK: u32 = 8
+const EV_LINE: u32 = 16
+const EV_TRICK: u32 = 32
+const EV_CRASH: u32 = 64
+const EV_SURGE: u32 = 128
+const EV_FINISH: u32 = 256
+const EV_LOWTRICK: u32 = 512
+const EV_COMBO: u32 = 1024
+const EV_NEAR: u32 = 2048
+
+// Input bits sent by the host.
+const IN_TUCK: u32 = 1
+const IN_FLARE: u32 = 2
+const IN_ROLL_L: u32 = 4
+const IN_ROLL_R: u32 = 8
+const IN_FLIP_F: u32 = 16
+const IN_FLIP_B: u32 = 32
+
+@derive(Copy)
+pub struct Ring {
+    x: f32
+    y: f32
+    z: f32
+    r: f32
+    kind: u32
+}
+
+@derive(Copy)
+pub struct Obs {
+    x: f32
+    y: f32
+    z: f32
+    r: f32
+    top: f32
+    phase: f32
+    spin: f32
+    kind: u32
+}
+
+@derive(Copy)
+pub struct Game {
+    x: f32
+    y: f32
+    z: f32
+    yaw: f32
+    pitch: f32
+    roll: f32
+    speed: f32
+    prev_z: f32
+    mode: u32
+    run_time: f32
+    ring_next: u32
+    ring_line: u32
+    chain: u32
+    chain_t: f32
+    max_dist: f32
+    bonus: f32
+    skim_score: f32
+    prox: f32
+    surge: f32
+    surge_t: f32
+    boost_t: f32
+    trick_active: bool
+    trick_type: u32
+    trick_dir: f32
+    trick_time: f32
+    recover: f32
+    queued_type: u32
+    queued_dir: f32
+    queued_t: f32
+    trick_chain: u32
+    trick_combo_t: f32
+    last_trick_key: f32
+    same_trick: u32
+    rings_count: u32
+    crash_kind: u32
+    best_trick: f32
+    event_value: f32
+    low_tricks: u32
+    rings_raw: u32
+    trick_angle: f32
+    trick_flash: f32
+}
+
+// ---------------------------------------------------------------- terrain
+// These functions are mirrored in the WebGL terrain raymarcher.
+
+pub fn center_x(z: f32) -> f32 {
+    std.f32.sin(z * 0.0013) * 88.0 + std.f32.sin(z * 0.0031 + 1.2) * 34.0
+}
+
+pub fn base_y(z: f32) -> f32 {
+    1500.0 + z * 0.088
+}
+
+pub fn terrain_y(x: f32, z: f32) -> f32 {
+    let c = center_x(z)
+    let d = std.f32.abs(x - c)
+    let var = std.f32.sin(z * 0.006) * 16.0 + std.f32.sin(x * 0.013 + z * 0.004) * 10.0
+    let wall = 0.00065 * d * d + 0.09 * d
+    let ridge = std.f32.sin(x * 0.0045 + z * 0.0032) * 55.0 * std.f32.smoothstep(100.0, 520.0, d)
+        + std.f32.sin(x * 0.011 - z * 0.006) * 22.0 * std.f32.smoothstep(40.0, 240.0, d)
+    base_y(z) + var + wall + ridge
+}
+
+// ---------------------------------------------------------------- world objects
+
+pub fn ring_at(i: u64) -> Ring {
+    let z = -220.0 - i.to_f32() * 230.0
+    let c = center_x(z)
+    let fi = i.to_f32()
+    let x = c + std.f32.sin(fi * 2.17 + 0.6) * 105.0
+    let ybase = terrain_y(x, z)
+    let kind = if i % 11 == 5u64 { 3u32 } else if i % 6 == 4u64 { 1u32 } else if i % 5 == 3u64 { 2u32 } else { 0u32 }
+    if kind == 3u32 {
+        let lx = c + std.f32.sin(fi * 1.3) * 40.0
+        Ring { x: lx, y: terrain_y(lx, z) + 138.0, z, r: 23.0, kind }
+    } else if kind == 1u32 {
+        Ring { x, y: ybase + 42.0 + std.f32.sin(fi * 0.7) * 14.0, z, r: 9.5, kind }
+    } else if kind == 2u32 {
+        Ring { x, y: ybase + 112.0 + std.f32.cos(fi * 1.7) * 34.0, z, r: 12.5, kind }
+    } else {
+        Ring { x, y: ybase + 96.0 + std.f32.sin(fi * 1.31) * 38.0, z, r: 13.5, kind }
+    }
+}
+
+pub fn obs_at(i: u64) -> Obs {
+    let z = -130.0 - i.to_f32() * 172.0
+    let c = center_x(z)
+    let fi = i.to_f32()
+    if i % 5 == 2u64 || i % 7 == 3u64 {
+        let x = c + std.f32.sin(fi * 1.9 + 0.4) * 118.0
+        let y = terrain_y(x, z) + 108.0 + std.f32.sin(fi * 1.1) * 42.0
+        let r = 32.0 + (i % 3u64).to_f32() * 6.0
+        Obs { x, y, z, r, top: 0.0, phase: fi * 1.37, spin: (1.3 + (i % 2u64).to_f32() * 0.5) * (if i % 4 == 1u64 { -1.0 } else { 1.0 }), kind: 1u32 }
+    } else {
+        let x = c + std.f32.sin(fi * 2.3 + 1.1) * 150.0
+        let top = 92.0 + std.f32.sin(fi * 1.7 + 0.4) * 42.0 + (i % 3u64).to_f32() * 22.0
+        Obs { x, y: terrain_y(x, z), z, r: 13.0 + (i % 4u64).to_f32() * 5.0, top, phase: 0.0, spin: 0.0, kind: 0u32 }
+    }
+}
+
+// ---------------------------------------------------------------- state io
+
+priv fn load_state(s: [f32]) -> Game {
+    Game {
+        x: s[0], y: s[1], z: s[2], yaw: s[3], pitch: s[4], roll: s[5], speed: s[6], prev_z: s[7],
+        mode: s[8].to_u32(), run_time: s[9], ring_next: s[10].to_u32(), ring_line: s[11].to_u32(),
+        chain: s[12].to_u32(), chain_t: s[13], max_dist: s[14], bonus: s[15], skim_score: s[16],
+        prox: s[17], surge: s[18], surge_t: s[19], boost_t: s[20],
+        trick_active: s[21] > 0.5, trick_type: s[22].to_u32(), trick_dir: s[23], trick_time: s[24],
+        recover: s[25], queued_type: s[26].to_u32(), queued_dir: s[27], queued_t: s[28],
+        trick_chain: s[29].to_u32(), trick_combo_t: s[30], last_trick_key: s[31],
+        same_trick: s[32].to_u32(), rings_count: s[33].to_u32(), crash_kind: s[34].to_u32(),
+        best_trick: s[35], event_value: s[36], low_tricks: s[37].to_u32(), rings_raw: s[38].to_u32(),
+        trick_angle: s[39], trick_flash: s[40],
+    }
+}
+
+priv fn save_state(g: Game, mut s: [f32]) {
+    s[0] = g.x; s[1] = g.y; s[2] = g.z; s[3] = g.yaw; s[4] = g.pitch; s[5] = g.roll; s[6] = g.speed; s[7] = g.prev_z;
+    s[8] = g.mode.to_f32(); s[9] = g.run_time; s[10] = g.ring_next.to_f32(); s[11] = g.ring_line.to_f32();
+    s[12] = g.chain.to_f32(); s[13] = g.chain_t; s[14] = g.max_dist; s[15] = g.bonus; s[16] = g.skim_score;
+    s[17] = g.prox; s[18] = g.surge; s[19] = g.surge_t; s[20] = g.boost_t;
+    s[21] = if g.trick_active { 1.0 } else { 0.0 };
+    s[22] = g.trick_type.to_f32(); s[23] = g.trick_dir; s[24] = g.trick_time; s[25] = g.recover;
+    s[26] = g.queued_type.to_f32(); s[27] = g.queued_dir; s[28] = g.queued_t;
+    s[29] = g.trick_chain.to_f32(); s[30] = g.trick_combo_t; s[31] = g.last_trick_key;
+    s[32] = g.same_trick.to_f32(); s[33] = g.rings_count.to_f32(); s[34] = g.crash_kind.to_f32();
+    s[35] = g.best_trick; s[36] = g.event_value; s[37] = g.low_tricks.to_f32(); s[38] = g.rings_raw.to_f32();
+    s[39] = g.trick_angle; s[40] = g.trick_flash;
+}
+
+priv fn fresh_game() -> Game {
+    let start_x = center_x(0.0)
+    let start_y = terrain_y(start_x, 0.0) + 250.0
+    Game {
+        x: start_x, y: start_y, z: 0.0, yaw: 0.0, pitch: -0.08, roll: 0.0, speed: 46.0, prev_z: 0.0,
+        mode: 1u32, run_time: 0.0, ring_next: 0u32, ring_line: 0u32, chain: 0u32, chain_t: 0.0,
+        max_dist: 0.0, bonus: 0.0, skim_score: 0.0, prox: 1.0, surge: 0.0, surge_t: 0.0, boost_t: 0.0,
+        trick_active: false, trick_type: 0u32, trick_dir: 0.0, trick_time: 0.0, recover: 0.0,
+        queued_type: 0u32, queued_dir: 0.0, queued_t: 0.0, trick_chain: 0u32, trick_combo_t: 0.0,
+        last_trick_key: 0.0, same_trick: 0u32, rings_count: 0u32, crash_kind: 0u32, best_trick: 0.0,
+        event_value: 0.0, low_tricks: 0u32, rings_raw: 0u32, trick_angle: 0.0, trick_flash: 0.0,
+    }
+}
+
+priv fn idle_game(t: f32) -> Game {
+    let z = -((t * 42.0) % 8600.0)
+    let x = center_x(z) + std.f32.sin(t * 0.31) * 74.0
+    let y = terrain_y(x, z) + 175.0 + std.f32.sin(t * 0.53) * 34.0
+    Game {
+        x, y, z, yaw: std.f32.sin(t * 0.27) * 0.12, pitch: -0.06 + std.f32.sin(t * 0.4) * 0.03,
+        roll: std.f32.sin(t * 0.47) * 0.28, speed: 46.0, prev_z: z, mode: 0u32, run_time: t,
+        ring_next: 0u32, ring_line: 0u32, chain: 0u32, chain_t: 0.0, max_dist: 0.0, bonus: 0.0,
+        skim_score: 0.0, prox: 1.0, surge: 0.0, surge_t: 0.0, boost_t: 0.0, trick_active: false,
+        trick_type: 0u32, trick_dir: 0.0, trick_time: 0.0, recover: 0.0, queued_type: 0u32,
+        queued_dir: 0.0, queued_t: 0.0, trick_chain: 0u32, trick_combo_t: 0.0, last_trick_key: 0.0,
+        same_trick: 0u32, rings_count: 0u32, crash_kind: 0u32, best_trick: 0.0, event_value: 0.0,
+        low_tricks: 0u32, rings_raw: 0u32, trick_angle: 0.0, trick_flash: 0.0,
+    }
+}
+
+pub fn total_score(g: Game) -> f32 {
+    g.max_dist + g.bonus + g.skim_score
+}
+
+pub fn altitude_of(g: Game) -> f32 {
+    g.y - terrain_y(g.x, g.z)
+}
+
+// ---------------------------------------------------------------- tricks
+
+priv fn start_trick(mut g: Game, typ: u32, dir: f32) {
+    g.trick_active = true
+    g.trick_type = typ
+    g.trick_dir = dir
+    g.trick_time = 0.0
+    g.queued_type = 0u32
+    g.queued_t = 0.0
+    // Recovery is deliberately NOT cleared: queued chains carry the cost.
+}
+
+priv fn queue_trick(mut g: Game, typ: u32, dir: f32) {
+    if g.trick_active {
+        g.queued_type = typ
+        g.queued_dir = dir
+        g.queued_t = 0.9
+    } else {
+        start_trick(mut g, typ, dir)
+    }
+}
+
+priv fn finish_trick(mut g: Game, events: u32) -> u32 {
+    let alt = altitude_of(g)
+    let low = alt < 36.0
+    let combo = g.trick_combo_t > 0.0
+    if combo { g.trick_chain += 1u32 } else { g.trick_chain = 1u32 }
+    let mult = std.f32.min(g.trick_chain.to_f32(), 4.0)
+    g.trick_combo_t = 1.4
+    let key = g.trick_type.to_f32() * 10.0 + g.trick_dir
+    if key == g.last_trick_key { g.same_trick += 1u32 } else { g.same_trick = 0u32 }
+    let variety = std.f32.pow(0.5, g.same_trick.to_f32())
+    let combo_mult = if combo { 2.0 } else { 1.0 }
+    let risk = if low { 1.5 } else { 1.0 }
+    let pts = std.f32.round((120.0 + g.speed * 2.0) * mult * g.prox * combo_mult * variety * risk)
+    g.bonus += pts
+    g.best_trick = std.f32.max(g.best_trick, pts)
+    g.last_trick_key = key
+    g.event_value = pts
+    if low { g.low_tricks += 1u32 }
+    g.recover = 1.0
+    let ev = events | EV_TRICK
+    if low { ev |= EV_LOWTRICK }
+    if combo { ev |= EV_COMBO }
+    ev
+}
+
+// ---------------------------------------------------------------- reset / tick
+
+@export("reset")
+pub fn reset(mut state: [f32]) {
+    let g = fresh_game()
+    save_state(g, mut state)
+}
+
+@export("to_menu")
+pub fn to_menu(mut state: [f32]) {
+    let g = idle_game(0.0)
+    save_state(g, mut state)
+}
+
+/// Advance one frame. Returns event bits and writes the render packet.
+@export("tick")
+pub fn tick(mut state: [f32], input: u32, ax: f32, ay: f32, dt_raw: f32, mut out: [f32]) -> u32 {
+    let dt = std.f32.clamp(dt_raw, 0.0, 0.05)
+    let g = load_state(state)
+    let events: u32 = 0u32
+    g.event_value = 0.0
+    g.trick_flash = std.f32.max(0.0, g.trick_flash - dt * 4.0)
+
+    if g.mode == 0u32 {
+        let idle = idle_game(g.run_time + dt)
+        save_state(idle, mut state)
+        emit(idle, mut out, 0u32)
+        return 0u32
+    }
+    if g.mode != 1u32 {
+        save_state(g, mut state)
+        emit(g, mut out, 0u32)
+        return 0u32
+    }
+
+    g.run_time += dt
+    g.prev_z = g.z
+    g.recover = std.f32.max(0.0, g.recover - dt)
+    g.chain_t = std.f32.max(0.0, g.chain_t - dt)
+    if g.chain_t <= 0.0 { g.chain = 0u32 }
+    g.trick_combo_t = std.f32.max(0.0, g.trick_combo_t - dt)
+    if g.trick_combo_t <= 0.0 { g.trick_chain = 0u32 }
+    if g.queued_type != 0u32 {
+        g.queued_t -= dt
+        if g.queued_t <= 0.0 { g.queued_type = 0u32 }
+    }
+    if !g.trick_active && g.queued_type != 0u32 {
+        let qt = g.queued_type
+        let qd = g.queued_dir
+        start_trick(mut g, qt, qd)
+    }
+
+    // Buffered trick input from the host's one-shot bits.
+    let want_roll: f32 = if input & IN_ROLL_L != 0u32 { -1.0 } else if input & IN_ROLL_R != 0u32 { 1.0 } else { 0.0 }
+    if want_roll != 0.0 { queue_trick(mut g, 1u32, want_roll) }
+    let want_flip: f32 = if input & IN_FLIP_F != 0u32 { -1.0 } else if input & IN_FLIP_B != 0u32 { 1.0 } else { 0.0 }
+    if want_flip != 0.0 { queue_trick(mut g, 2u32, want_flip) }
+
+    let tuck = input & IN_TUCK != 0u32
+    let flare = input & IN_FLARE != 0u32
+    let tri = ax.clamp(-1.0, 1.0)
+    let pti = ay.clamp(-1.0, 1.0)
+
+    // Attitude: roll banks, pitch pulls up / dives.
+    let target_roll = tri * 0.86
+    let neutral = -0.12 + (if tuck { -0.16 } else { 0.0 }) + (if flare { 0.22 } else { 0.0 })
+    let target_pitch = if pti >= 0.0 {
+        neutral + pti * (0.85 - neutral)
+    } else {
+        neutral + pti * (neutral + 1.15)
+    }
+    g.roll += (target_roll - g.roll) * (1.0 - std.f32.exp(-7.0 * dt))
+    let pitch_step = (target_pitch - g.pitch) * (1.0 - std.f32.exp(-4.2 * dt))
+    let rate = if target_pitch < g.pitch { 2.0 } else { 1.6 }
+    g.pitch += std.f32.clamp(pitch_step, -rate * dt, rate * dt)
+    if g.boost_t > 0.0 {
+        g.boost_t -= dt
+        g.pitch = std.f32.min(0.85, g.pitch + 1.7 * dt)
+        g.speed = std.f32.min(g.speed + 30.0 * dt, 152.0)
+    }
+    g.pitch = g.pitch.clamp(-1.15, 0.85)
+
+    // Active trick advances and couples into the flight path.
+    let coupling_x: f32 = 0.0
+    let coupling_y: f32 = 0.0
+    let coupling_speed: f32 = 0.0
+    if g.trick_active {
+        g.trick_time += dt
+        let dur = 0.55
+        let u = std.f32.min(1.0, g.trick_time / dur)
+        let k = std.f32.sin(u * 3.14159265)
+        let ease = 1.0 - std.f32.pow(1.0 - u, 3.0)
+        g.trick_angle = g.trick_dir * 6.2831853 * ease
+        if g.trick_type == 2u32 {
+            coupling_y = g.trick_dir * 0.26 * k
+            coupling_speed = -g.trick_dir * 3.2 * k
+        } else {
+            coupling_x = g.trick_dir * 0.20 * k
+        }
+        if u >= 1.0 {
+            g.trick_active = false
+            g.trick_angle = 0.0
+            g.trick_flash = 1.0
+            events = finish_trick(mut g, events)
+        }
+    }
+
+    // Stall factor and yaw from banked roll (reduced while recovering).
+    let stall_now = std.f32.clamp((26.0 - g.speed) / 16.0, 0.0, 1.0)
+    let speed_factor = std.f32.clamp(g.speed / 55.0, 0.55, 1.35)
+    let recover_turn = if g.recover > 0.0 { 0.68 } else { 1.0 }
+    g.yaw += g.roll * 0.95 * speed_factor * (1.0 - stall_now * 0.7) * recover_turn * dt
+
+    let cp = std.f32.cos(g.pitch)
+    let fx = std.f32.sin(g.yaw) * cp
+    let fy = std.f32.sin(g.pitch)
+    let fz = -std.f32.cos(g.yaw) * cp
+
+    // Energy glide.
+    let grav_along = 9.81 * -fy
+    let drag: f32 = 0.0005
+    let grav: f32 = 1.0
+    if tuck { drag *= 0.60; grav *= 1.30 }
+    if flare { drag *= 1.55; grav *= 0.45 }
+    if g.trick_active { drag *= 0.90 }
+    if g.recover > 0.0 { drag *= 1.30 }
+    g.speed += (grav_along * grav - drag * g.speed * g.speed) * dt
+    let cap = (if tuck { 118.0 * 1.08 } else { 118.0 }) + (if g.surge_t > 0.0 { 26.0 } else { 0.0 })
+    g.speed = g.speed.clamp(10.0, cap)
+
+    // Boost gate kick.
+    if g.boost_t > 0.0 {
+        g.speed = std.f32.min(g.speed + 12.0 * dt, 152.0)
+    }
+
+    // Surge: charged by flow, automatic burst at full.
+    if g.surge_t <= 0.0 && g.surge >= 1.0 {
+        g.surge_t = 2.2
+        events |= EV_SURGE
+    }
+    if g.surge_t > 0.0 {
+        g.surge_t -= dt
+        g.speed = std.f32.min(g.speed + 24.0 * dt, 155.0)
+        if g.surge_t <= 0.0 { g.surge = 0.0 }
+    } else if g.boost_t <= 0.0 {
+        g.surge = std.f32.max(0.0, g.surge - 0.25 * dt)
+    }
+
+    // Nose sag while stalled.
+    if stall_now > 0.0 {
+        fy -= stall_now * 1.1
+    }
+    // Path couplings from the trick.
+    fx += coupling_x
+    fy += coupling_y
+    g.speed = std.f32.max(10.0, g.speed + coupling_speed * dt)
+    let fl = std.f32.sqrt(fx * fx + fy * fy + fz * fz)
+    let inv = if fl > 0.0001 { 1.0 / fl } else { 1.0 }
+    fx *= inv
+    fy *= inv
+    fz *= inv
+
+    g.x += fx * g.speed * dt
+    g.y += fy * g.speed * dt
+    g.z += fz * g.speed * dt
+
+    // Mountain crosswind: slow lateral push that grows with speed.
+    let wind_phase = g.z * 0.0024 + 0.7
+    let wind = std.f32.sin(wind_phase) * 0.65 + std.f32.sin(wind_phase * 0.47 + 2.0) * 0.35
+    g.x += wind * 2.4 * dt * (0.4 + g.speed / 110.0)
+
+    // Stay inside the corridor (soft invisible boundary high on the walls).
+    let cx = center_x(g.z)
+    let off = g.x - cx
+    if off > 260.0 { g.x = cx + 260.0 }
+    if off < -260.0 { g.x = cx - 260.0 }
+
+    // Terrain collision.
+    let ground = terrain_y(g.x, g.z)
+    let alt = g.y - ground
+    if alt < 3.0 {
+        g.mode = 2u32
+        g.crash_kind = 0u32
+        g.speed = 0.0
+        events |= EV_CRASH
+        save_state(g, mut state)
+        emit(g, mut out, events)
+        return events
+    }
+
+    // Proximity / low-line model.
+    let prox_t = std.f32.clamp(1.0 - alt / 100.0, 0.0, 1.0)
+    g.prox = 1.0 + prox_t * 2.0
+    let skim = if alt < 22.0 && g.speed > 34.0 { std.f32.clamp(1.0 - alt / 22.0, 0.0, 1.0) } else { 0.0 }
+    if skim > 0.0 {
+        g.speed = std.f32.min(g.speed + 16.0 * skim * dt, 118.0 * 1.2 + if g.surge_t > 0.0 { 26.0 } else { 0.0 })
+        g.skim_score += g.speed * dt * skim * 0.6
+        g.surge = std.f32.min(1.0, g.surge + dt * 0.9 * skim)
+    }
+
+    // Rings: pass / miss detection at plane crossing.
+    if g.ring_next < RING_COUNT.to_u32() {
+        let r = ring_at(g.ring_next.to_u64())
+        if g.prev_z > r.z && g.z <= r.z {
+            let dx = g.x - r.x
+            let dy = g.y - r.y
+            let hit = dx * dx + dy * dy <= r.r * r.r
+            if hit {
+                g.rings_count += 1u32
+                g.ring_line += 1u32
+                g.chain_t = 5.0
+                g.chain += 1u32
+                let mult = 1.0 + std.f32.min(g.chain.to_f32(), 8.0) * 0.25
+                let base = if r.kind == 3u32 { 1000.0 } else if r.kind == 1u32 { 500.0 } else { 250.0 }
+                let pts = std.f32.round(base * mult * g.prox)
+                g.bonus += pts
+                g.event_value = pts
+                events |= EV_RING
+                if r.kind == 1u32 {
+                    events |= EV_RISKY
+                    g.surge = std.f32.min(1.0, g.surge + 0.16)
+                } else if r.kind == 2u32 {
+                    events |= EV_BOOST
+                    g.boost_t = 0.9
+                    g.speed = std.f32.min(g.speed + 12.0, 150.0)
+                    g.surge = std.f32.min(1.0, g.surge + 0.12)
+                } else if r.kind == 3u32 {
+                    events |= EV_LANDMARK
+                    g.surge = std.f32.min(1.0, g.surge + 0.25)
+                } else {
+                    g.surge = std.f32.min(1.0, g.surge + 0.08)
+                }
+                if g.ring_line >= 5u32 {
+                    let line_pts = std.f32.round(1000.0 * mult * g.prox)
+                    g.bonus += line_pts
+                    g.ring_line = 0u32
+                    g.surge = std.f32.min(1.0, g.surge + 0.12)
+                    events |= EV_LINE
+                    g.event_value = line_pts
+                }
+            } else {
+                g.ring_line = 0u32
+                g.chain = 0u32
+                g.chain_t = 0.0
+            }
+            g.ring_next += 1u32
+        }
+    }
+
+    // Obstacles: pillars and spinning rotors.
+    for i in 0..OBS_COUNT {
+        let o = obs_at(i)
+        if std.f32.abs(g.z - o.z) > 30.0 { continue }
+        let dx = g.x - o.x
+        let dz = g.z - o.z
+        if o.kind == 0u32 {
+            if dx * dx + dz * dz < o.r * o.r && g.y < o.y + o.top {
+                g.mode = 2u32
+                g.crash_kind = 1u32
+                g.speed = 0.0
+                events |= EV_CRASH
+                save_state(g, mut state)
+                emit(g, mut out, events)
+                return events
+            }
+            // Near-miss reward on the plane crossing.
+            if g.prev_z > o.z && g.z <= o.z {
+                let rr = dx * dx
+                if rr > (o.r * 1.15) * (o.r * 1.15) && rr < (o.r * 2.3) * (o.r * 2.3) && g.y < o.y + o.top + 30.0 {
+                    g.bonus += std.f32.round(60.0 * g.prox)
+                    g.surge = std.f32.min(1.0, g.surge + 0.05)
+                    events |= EV_NEAR
+                    g.event_value = 60.0 * g.prox
+                }
+            }
+        } else {
+            if std.f32.abs(g.z - o.z) < 7.5 {
+                let py = g.y - o.y
+                let d2 = dx * dx + py * py
+                if d2 < o.r * o.r {
+                    let ang0 = o.phase + g.run_time * o.spin
+                    let k = 0u32
+                    while k < 3u32 {
+                        let ang = ang0 + k.to_f32() * 2.0943951
+                        let bx = std.f32.cos(ang) * o.r
+                        let by = std.f32.sin(ang) * o.r
+                        let u = std.f32.clamp((dx * bx + py * by) / (o.r * o.r), 0.0, 1.0)
+                        let ex = dx - bx * u
+                        let ey = py - by * u
+                        if ex * ex + ey * ey < 49.0 {
+                            g.mode = 2u32
+                            g.crash_kind = 2u32
+                            g.speed = 0.0
+                            events |= EV_CRASH
+                            save_state(g, mut state)
+                            emit(g, mut out, events)
+                            return events
+                        }
+                        k += 1u32
+                    }
+                }
+            }
+        }
+    }
+
+    // Finish line.
+    if g.z <= FINISH_Z {
+        g.mode = 3u32
+        g.max_dist = std.f32.max(g.max_dist, -g.z)
+        events |= EV_FINISH
+        save_state(g, mut state)
+        emit(g, mut out, events)
+        return events
+    }
+
+    g.max_dist = std.f32.max(g.max_dist, -g.z)
+    save_state(g, mut state)
+    emit(g, mut out, events)
+    events
+}
+
+// ---------------------------------------------------------------- render packet
+
+priv fn put(mut out: [f32], i: u64, v: f32) {
+    if i < out.len() { out[i] = v }
+}
+
+priv fn emit(g: Game, mut out: [f32], events: u32) {
+    if out.len() < 256u64 { return }
+    out[0] = g.mode.to_f32()
+    out[1] = g.x; out[2] = g.y; out[3] = g.z
+    out[4] = g.yaw; out[5] = g.pitch; out[6] = g.roll
+    out[7] = g.speed
+    out[8] = altitude_of(g)
+    out[9] = g.surge
+    out[10] = g.surge_t
+    out[11] = total_score(g)
+    out[12] = g.max_dist
+    out[13] = g.rings_count.to_f32()
+    out[14] = g.chain.to_f32()
+    out[15] = g.ring_line.to_f32()
+    out[16] = g.run_time
+    out[17] = g.boost_t
+    out[18] = g.trick_type.to_f32()
+    out[19] = g.trick_angle
+    out[20] = g.recover
+    out[21] = g.prox
+    out[22] = events.to_f32()
+    out[23] = g.event_value
+    out[24] = g.crash_kind.to_f32()
+    out[25] = if g.trick_active { 1.0 } else { 0.0 }
+    out[26] = g.trick_time
+    out[27] = g.trick_dir
+    out[28] = g.trick_chain.to_f32()
+    out[29] = g.trick_combo_t
+    out[30] = g.trick_flash
+    out[31] = g.ring_next.to_f32()
+
+    // 16 upcoming rings: [x, y, z, radius, kind, is_next]
+    let count = 0u64
+    let i = g.ring_next.to_u64()
+    while i < RING_COUNT && count < 16u64 {
+        let r = ring_at(i)
+        if r.z > g.z - 6.0 { i += 1u64; continue }
+        if r.z < g.z - 1900.0 { break }
+        let off = 32u64 + count * 6u64
+        out[off] = r.x; out[off + 1u64] = r.y; out[off + 2u64] = r.z
+        out[off + 3u64] = r.r; out[off + 4u64] = r.kind.to_f32()
+        out[off + 5u64] = if count == 0u64 { 1.0 } else { 0.0 }
+        count += 1u64
+        i += 1u64
+    }
+
+    // 16 upcoming obstacles: [x, y, z, radius, kind, param]
+    let oc = 0u64
+    for j in 0..OBS_COUNT {
+        if oc >= 16u64 { break }
+        let o = obs_at(j)
+        if o.z > g.z + 30.0 || o.z < g.z - 1700.0 { continue }
+        let off = 128u64 + oc * 6u64
+        out[off] = o.x; out[off + 1u64] = o.y; out[off + 2u64] = o.z
+        out[off + 3u64] = o.r; out[off + 4u64] = o.kind.to_f32()
+        out[off + 5u64] = if o.kind == 1u32 {
+            o.phase + g.run_time * o.spin
+        } else {
+            o.top
+        }
+        oc += 1u64
+    }
+}
+
+pub fn boot() {}
+
+// ---------------------------------------------------------------- tests
+
+test "terrain valley is deep in the middle and climbs at the walls" {
+    let z = -1200.0
+    let c = center_x(z)
+    let mid = terrain_y(c, z)
+    let wall = terrain_y(c + 600.0, z)
+    assert wall > mid + 200.0
+}
+
+test "glide: dive accelerates, flare bleeds speed" {
+    let s = [0.0f32; 64]
+    reset(mut s)
+    let o = [0.0f32; 256]
+    // Dive: pull nose down hard.
+    let ev1 = tick(mut s, 0u32, 0.0, -1.0, 0.03, mut o)
+    assert ev1 == 0u32
+    let v0 = o[7]
+    for _ in 0..20 { let _ = tick(mut s, 0u32, 0.0, -1.0, 0.03, mut o) }
+    let v_dive = o[7]
+    assert v_dive > v0
+    // Flare in a fresh run: nose up + airbrake slows down.
+    let s2 = [0.0f32; 64]
+    reset(mut s2)
+    let before = o[7]
+    for _ in 0..20 { let _ = tick(mut s2, 2u32, 0.0, 1.0, 0.03, mut o) }
+    assert o[7] < 46.0
+    let _ = before
+}
+
+test "rings: flying through the first ring scores and events" {
+    let s = [0.0f32; 64]
+    reset(mut s)
+    let r = ring_at(0u64)
+    // Place the player just ahead of the ring on its line.
+    s[0] = r.x; s[1] = r.y; s[2] = r.z + 2.0; s[3] = 0.0; s[4] = 0.0; s[5] = 0.0; s[6] = 60.0
+    let o = [0.0f32; 256]
+    let ev = tick(mut s, 0u32, 0.0, 0.0, 0.05, mut o)
+    assert ev & EV_RING != 0u32
+    assert o[13] == 1.0
+    assert o[11] > 200.0
+}
+
+test "trick scores, couples the path, and carries recovery into chains" {
+    let s = [0.0f32; 64]
+    reset(mut s)
+    let o = [0.0f32; 256]
+    let x0 = s[0]
+    let ev = tick(mut s, IN_ROLL_R, 0.0, 0.0, 0.02, mut o)
+    assert ev == 0u32
+    assert o[25] == 1.0
+    let done = 0u32
+    for _ in 0..40 {
+        let e = tick(mut s, IN_ROLL_L, 0.0, 0.0, 0.02, mut o)
+        if e & EV_TRICK != 0u32 { done += 1u32 }
+    }
+    assert done >= 1u32
+    assert o[20] > 0.7
+    assert s[0] != x0
+}
+
+test "crash into the mountain ends the run" {
+    let s = [0.0f32; 64]
+    reset(mut s)
+    let o = [0.0f32; 256]
+    s[1] = terrain_y(s[0], s[2]) + 1.0
+    let ev = tick(mut s, 0u32, 0.0, 0.0, 0.016, mut o)
+    assert ev & EV_CRASH != 0u32
+    assert o[0] == 2.0
+}
+
+test "snapshot is deterministic for identical input" {
+    let a = [0.0f32; 64]
+    let b = [0.0f32; 64]
+    reset(mut a)
+    reset(mut b)
+    let oa = [0.0f32; 256]
+    let ob = [0.0f32; 256]
+    for _ in 0..20 {
+        let _ = tick(mut a, 1u32, 0.3, 0.2, 0.016, mut oa)
+        let _ = tick(mut b, 1u32, 0.3, 0.2, 0.016, mut ob)
+    }
+    for i in 0..32u64 { assert oa[i] == ob[i] }
+}
+
+test "finish line completes the run" {
+    let s = [0.0f32; 64]
+    reset(mut s)
+    let o = [0.0f32; 256]
+    let z = -8998.0
+    s[2] = z
+    s[0] = center_x(z)
+    s[1] = terrain_y(s[0], z) + 140.0
+    let ev = tick(mut s, 0u32, 0.0, 0.0, 0.05, mut o)
+    assert ev & EV_FINISH != 0u32
+    assert o[0] == 3.0
+}
