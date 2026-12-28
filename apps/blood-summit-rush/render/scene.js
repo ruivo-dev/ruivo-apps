@@ -367,7 +367,6 @@ export async function createBloodRenderer(canvas, bloodApi) {
     prevMapId: -1,
     prevRunTime: -1,
     launchT: 0,
-    zoomPulse: 0,
     fovPunch: 0,
     cueShake: 0,
     outroTime: 0,
@@ -468,7 +467,6 @@ export async function createBloodRenderer(canvas, bloodApi) {
     camState.prevMode = -1;
     camState.prevRunTime = -1;
     camState.launchT = 0;
-    camState.zoomPulse = 0;
     camState.fovPunch = 0;
     camState.cueShake = 0;
     camState.outroKind = 0;
@@ -495,8 +493,6 @@ export async function createBloodRenderer(canvas, bloodApi) {
       else _ringCenter.copy(fakePlayer.pos);
       speedLines.burst(fakePlayer, "ring", { center: _ringCenter, normal: _ringNormal });
       cueFlash = Math.max(cueFlash, name === "landmark" ? 1.0 : 0.55);
-      camState.zoomPulse = 1;
-      camState.fovPunch = Math.min(15, camState.fovPunch + (name === "landmark" ? 2.4 : 1.4));
     } else if (name === "near" || name === "nearmiss" || name === "near_miss") {
       speedLines.burst(fakePlayer, "nearMiss");
       cueFlash = Math.max(cueFlash, 0.35);
@@ -561,7 +557,6 @@ export async function createBloodRenderer(canvas, bloodApi) {
       camState.prevMode = -1;
       camState.prevRunTime = -1;
       camState.launchT = 0;
-      camState.zoomPulse = 0;
       camState.fovPunch = 0;
       camState.cueShake = 0;
       camState.outroKind = 0;
@@ -575,7 +570,6 @@ export async function createBloodRenderer(canvas, bloodApi) {
       camState.launchT = wasIdle || prevMode < 0 ? 1 : 0;
       camState.outroKind = 0;
       camState.outroTime = 0;
-      camState.zoomPulse = 0;
       camState.fovPunch = Math.max(camState.fovPunch, 2.0);
     }
     if (mode === 5 && prevMode !== 5) {
@@ -595,7 +589,6 @@ export async function createBloodRenderer(canvas, bloodApi) {
     }
 
     // exponential decays
-    camState.zoomPulse = Math.max(0, camState.zoomPulse - dtC * 3.2);
     camState.fovPunch = Math.max(0, camState.fovPunch - dtC * 15);
     camState.cueShake = Math.max(0, camState.cueShake - dtC * 4.2);
 
@@ -667,23 +660,8 @@ export async function createBloodRenderer(canvas, bloodApi) {
       _r2.set(rx * cb + ux * sb, ry * cb + uy * sb, rz * cb + uz * sb);
       _u2.set(ux * cb - rx * sb, uy * cb - ry * sb, uz * cb - rz * sb);
 
-      // Subtle look-ahead toward next Blood gate so turns read earlier.
-      let ringW = 0;
-      if (snap && snap.length > 64) {
-        const ri = clamp(Math.round(snap[29] || 0), 0, 31);
-        const ro = 64 + ri * 6;
-        const rxp = snap[ro], ryp = snap[ro + 1], rzp = snap[ro + 2];
-        const dxr = rxp - x, dyr = ryp - y, dzr = rzp - z;
-        const d = Math.hypot(dxr, dyr, dzr);
-        const ahead = dxr * fx + dyr * fy + dzr * fz;
-        if (d > 8 && d < 560 && ahead > 0) {
-          ringW = 0.2 * (1 - d / 560) * (reduce ? 0.35 : 1);
-          _ringCenter.set(rxp, ryp, rzp);
-        }
-      }
-
       const surgeTNow = surgeT > 0 ? 1 : 0;
-      let fovTarget = CAM_BASE + fovUser + speedT * 18 + surgeTNow * 5.5 + surge * 1.6 + (boostT > 0 ? 2.4 : 0) + (trickActive ? 2 : 0) + camState.fovPunch - camState.zoomPulse * 3.6;
+      let fovTarget = CAM_BASE + fovUser + speedT * 18 + surgeTNow * 5.5 + surge * 1.6 + (boostT > 0 ? 2.4 : 0) + (trickActive ? 2 : 0) + camState.fovPunch;
       if (reduce) fovTarget = 57 + (fovTarget - CAM_BASE) * 0.5;
       fovTarget = clamp(fovTarget, 44, 103);
       const tanHalfDeg = (deg) => Math.tan(deg * DEG2RAD * 0.5);
@@ -716,8 +694,8 @@ export async function createBloodRenderer(canvas, bloodApi) {
       if (_desiredPos.y < g) _desiredPos.y = g;
 
       const lookAhead = 17 + speedT * 12 + surgeTNow * 3.5 + (trickActive ? 1.5 : 0);
+      // Camera aims strictly along the flight path — never locks onto rings.
       _camTarget.set(x + fx * lookAhead, y + fy * lookAhead + 1.15 + launchEase * 1.2, z + fz * lookAhead);
-      if (ringW > 0) _camTarget.lerp(_ringCenter, ringW);
       const rollMix = reduce ? 0.12 : 0.58;
       _upTarget.set(_u2.x * rollMix, 1 - rollMix + _u2.y * rollMix, _u2.z * rollMix).normalize();
 
