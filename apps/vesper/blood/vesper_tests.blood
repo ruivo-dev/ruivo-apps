@@ -579,12 +579,15 @@ test "the Warden appears on leg three and can be driven off with two flares" {
     let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
     assert s.boss_hits == 1u32
     assert s.boss_defeated == 0u32
+    assert s.boss_enraged == 1u32
+    assert count_fx(fx, FX_BOSS_ENRAGE) == 1u32
     s.flare_cooldown = 0.0
     s.hawks[3].x = s.wisp_x + 90.0
     s.hawks[3].y = s.wisp_y
     let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
     assert s.boss_hits == 2u32
     assert s.boss_defeated == 1u32
+    assert s.boss_enraged == 0u32
     assert s.score >= score_before + 2500u32
     assert count_fx(fx, FX_BOSS_DOWN) == 1u32
     let after_down = s.score
@@ -904,7 +907,7 @@ test "Roost Call lowers both roost thresholds" {
     assert roost_early_pct(b) == 70u32
 }
 
-test "Warden's Bane drives the Warden off with one flare" {
+test "Warden's Bane perfect flare drives the Warden off, non-perfect still takes two" {
     let s = test_state(404u32)
     let fx: [f32; 256] = [0.0; 256]
     world_start(mut s, mut fx)
@@ -914,13 +917,27 @@ test "Warden's Bane drives the Warden off with one flare" {
     s.leg = 3u32
     s.blessings = 1u32 << 3u32
     s.flare_cooldown = 0.0
-    s.hawks[3] = Hawk { x: s.wisp_x + 90.0, y: s.wisp_y, vx: 0.0, vy: 0.0, state: HAWK_STALK, timer: 2.0, seed: 0.3, eaten: 0.0 }
+    s.hawks[3] = Hawk { x: s.wisp_x + 90.0, y: s.wisp_y, vx: 0.0, vy: 0.0, state: HAWK_DIVE, timer: 2.0, seed: 0.3, eaten: 0.0 }
     let before = s.score
     let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
-    assert s.boss_hits == 1u32
     assert s.boss_defeated == 1u32
     assert s.score >= before + 3750u32
     assert count_fx(fx, FX_BOSS_DOWN) == 1u32
+    // A non-perfect flare with Warden's Bane still only lands the first of two hits.
+    let b = test_state(405u32)
+    let fb: [f32; 255] = [0.0; 255]
+    world_start(mut b, mut fb)
+    clear_motes(mut b)
+    b.hawk_timer = 99.0
+    b.mote_timer = 99.0
+    b.leg = 3u32
+    b.blessings = 1u32 << 3u32
+    b.flare_cooldown = 0.0
+    b.hawks[3] = Hawk { x: b.wisp_x + 260.0, y: b.wisp_y, vx: 0.0, vy: 0.0, state: HAWK_STALK, timer: 2.0, seed: 0.3, eaten: 0.0 }
+    let _ = world_step(mut b, 0.016, b.wisp_x, b.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fb)
+    assert b.boss_hits == 1u32
+    assert b.boss_defeated == 0u32
+    assert b.boss_enraged == 1u32
 }
 
 test "Comet Chaser boosts comet score and Ember Lure pulls embers" {
@@ -1063,4 +1080,161 @@ test "constellations spawn as four linked embers and pay a bonus when completed"
     assert s.arc_total[gid.to_u64()] == 0u32
     assert s.arc_got[gid.to_u64()] == 0u32
     assert active_mote_count(s) == 0u32
+}
+
+test "an undefeated Warden raids the roost and pulls two banked birds per pass" {
+    let s = test_state(115u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    clear_motes(mut s)
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    s.hawks[0] = blank_hawk()
+    s.hawks[1] = blank_hawk()
+    s.hawks[2] = blank_hawk()
+    s.hawks[4] = blank_hawk()
+    s.hawks[5] = blank_hawk()
+    s.hawks[6] = blank_hawk()
+    s.hawks[7] = blank_hawk()
+    s.leg = 3u32
+    s.leg_duration = 50.0
+    s.leg_time = 40.0
+    s.roost_open = 1u32
+    s.roost_x = s.w * 0.78
+    s.roost_y = s.h * 0.35
+    s.boss_defeated = 0u32
+    s.boss_enraged = 0u32
+    let i: u64 = 0
+    while i < 10u64 {
+        let b = s.birds[i]
+        b.pad = 1.0
+        b.x = s.roost_x + (i.to_f32() - 5.0) * 3.0
+        b.y = s.roost_y
+        s.birds[i] = b
+        i += 1u64
+    }
+    s.roosted = 10u32
+    s.hawks[3] = Hawk { x: s.roost_x + 40.0, y: s.roost_y, vx: 0.0, vy: 0.0, state: HAWK_STALK, timer: 0.01, seed: 0.3, eaten: 0.0 }
+    let _ = world_step(mut s, 0.05, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.roosted == 8u32
+    assert count_fx(fx, FX_BOSS_SIEGE) == 1u32
+    // Next pass: timer was reset to 3s; skip it and pull two more.
+    s.hawks[3].timer = 0.01
+    let _ = world_step(mut s, 0.05, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.roosted == 6u32
+    assert count_fx(fx, FX_BOSS_SIEGE) == 1u32
+    // Driving the Warden off ends the siege.
+    s.flare_cooldown = 0.0
+    s.hawks[3].x = s.wisp_x + 80.0
+    s.hawks[3].y = s.wisp_y
+    s.hawks[3].state = HAWK_STALK
+    s.hawks[3].timer = 99.0
+    s.boss_hits = 1u32
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+    assert s.boss_defeated == 1u32
+    assert s.roosted == 6u32
+}
+
+test "raider stealing an arc ember keeps the arc completable and recovery returns full value" {
+    let s = test_state(116u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    clear_motes(mut s)
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    s.leg = 2u32
+    s.leg_duration = 46.0
+    s.combo = 4u32
+    s.combo_timer = 2.0
+    assert spawn_arc(mut s)
+    // Find one arc ember and put the raider right on it.
+    let find: u64 = 0u64
+    let slot: i64 = -1
+    while find < MAX_MOTES && slot < 0 {
+        let mo = s.motes[find]
+        if mo.active > 0.5 && mo.vx > 0.5 && mo.size <= 1.5 { slot = find.to_i64() }
+        find += 1u64
+    }
+    assert slot >= 0
+    let mi = slot.to_u64()
+    let gid = s.motes[mi].vx.to_i32().to_u32()
+    s.hawks[6] = Hawk { x: s.motes[mi].x, y: s.motes[mi].y, vx: 0.0, vy: 0.0, state: HAWK_STALK, timer: 12.0, seed: 0.2, eaten: 0.0 }
+    s.raider_timer = 99.0
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.motes[mi].active < 0.5
+    assert s.hawks[6].eaten > 0.5
+    assert s.arc_total[gid.to_u64()] == 4u32
+    assert count_fx(fx, FX_RAIDER_STEAL) == 1u32
+    // Flare the fleeing thief: full ember value + cache, and the arc ember returns.
+    let before = s.score
+    let count_before = s.count
+    s.flare_cooldown = 0.0
+    s.hawks[6].x = s.wisp_x + 80.0
+    s.hawks[6].y = s.wisp_y
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+    assert count_fx(fx, FX_RAIDER_DROP) == 1u32
+    assert s.score >= before + 150u32 + 60u32 * 4u32
+    assert s.count >= count_before + 18u32
+    assert s.hawks[6].eaten == 0.0
+    // A replacement arc ember is back in the sky.
+    let active_arc: u32 = 0u32
+    let m: u64 = 0u64
+    while m < MAX_MOTES {
+        let mo = s.motes[m]
+        if mo.active > 0.5 && mo.vx > 0.5 && mo.vx.to_i32().to_u32() == gid { active_arc += 1u32 }
+        m += 1u64
+    }
+    assert active_arc == 4u32
+}
+
+test "a hawk bite breaks chain tempo and extinguishes Rise" {
+    let s = test_state(117u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    clear_motes(mut s)
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    s.combo = 8u32
+    s.rise_ready = 1u32
+    s.combo_timer = 5.0
+    s.count = 300u32
+    s.hawks[0] = Hawk { x: s.birds[0].x, y: s.birds[0].y, vx: 0.0, vy: 0.0, state: HAWK_DIVE, timer: 2.0, seed: 0.2, eaten: 0.0 }
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.eaten >= 1u32
+    assert s.combo == 7u32
+    assert s.rise_ready == 0u32
+    assert s.combo_timer < 4.1 && s.combo_timer > 3.6
+}
+
+test "Rise cannot be spent while Flare is cooling and cannot relight in the shape tail" {
+    let s = test_state(118u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    clear_motes(mut s)
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    s.rise_ready = 1u32
+    s.combo = 8u32
+    s.combo_timer = 5.0
+    s.flare_cooldown = 2.0
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+    assert s.rise_ready == 1u32
+    assert s.shape_timer == 0.0
+    assert s.flares == 0u32
+    // During the tail of an active shape, collecting an ember does not relight Rise.
+    s.flare_cooldown = 0.0
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+    assert s.shape_timer > 4.0
+    s.shape_timer = 0.2
+    s.motes[0] = Mote { x: s.wisp_x, y: s.wisp_y, active: 1.0, phase: 0.0, age: 0.0, size: 1.0, vx: 0.0, vy: 0.0 }
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.rise_ready == 0u32
+    let k: u32 = 0u32
+    while k < 20u32 && s.shape_timer > 0.0 {
+        let _ = world_step(mut s, 0.05, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+        k += 1u32
+    }
+    assert s.shape_timer == 0.0
+    assert s.rise_ready == 0u32
+    assert s.combo == 1u32
 }

@@ -26,7 +26,7 @@ const FX = {
   EMBER: 1, EATEN: 2, FLARE: 3, STUN: 4, LEG_CLEAR: 5, DEFEAT: 6, VICTORY: 7, DIVE: 8, LEG_START: 9,
   BOSS: 10, PERFECT: 11, SHAPE: 12, COMET: 13, ROOST_OPEN: 14, BOSS_DOWN: 15, BANK: 16,
   SECOND_WIND: 17, RAIDER_STEAL: 18, RAIDER_DROP: 19,
-  BLOOM: 20, RISE_READY: 21, ARC: 22,
+  BLOOM: 20, RISE_READY: 21, ARC: 22, BOSS_ENRAGE: 23, BOSS_SIEGE: 24,
 };
 const FOLD_FLAG = 8;
 
@@ -43,7 +43,7 @@ const BLESSINGS = [
   { id: 0, name: 'Ribbon Cutter', text: 'Fold drains 35% less breath and recovers faster.' },
   { id: 1, name: 'Ember Lure', text: 'Embers drift toward your star within reach.' },
   { id: 2, name: 'Roost Call', text: 'Roost needs 35% (70% early dawn) and pulls from farther.' },
-  { id: 3, name: "Warden's Bane", text: 'One flare drives off the Warden; bonus grows by 50%.' },
+  { id: 3, name: "Warden's Bane", text: 'A perfect Flare drives off the Warden at once; bonus grows by 50%.' },
   { id: 4, name: 'Rise Heart', text: 'Murmuration lasts 2.5s longer and returns 2s sooner.' },
   { id: 5, name: 'Second Wind', text: 'Once per run, survive a collapse with 220 starlings.' },
   { id: 6, name: 'Comet Chaser', text: 'Comets appear twice as often and pay 1.5× score.' },
@@ -144,6 +144,7 @@ const el = {
   victoryTitle: $('victory-title'),
   victoryNote: $('victory-note'),
   victoryNewBest: $('victory-newbest'),
+  victoryNext: $('victory-next'),
   victoryScore: $('victory-score'),
   victoryBest: $('victory-best'),
   victoryPeak: $('victory-peak'),
@@ -174,6 +175,7 @@ const el = {
   defeatMedals: $('defeat-medals'),
   defeatMedalNote: $('defeat-medal-note'),
   defeatUnlocks: $('defeat-unlocks'),
+  defeatNext: $('defeat-next'),
   btnRetry: $('btn-retry'),
   btnDefeatTitle: $('btn-defeat-title'),
   btnShareDefeat: $('btn-share-defeat'),
@@ -844,6 +846,19 @@ function syncBlessingSummary() {
   }
 }
 
+function applyBlessing(index) {
+  if (!S.sim || !S.pendingBlessings.length) return false;
+  const pick = index >= 0 && index < S.pendingBlessings.length ? S.pendingBlessings[index] : S.pendingBlessings[0];
+  const code = S.sim.takeBlessing(pick.index);
+  if (code > 0) S.blessings.push(code - 1);
+  S.pendingBlessings = [];
+  S.selectedBlessing = -1;
+  if (el.blessingOptions) el.blessingOptions.innerHTML = '';
+  if (el.clearBlessings) el.clearBlessings.hidden = true;
+  syncBlessingSummary();
+  return code > 0;
+}
+
 function renderBlessingOptions() {
   const wrap = el.blessingOptions;
   if (!wrap) return;
@@ -853,7 +868,7 @@ function renderBlessingOptions() {
     return;
   }
   if (el.clearBlessings) el.clearBlessings.hidden = false;
-  if (el.clearBlessingHint) el.clearBlessingHint.textContent = 'Choose one for the rest of this flight — Continue takes the first.';
+  if (el.clearBlessingHint) el.clearBlessingHint.textContent = 'Choose one to fly on — Continue skips the blessing.';
   S.pendingBlessings.forEach((b, i) => {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -864,14 +879,12 @@ function renderBlessingOptions() {
     btn.setAttribute('aria-label', `${b.name} blessing. ${b.text}`);
     btn.innerHTML = `<span class="blessing-name">${b.name}</span><span class="blessing-text">${b.text}</span>`;
     btn.addEventListener('click', () => {
+      if (S.mode !== 'legClear' || !S.pendingBlessings.length) return;
       S.selectedBlessing = i;
-      wrap.querySelectorAll('.blessing-card').forEach((node, j) => {
-        const on = j === i;
-        node.classList.toggle('selected', on);
-        node.setAttribute('aria-pressed', on ? 'true' : 'false');
-      });
-      if (el.clearBlessingHint) el.clearBlessingHint.textContent = `${b.name} chosen — continue when ready.`;
+      btn.classList.add('selected');
+      btn.setAttribute('aria-pressed', 'true');
       if (S.audio) S.audio.uiTick(0);
+      if (applyBlessing(i)) continueFlight();
     });
     wrap.appendChild(btn);
   });
@@ -1082,11 +1095,10 @@ function continueFlight() {
   if (S.mode !== 'legClear' || !S.sim) return;
   const sim = S.sim;
   if (S.pendingBlessings && S.pendingBlessings.length) {
-    const pick = S.selectedBlessing >= 0 && S.selectedBlessing < S.pendingBlessings.length ? S.pendingBlessings[S.selectedBlessing] : S.pendingBlessings[0];
-    const code = sim.takeBlessing(pick.index);
-    if (code > 0) S.blessings.push(code - 1);
+    // Continue is an explicit skip: cards only apply when chosen (click/tap, 1-3, or gamepad A).
     S.pendingBlessings = [];
     S.selectedBlessing = -1;
+    if (el.blessingOptions) el.blessingOptions.innerHTML = '';
     if (el.clearBlessings) el.clearBlessings.hidden = true;
     syncBlessingSummary();
   }
@@ -1134,6 +1146,36 @@ function continueFlight() {
   }
   syncHud(true);
   spawnRingAt(S.worldW * 0.5, S.worldH * 0.47, 20, 190, 0.8, COLORS.gold, 0.55);
+}
+
+function flightGrade(summary) {
+  let pts = 0;
+  if (summary.victory) pts += 3;
+  if (summary.peak >= CLOUDHERD_PEAK) pts += 2;
+  if (summary.peak >= 5000) pts += 1;
+  if (summary.embers >= 100) pts += 1;
+  if (summary.perfects >= 6) pts += 1;
+  if (summary.victory && summary.eaten <= 60) pts += 1;
+  if (summary.mode === 'endless' && summary.leg >= 5) pts += 1;
+  if (summary.mode === 'daily' && summary.victory) pts += 1;
+  if (pts >= 8) return 'S';
+  if (pts >= 6) return 'A';
+  if (pts >= 4) return 'B';
+  return 'C';
+}
+
+function nextTarget(summary) {
+  const ids = new Set(summary.medals.map((m) => m.id));
+  if (!ids.has('quick')) {
+    const need = Math.max(1, 8 - summary.perfects);
+    return `${need} more perfect flare${need === 1 ? '' : 's'} for Quick Hands`;
+  }
+  if (!ids.has('cloud')) return `Reach a ${fmt(CLOUDHERD_PEAK)} peak flock for Cloudherd`;
+  if (!ids.has('keeper') && summary.victory) return 'Finish a dawn losing 35 or fewer starlings for Keeper of Wings';
+  if (!ids.has('sky')) return `Grow the flock to ${fmt(5000)} in Long Dusk for Skybreaker`;
+  if (summary.mode === 'campaign') return 'Try Daily Dusk’s twist or chase a Rank S flight';
+  if (summary.mode === 'daily') return 'Come back tomorrow for a new Daily twist';
+  return `Push Long Dusk to leg ${summary.leg + 3} for the next Warden`;
 }
 
 function computeMedals(summary) {
@@ -1311,7 +1353,8 @@ function enterVictory() {
   S.flareQueued = false;
   S.aimActive = false;
   const dmodVic = dailyMod();
-  el.victoryEyebrow.textContent = mode === 'daily' ? `Daily Dusk · ${dmodVic.name} · dawn · ${prettyDate(S.dailyDate)}` : 'Dawn · the roost is reached';
+  const gradeV = flightGrade(summary);
+  el.victoryEyebrow.textContent = (mode === 'daily' ? `Daily Dusk · ${dmodVic.name} · dawn · ${prettyDate(S.dailyDate)}` : 'Dawn · the roost is reached') + ` · Rank ${gradeV}`;
   el.victoryTitle.textContent = 'You brought them through.';
   el.victoryNote.textContent = 'The valley turns gold, the hunters peel away, and every starling you kept is home. The night can have what’s left of the sky.';
   el.victoryNewBest.hidden = !summary.newBest;
@@ -1324,9 +1367,13 @@ function enterVictory() {
   if (el.victoryPerfects) el.victoryPerfects.textContent = fmt(st[25]);
   renderMedals(el.victoryMedals, summary.medals, el.victoryMedalNote);
   renderUnlocks(el.victoryUnlocks, summary.newUnlocks);
+  if (el.victoryNext) {
+    el.victoryNext.hidden = false;
+    el.victoryNext.textContent = `Next target: ${nextTarget(summary)}`;
+  }
   if (el.btnVictoryEndless) el.btnVictoryEndless.hidden = false;
   showOverlay('victory', el.btnAgain);
-  announce(`Dawn. Final score ${fmt(st[3])}. Peak flock ${fmt(st[5])}. ${summary.newBest ? 'A new best flight.' : ''}`);
+  announce(`Dawn. Rank ${gradeV}. Final score ${fmt(st[3])}. Peak flock ${fmt(st[5])}. ${summary.newBest ? 'A new best flight.' : ''}`);
 }
 
 function enterDefeat() {
@@ -1335,6 +1382,7 @@ function enterDefeat() {
   const mode = S.runMode;
   const leg = st[1] | 0;
   const roostFail = mode !== 'endless' && summary.defeatCause === 2;
+  const gradeD = flightGrade(summary);
   setMode('defeat');
   S.flareQueued = false;
   S.aimActive = false;
@@ -1343,7 +1391,7 @@ function enterDefeat() {
     el.defeatStats.classList.toggle('three', mode !== 'endless');
   }
   if (mode === 'endless') {
-    el.defeatEyebrow.textContent = `The Long Dusk · Leg ${leg}`;
+    el.defeatEyebrow.textContent = `The Long Dusk · Leg ${leg} · Rank ${gradeD}`;
     if (el.defeatSep) el.defeatSep.hidden = true;
     if (el.defeatLeg) el.defeatLeg.hidden = true;
     if (el.defeatBestLabel) el.defeatBestLabel.textContent = 'Best run';
@@ -1354,7 +1402,7 @@ function enterDefeat() {
     if (el.defeatLegsRow) el.defeatLegsRow.hidden = false;
   } else {
     const dmodDef = dailyMod();
-    el.defeatEyebrow.textContent = mode === 'daily' ? `Nightfall · Daily Dusk · ${dmodDef.name} · ${prettyDate(S.dailyDate)}` : 'Nightfall';
+    el.defeatEyebrow.textContent = (mode === 'daily' ? `Nightfall · Daily Dusk · ${dmodDef.name} · ${prettyDate(S.dailyDate)}` : 'Nightfall') + ` · Rank ${gradeD}`;
     if (el.defeatSep) el.defeatSep.hidden = false;
     if (el.defeatLeg) { el.defeatLeg.hidden = false; el.defeatLeg.textContent = `${LEG_ROMAN[leg - 1] || 'I'} · ${LEG_NAMES[(leg - 1) % 3] || 'Blue hour'}`; }
     if (el.defeatBestLabel) el.defeatBestLabel.textContent = 'Best flight';
@@ -1393,6 +1441,10 @@ function enterDefeat() {
   }
   renderMedals(el.defeatMedals, summary.medals, el.defeatMedalNote);
   renderUnlocks(el.defeatUnlocks, summary.newUnlocks);
+  if (el.defeatNext) {
+    el.defeatNext.hidden = false;
+    el.defeatNext.textContent = `Next target: ${nextTarget(summary)}`;
+  }
   showOverlay('defeat', el.btnRetry);
   announce(`${roostFail ? 'Nightfall. The roost was not filled.' : 'Nightfall.'} Score ${fmt(st[3])}.${summary.newBest ? ' A new best.' : ''}`);
 }
@@ -1678,7 +1730,7 @@ function processEvents(count) {
         if (audio && playing) audio.chime(3, S.stats[1] | 0);
         if (playing) {
           const reward = fmt(Math.max(0, Math.round(data)));
-          addFloater(x, y - 12, `CACHE DROPPED <i>+${reward}</i>`, 'warm');
+          addFloater(x, y - 12, `RECOVERED <i>+${reward}</i>`, 'hot');
         }
         break;
       }
@@ -1710,6 +1762,29 @@ function processEvents(count) {
         VFX.rings.push({ x, y, r0: 12, r1: 170, age: 0, dur: 0.7, color: COLORS.gold, alpha: 0.55, width: 1.1 });
         if (audio && playing) audio.chime(4, S.stats[1] | 0);
         if (playing) addFloater(x, y - 16, 'CONSTELLATION <i>+150</i>', 'hot');
+        break;
+      }
+      case FX.BOSS_ENRAGE: {
+        VFX.rings.push({ x, y, r0: 20, r1: 190, age: 0, dur: 0.7, color: COLORS.violet, alpha: 0.6, width: 1.4 });
+        VFX.rings.push({ x, y, r0: 10, r1: 100, age: 0, dur: 0.5, color: COLORS.coral, alpha: 0.5, width: 1.0 });
+        if (audio && playing) audio.boss();
+        if (playing) {
+          addFloater(x, y - 20, 'WARDEN ENRAGED <i>one flare left</i>', 'hot');
+          showHawkAlert('The Warden is enraged — one flare left!', 'warden', 1800);
+          announce('The Warden is enraged. One more flare will drive it off.');
+        }
+        break;
+      }
+      case FX.BOSS_SIEGE: {
+        const pulled = Math.max(0, Math.round(data));
+        VFX.rings.push({ x, y, r0: 24, r1: 210, age: 0, dur: 0.8, color: COLORS.violet, alpha: 0.5, width: 1.2 });
+        if (audio && playing) audio.eaten();
+        if (playing) {
+          if (pulled > 0) addFloater(x, y - 26, `ROOST RAIDED <i>-${pulled}</i>`, '');
+          showHawkAlert('The Warden raids the roost — flare it!', 'warden', 1700);
+          setHint(S.coarse ? 'Flare the Warden — it is pulling starlings from the branches' : 'Flare the Warden — it is pulling starlings from the branches', 3.2);
+          announce(`The Warden steals ${pulled} birds from the roost. Flare it to drive it off.`);
+        }
         break;
       }
       case FX.BANK: {
@@ -1937,6 +2012,14 @@ function onKeyDown(e) {
     }
     return;
   }
+  if (S.mode === 'legClear' && S.pendingBlessings && S.pendingBlessings.length && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3')) {
+    const idx = Number(e.code.slice(-1)) - 1;
+    if (idx < S.pendingBlessings.length) {
+      e.preventDefault();
+      if (applyBlessing(idx)) continueFlight();
+    }
+    return;
+  }
   if (S.mode === 'playing') {
     if (e.code === 'Space' || e.code === 'KeyF') {
       if (e.repeat) return;
@@ -2072,6 +2155,32 @@ function pollGamepad(dt) {
     return;
   }
   if (S.mode === 'legClear') {
+    if (S.pendingBlessings && S.pendingBlessings.length) {
+      if (edgeLeft || edgeRight) {
+        const n = S.pendingBlessings.length;
+        let idx = S.selectedBlessing < 0 ? (edgeRight ? 0 : n - 1) : (S.selectedBlessing + (edgeRight ? 1 : -1) + n) % n;
+        S.selectedBlessing = idx;
+        const cards = el.blessingOptions ? [...el.blessingOptions.querySelectorAll('.blessing-card')] : [];
+        cards.forEach((node, j) => {
+          const on = j === idx;
+          node.classList.toggle('selected', on);
+          node.setAttribute('aria-pressed', on ? 'true' : 'false');
+          if (on) { try { node.focus({ preventScroll: true }); } catch { /* ignore */ } }
+        });
+        if (S.audio) S.audio.uiTick(0);
+      }
+      if (edgeA) {
+        if (S.selectedBlessing < 0) {
+          S.selectedBlessing = 0;
+          const first = el.blessingOptions && el.blessingOptions.querySelector('.blessing-card');
+          if (first) { first.classList.add('selected'); first.setAttribute('aria-pressed', 'true'); }
+        } else if (applyBlessing(S.selectedBlessing)) {
+          continueFlight();
+        }
+      } else if (edgeStart) continueFlight();
+      else if (edgeB) returnToTitle();
+      return;
+    }
     if (edgeA || edgeStart) continueFlight();
     else if (edgeB) returnToTitle();
     return;
@@ -2596,11 +2705,12 @@ function syncHud(force = false) {
     const bkey = `${showBoss ? 1 : 0}|${bossHitsN}`;
     if (showBoss && (force || bkey !== S.lastBossText)) {
       S.lastBossText = bkey;
-      const left = Math.max(0, 2 - bossHitsN);
-      if (el.bossLabel) el.bossLabel.textContent = left <= 1 ? 'The Warden · one flare to drive it off' : 'The Warden · two flares to drive it off';
+      const bossNeed = 2;
+      const left = Math.max(0, bossNeed - bossHitsN);
+      if (el.bossLabel) el.bossLabel.textContent = hasBlessing(3) ? 'The Warden · perfect flare drives it off' : (left <= 1 ? 'The Warden · one flare to drive it off' : 'The Warden · two flares to drive it off');
       if (el.bossPips) {
         const pips = el.bossPips.querySelectorAll('i');
-        pips.forEach((pip, i) => pip.classList.toggle('spent', i < bossHitsN));
+        pips.forEach((pip, i) => { pip.hidden = i >= bossNeed; pip.classList.toggle('spent', i < bossHitsN); });
       }
     }
   }

@@ -73,6 +73,8 @@ const FX_RAIDER_DROP: f32 = 19.0
 const FX_BLOOM: f32 = 20.0
 const FX_RISE_READY: f32 = 21.0
 const FX_ARC: f32 = 22.0
+const FX_BOSS_ENRAGE: f32 = 23.0
+const FX_BOSS_SIEGE: f32 = 24.0
 
 const BLESSING_COUNT: u32 = 8
 const BLESSING_RIBBON: u32 = 0
@@ -174,6 +176,7 @@ pub struct State {
     perfects: u32
     boss_hits: u32
     boss_defeated: u32
+    boss_enraged: u32
     defeat_cause: u32
     modifier: u32
     blessings: u32
@@ -203,6 +206,9 @@ pub struct State {
     arc_got: [u32; 16]
     arc_life: [f32; 16]
     arc_next: u32
+    raider_arc: [u32; 2]
+    raider_order: [u32; 2]
+    raider_comet: [u32; 2]
 }
 
 fn blank_bird() -> Bird {
@@ -259,6 +265,7 @@ pub fn blank_state() -> State {
         perfects: 0
         boss_hits: 0
         boss_defeated: 0
+        boss_enraged: 0
         defeat_cause: 0
         modifier: 0
         blessings: 0
@@ -288,6 +295,9 @@ pub fn blank_state() -> State {
         arc_got: [0u32; 16]
         arc_life: [0.0; 16]
         arc_next: 1
+        raider_arc: [0u32; 2]
+        raider_order: [0u32; 2]
+        raider_comet: [0u32; 2]
     }
 }
 
@@ -547,8 +557,15 @@ fn setup_leg(mut s: State, leg: u32, fresh: bool, mut fx: [f32]) {
         ai += 1
     }
     s.arc_next = 1u32
+    s.raider_arc[0] = 0u32
+    s.raider_arc[1] = 0u32
+    s.raider_order[0] = 0u32
+    s.raider_order[1] = 0u32
+    s.raider_comet[0] = 0u32
+    s.raider_comet[1] = 0u32
     s.boss_hits = 0
     s.boss_defeated = 0
+    s.boss_enraged = 0u32
     s.defeat_cause = 0u32
     s.offer_a = 0u32
     s.offer_b = 0u32
@@ -642,6 +659,7 @@ fn world_init(mut s: State, seed: u32, w: f32, h: f32) {
     s.shape_kind = 0
     s.boss_hits = 0
     s.boss_defeated = 0
+    s.boss_enraged = 0u32
     s.defeat_cause = 0u32
     s.modifier = 0u32
     s.blessings = 0u32
@@ -895,12 +913,52 @@ fn trigger_flare(mut s: State, mut fx: [f32]) {
                 let stun_scale = 1.0 - esc.to_f32() * 0.055
                 let species_scale = if is_merlin { 0.78 } else if is_raider { 1.05 } else { 1.0 }
                 hw.timer = (HAWK_STUN + if perfect { 1.15 } else { 0.0 }) * stun_scale * species_scale + if is_boss { 0.25 } else { 0.0 }
-                if is_raider && hw.eaten > 0.0 {
-                    // The thief drops its stolen light and scatters a small cache of embers.
-                    s.embers += 1u32
-                    s.score += 150u32
-                    add_birds(mut s, 8u32, hw.x, hw.y, 22.0)
-                    emit(mut fx, FX_RAIDER_DROP, hw.x, hw.y, 150.0)
+                if is_raider {
+                    let ri = k - 6u64
+                    if hw.eaten > 0.0 {
+                        // Recover the stolen light at full value, plus the cache; arc embers return to the sky.
+                        let stolen_arc = s.raider_arc[ri]
+                        let stolen_order = s.raider_order[ri]
+                        let stolen_comet = s.raider_comet[ri] != 0u32
+                        let combo_now = if s.combo > 1u32 { s.combo } else { 1u32 }
+                        let recovered_score: u32 = if stolen_comet { 90u32 * combo_now } else { 60u32 * combo_now }
+                        s.score += recovered_score
+                        add_birds(mut s, if stolen_comet { COMET_BIRDS } else { EMBER_BIRDS }, hw.x, hw.y, if stolen_comet { 34.0 } else { 24.0 })
+                        if stolen_arc >= 1u32 && stolen_arc < 16u32 && s.arc_total[stolen_arc.to_u64()] > 0u32 {
+                            let sm: u64 = 0u64
+                            let slot: i64 = -1
+                            while sm < MAX_MOTES && slot < 0 {
+                                if s.motes[sm].active < 0.5 { slot = sm.to_i64() }
+                                sm += 1u64
+                            }
+                            if slot >= 0 {
+                                let si = slot.to_u64()
+                                s.motes[si] = Mote {
+                                    x: hw.x
+                                    y: hw.y
+                                    active: 1.0
+                                    phase: rnd(mut s) * std.f32.TAU
+                                    age: 0.0
+                                    size: 1.0
+                                    vx: stolen_arc.to_f32()
+                                    vy: stolen_order.to_f32()
+                                }
+                            } else if s.arc_total[stolen_arc.to_u64()] > 1u32 {
+                                s.arc_total[stolen_arc.to_u64()] -= 1u32
+                            }
+                        }
+                        // Cache bonus.
+                        s.embers += 1u32
+                        s.score += 150u32
+                        add_birds(mut s, 8u32, hw.x, hw.y, 22.0)
+                        emit(mut fx, FX_RAIDER_DROP, hw.x, hw.y, (150u32 + recovered_score).to_f32())
+                        s.raider_arc[ri] = 0u32
+                        s.raider_order[ri] = 0u32
+                        s.raider_comet[ri] = 0u32
+                    } else {
+                        // Scaring a raider off before it steals still pays a small vigilance bonus.
+                        s.score += 50u32
+                    }
                 }
                 hw.eaten = 0.0
                 let push = if is_boss { 220.0 } else if is_raider { 230.0 } else { 260.0 } * ws
@@ -920,7 +978,7 @@ fn trigger_flare(mut s: State, mut fx: [f32]) {
                         s.combo_timer = clampf(s.combo_timer + 0.8, 0.8, cap_t)
                         if s.rise_ready == 0u32 && s.combo < COMBO_MAX {
                             s.combo += 1u32
-                            if s.combo >= COMBO_MAX && s.shape_timer <= SHAPE_GUARD && s.roost_open == 0u32 {
+                            if s.combo >= COMBO_MAX && s.shape_timer <= 0.0 && s.roost_open == 0u32 {
                                 s.rise_ready = 1u32
                                 s.combo_timer = clampf(s.combo_timer, COMBO_WINDOW, 8.0)
                                 emit(mut fx, FX_RISE_READY, s.wisp_x, s.wisp_y, 0.0)
@@ -930,11 +988,16 @@ fn trigger_flare(mut s: State, mut fx: [f32]) {
                     emit(mut fx, FX_PERFECT, hw.x, hw.y, 1.0)
                 }
                 if is_boss && s.boss_defeated == 0u32 {
-                    s.boss_hits += 1u32
-                    let hits_needed = if has_blessing(s, BLESSING_WARDEN) { 1u32 } else { BOSS_HITS_TO_DRIVE }
-                    if s.boss_hits >= hits_needed {
+                    let bane = has_blessing(s, BLESSING_WARDEN)
+                    if bane && perfect {
+                        s.boss_hits = BOSS_HITS_TO_DRIVE
+                    } else {
+                        s.boss_hits += 1u32
+                    }
+                    if s.boss_hits >= BOSS_HITS_TO_DRIVE {
                         s.boss_defeated = 1u32
-                        let reward = if has_blessing(s, BLESSING_WARDEN) {
+                        s.boss_enraged = 0u32
+                        let reward = if bane {
                             3750u32 + s.score * 15u32 / 100u32
                         } else {
                             2500u32 + s.score / 10u32
@@ -943,6 +1006,9 @@ fn trigger_flare(mut s: State, mut fx: [f32]) {
                         hw.state = HAWK_RETREAT
                         hw.timer = 1.7
                         emit(mut fx, FX_BOSS_DOWN, hw.x, hw.y, reward.to_f32())
+                    } else if s.boss_hits == 1u32 {
+                        s.boss_enraged = 1u32
+                        emit(mut fx, FX_BOSS_ENRAGE, hw.x, hw.y, 0.0)
                     }
                 }
                 s.hawks[k] = hw
@@ -1089,9 +1155,11 @@ fn step_birds(mut s: State, dt: f32, mut fx: [f32]) {
     let roost_dx = wx - s.roost_x
     let roost_dy = wy - s.roost_y
     // The roost only draws the flock in while the guiding star is near its branches.
-    let roost_lure_r = if has_blessing(s, BLESSING_ROOST) { ROOST_LURE * 1.22 } else { ROOST_LURE }
+    let warden_siege = s.roost_open == 1u32 && s.boss_defeated == 0u32 && s.hawks[3].state > 0.5 && s.hawks[3].state != HAWK_STUNNED
+    let siege_lure = if warden_siege { 0.62 } else { 1.0 }
+    let roost_lure_r = (if has_blessing(s, BLESSING_ROOST) { ROOST_LURE * 1.22 } else { ROOST_LURE }) * siege_lure
     let roost_lure = roost_on && (roost_dx * roost_dx + roost_dy * roost_dy) < roost_lure_r * roost_lure_r
-    let roost_pull_mul = if has_blessing(s, BLESSING_ROOST) { 1.18 } else { 1.0 }
+    let roost_pull_mul = (if has_blessing(s, BLESSING_ROOST) { 1.18 } else { 1.0 }) * (if warden_siege { 0.55 } else { 1.0 })
     let wind_mul = if has_blessing(s, BLESSING_GALE) { 0.55 } else { 1.0 }
     let local_scale: f32 = if shape_on { 0.32 } else if roost_lure { 0.62 } else { 1.0 }
     let star_speed = (s.wisp_vx * s.wisp_vx + s.wisp_vy * s.wisp_vy).sqrt()
@@ -1523,7 +1591,7 @@ fn spawn_mote(mut s: State) {
 }
 
 fn trigger_shape(mut s: State, mut fx: [f32]) -> bool {
-    if s.roost_open != 0u32 || s.shape_timer > SHAPE_GUARD || s.shape_cool > 0.0 {
+    if s.roost_open != 0u32 || s.shape_timer > 0.0 || s.shape_cool > 0.0 {
         return false
     }
     s.rise_ready = 0u32
@@ -1613,7 +1681,7 @@ fn collect_mote(mut s: State, idx: u64, mut fx: [f32]) {
 
     // Maxing the chain at x8 lights Rise: hold it to keep farming x8 (each ember adds +1s up
     // to 8s) or press Flare to spend it on a murmuration. If the timer lapses, it fires itself.
-    if s.combo >= COMBO_MAX && s.shape_timer <= SHAPE_GUARD && s.roost_open == 0u32 {
+    if s.combo >= COMBO_MAX && s.shape_timer <= 0.0 && s.roost_open == 0u32 {
         if s.rise_ready == 0u32 {
             s.rise_ready = 1u32
             s.combo_timer = COMBO_WINDOW
@@ -1851,6 +1919,7 @@ fn spawn_boss(mut s: State, mut fx: [f32]) {
         eaten: 0.0
     }
     s.boss_hits = 0
+    s.boss_enraged = 0u32
     emit(mut fx, FX_BOSS, s.hawks[3].x, s.hawks[3].y, 0.0)
 }
 
@@ -1913,6 +1982,32 @@ fn eat_from_flock(mut s: State, possible: u32, x: f32, y: f32, mut fx: [f32]) ->
     true
 }
 
+fn bite_tempo(mut s: State, heavy: bool) {
+    if s.shape_timer > SHAPE_GUARD {
+        return
+    }
+    let steps: u32 = if heavy { 2u32 } else { 1u32 }
+    let loss: f32 = if heavy { 1.5 } else { 1.0 }
+    if s.combo > 1u32 {
+        if s.combo > steps {
+            s.combo -= steps
+        } else {
+            s.combo = 1u32
+        }
+    }
+    if s.combo_timer > 0.0 {
+        s.combo_timer -= loss
+        if s.combo_timer < 0.0 { s.combo_timer = 0.0 }
+    }
+    if s.rise_ready == 1u32 && s.combo < COMBO_MAX {
+        s.rise_ready = 0u32
+    }
+    if s.combo_timer <= 0.0 {
+        s.combo = 1u32
+        s.rise_ready = 0u32
+    }
+}
+
 fn step_hawks(mut s: State, dt: f32, mut fx: [f32]) {
     let ws = s.h / 900.0
     if s.phase == PHASE_PLAYING {
@@ -1940,7 +2035,7 @@ fn step_hawks(mut s: State, dt: f32, mut fx: [f32]) {
         }
         if boss_leg(s) && s.boss_defeated == 0u32 && s.hawks[3].state <= 0.0 {
             let progress = s.leg_time / s.leg_duration
-            if progress >= 0.56 {
+            if progress >= 0.45 {
                 spawn_boss(mut s, mut fx)
             }
         }
@@ -1967,6 +2062,42 @@ fn step_hawks(mut s: State, dt: f32, mut fx: [f32]) {
             let is_m = hawk_is_merlin(k)
             let is_b = hawk_is_warden(k)
             let st = hw.state
+            let h_speed = speed_scale * (if is_b && s.boss_enraged != 0u32 { 1.16 } else { 1.0 })
+            let h_pace = pace_scale * (if is_b && s.boss_enraged != 0u32 { 1.16 } else { 1.0 })
+            let is_siege = is_b && s.roost_open == 1u32 && s.boss_defeated == 0u32 && (st == HAWK_STALK || st == HAWK_DIVE)
+            if is_siege {
+                // The undefeated Warden circles the roost and pulls banked birds back into the dark.
+                hw.state = HAWK_STALK
+                hw.timer -= dt
+                let ang = s.time * 1.6 + hw.seed * std.f32.TAU
+                let orbit_r = 140.0 * ws
+                let tx = s.roost_x + ang.cos() * orbit_r
+                let ty = s.roost_y + ang.sin() * orbit_r * 0.72
+                hw = steer_hawk(mut hw, tx, ty, 285.0 * h_speed, 560.0 * h_speed, dt)
+                if hw.timer <= 0.0 {
+                    let pulled: u32 = 0u32
+                    let bi: u64 = 0u64
+                    while bi < s.count.to_u64() && pulled < 2u32 {
+                        let bb = s.birds[bi]
+                        if bb.pad > 0.5 {
+                            bb.pad = 0.0
+                            bb.x = s.roost_x + rnd_range(mut s, -34.0, 34.0) * ws
+                            bb.y = s.roost_y + rnd_range(mut s, -26.0, 26.0) * ws
+                            bb.vx = rnd_range(mut s, -50.0, 50.0) * ws
+                            bb.vy = rnd_range(mut s, -50.0, 50.0) * ws
+                            s.birds[bi] = bb
+                            if s.roosted > 0u32 { s.roosted -= 1u32 }
+                            pulled += 1u32
+                        }
+                        bi += 1u64
+                    }
+                    hw.timer = if s.boss_enraged != 0u32 { 2.4 } else { 3.0 }
+                    emit(mut fx, FX_BOSS_SIEGE, s.roost_x, s.roost_y, pulled.to_f32())
+                }
+                hw.x = clampf(hw.x, -44.0 * ws, s.w + 44.0 * ws)
+                hw.y = clampf(hw.y, -44.0 * ws, s.h + 44.0 * ws)
+                s.hawks[k] = hw
+            } else {
             if st == HAWK_STUNNED {
                 hw.timer -= dt
                 let drag = clampf(1.0 - 2.6 * dt, 0.0, 1.0)
@@ -1977,7 +2108,7 @@ fn step_hawks(mut s: State, dt: f32, mut fx: [f32]) {
                 if hw.timer <= 0.0 {
                     hw.state = HAWK_RETREAT
                     let rt: f32 = if is_b { 0.9 } else if is_k { 0.65 } else if is_m { 0.5 } else { 1.0 }
-                    hw.timer = rt / pace_scale
+                    hw.timer = rt / h_pace
                     hw.eaten = 0.0
                 }
                 s.hawks[k] = hw
@@ -1985,8 +2116,8 @@ fn step_hawks(mut s: State, dt: f32, mut fx: [f32]) {
                 hw.timer -= dt
                 let corner_x = if hw.seed < 0.5 { -36.0 * ws } else { s.w + 36.0 * ws }
                 let corner_y = if hw.seed < 0.25 || (hw.seed >= 0.5 && hw.seed < 0.75) { -36.0 * ws } else { s.h + 36.0 * ws }
-                let rtop = (if is_b { 320.0 } else if is_m { 355.0 } else if is_k { 300.0 } else { 285.0 }) * speed_scale
-                let racc = (if is_b { 480.0 } else if is_m { 560.0 } else if is_k { 450.0 } else { 430.0 }) * speed_scale
+                let rtop = (if is_b { 320.0 } else if is_m { 355.0 } else if is_k { 300.0 } else { 285.0 }) * h_speed
+                let racc = (if is_b { 480.0 } else if is_m { 560.0 } else if is_k { 450.0 } else { 430.0 }) * h_speed
                 hw = steer_hawk(mut hw, corner_x, corner_y, rtop, racc, dt)
                 if s.phase != PHASE_PLAYING {
                     if hw.timer <= 0.0 || hw.x < -28.0 * ws || hw.x > s.w + 28.0 * ws || hw.y < -28.0 * ws || hw.y > s.h + 28.0 * ws {
@@ -2008,7 +2139,7 @@ fn step_hawks(mut s: State, dt: f32, mut fx: [f32]) {
                         } else {
                             rnd_range(mut s, 1.1, 1.8)
                         }
-                        hw.timer = st_timer / pace_scale
+                        hw.timer = st_timer / h_pace
                         hw.eaten = 0.0
                         s.hawks[k] = hw
                     }
@@ -2026,8 +2157,8 @@ fn step_hawks(mut s: State, dt: f32, mut fx: [f32]) {
                     let ry = base_orbit * 0.88 + rya * ws
                     let tx = clampf(s.wisp_x + angle.cos() * rx, 30.0 * ws, s.w - 30.0 * ws)
                     let ty = clampf(s.wisp_y + angle.sin() * ry, 40.0 * ws, s.h - 44.0 * ws)
-                    let stop = (if is_b { 212.0 } else if is_m { 230.0 } else if is_k { 165.0 } else { 192.0 }) * speed_scale
-                    let sacc = (if is_b { 430.0 } else if is_m { 640.0 } else if is_k { 460.0 } else { 390.0 }) * speed_scale
+                    let stop = (if is_b { 212.0 } else if is_m { 230.0 } else if is_k { 165.0 } else { 192.0 }) * h_speed
+                    let sacc = (if is_b { 430.0 } else if is_m { 640.0 } else if is_k { 460.0 } else { 390.0 }) * h_speed
                     hw = steer_hawk(mut hw, tx, ty, stop, sacc, dt)
                     if hw.timer <= 0.0 {
                         if s.shape_timer > SHAPE_GUARD || diving_now >= 2u32 {
@@ -2036,7 +2167,7 @@ fn step_hawks(mut s: State, dt: f32, mut fx: [f32]) {
                             hw.state = HAWK_DIVE
                             diving_now += 1u32
                             let dive_t: f32 = if is_b { 3.3 } else if is_m { 1.3 } else if is_k { 1.8 } else { 2.7 }
-                            hw.timer = dive_t / pace_scale
+                            hw.timer = dive_t / h_pace
                             hw.eaten = 0.0
                             let species: f32 = if is_b { 2.0 } else if is_m { 3.0 } else if is_k { 1.0 } else { 0.0 }
                             emit(mut fx, FX_DIVE, hw.x, hw.y, species)
@@ -2050,13 +2181,14 @@ fn step_hawks(mut s: State, dt: f32, mut fx: [f32]) {
                     let wob_y: f32 = (if is_m { 26.0 } else if is_k { 16.0 } else { 10.0 }) * ws
                     let lead_x = s.wisp_x + (s.time * wob_f).sin() * wob_x
                     let lead_y = s.wisp_y + (s.time * wob_f * 0.78).cos() * wob_y
-                    let dtop = (if is_b { 365.0 } else if is_m { 385.0 } else if is_k { 300.0 } else { 326.0 }) * speed_scale
-                    let dacc = (if is_b { 720.0 } else if is_m { 960.0 } else if is_k { 760.0 } else { 650.0 }) * speed_scale
+                    let dtop = (if is_b { 365.0 } else if is_m { 385.0 } else if is_k { 300.0 } else { 326.0 }) * h_speed
+                    let dacc = (if is_b { 720.0 } else if is_m { 960.0 } else if is_k { 760.0 } else { 650.0 }) * h_speed
                     hw = steer_hawk(mut hw, lead_x, lead_y, dtop, dacc, dt)
                     let cap: f32 = (if is_b { 8.5 } else if is_m { 2.0 } else if is_k { 2.5 } else { 6.5 }) + esc_bite_c.to_f32() * 0.7
                     if s.shape_timer <= 0.45 && hw.eaten < cap && hw.timer > 0.15 {
                         let hit = eat_from_flock(mut s, k.to_u32(), hw.x, hw.y, mut fx)
                         if hit {
+                            bite_tempo(mut s, is_b)
                             hw.eaten += 1.0
                             if is_b && hw.eaten < cap && s.shape_timer <= 0.45 {
                                 // The Warden takes two in a pass unless the flock is tucked into a shape.
@@ -2072,13 +2204,14 @@ fn step_hawks(mut s: State, dt: f32, mut fx: [f32]) {
                     if hw.timer <= 0.0 || hw.eaten >= cap {
                         hw.state = HAWK_RETREAT
                         let ret_t: f32 = if is_b { 1.35 } else if is_m { 0.82 } else if is_k { 1.05 } else { 1.25 }
-                        hw.timer = ret_t / pace_scale
+                        hw.timer = ret_t / h_pace
                         hw.eaten = 0.0
                     }
                 }
                 hw.x = clampf(hw.x, -44.0 * ws, s.w + 44.0 * ws)
                 hw.y = clampf(hw.y, -44.0 * ws, s.h + 44.0 * ws)
                 s.hawks[k] = hw
+            }
             }
         }
         k += 1
@@ -2158,6 +2291,25 @@ fn step_raiders(mut s: State, dt: f32, mut fx: [f32]) {
                 let sp = 255.0 * ws * raid_boost
                 hw = steer_hawk(mut hw, tx, ty, sp, 560.0 * ws, dt)
                 if hw.timer <= 0.0 || hw.x < -52.0 * ws || hw.x > s.w + 52.0 * ws || hw.y < -52.0 * ws || hw.y > s.h + 52.0 * ws || s.phase != PHASE_PLAYING {
+                    if hw.eaten > 0.0 {
+                        let ri = k - 6u64
+                        let gid = s.raider_arc[ri]
+                        if gid >= 1u32 && gid < 16u32 && s.arc_total[gid.to_u64()] > 0u32 {
+                            if s.arc_total[gid.to_u64()] > 1u32 {
+                                s.arc_total[gid.to_u64()] -= 1u32
+                            }
+                            if s.arc_got[gid.to_u64()] >= s.arc_total[gid.to_u64()] {
+                                s.score += 150u32
+                                s.arc_total[gid.to_u64()] = 0u32
+                                s.arc_got[gid.to_u64()] = 0u32
+                                emit(mut fx, FX_ARC, s.wisp_x, s.wisp_y, 150.0)
+                            }
+                        }
+                        s.raider_arc[ri] = 0u32
+                        s.raider_order[ri] = 0u32
+                        s.raider_comet[ri] = 0u32
+                        hw.eaten = 0.0
+                    }
                     deactivate_hawk(mut s, k)
                 } else {
                     s.hawks[k] = hw
@@ -2194,6 +2346,16 @@ fn step_raiders(mut s: State, dt: f32, mut fx: [f32]) {
                         let mut_m = s.motes[mi.to_u64()]
                         let stolen_x = mut_m.x
                         let stolen_y = mut_m.y
+                        let ri = k - 6u64
+                        s.raider_arc[ri] = 0u32
+                        s.raider_order[ri] = 0u32
+                        s.raider_comet[ri] = 0u32
+                        if mut_m.size > 1.5 {
+                            s.raider_comet[ri] = 1u32
+                        } else if mut_m.vx > 0.5 && mut_m.vx < 16.0 {
+                            s.raider_arc[ri] = mut_m.vx.to_i32().to_u32()
+                            s.raider_order[ri] = mut_m.vy.to_i32().to_u32()
+                        }
                         mut_m.active = 0.0
                         mut_m.age = 0.0
                         s.motes[mi.to_u64()] = mut_m
@@ -2250,7 +2412,7 @@ priv fn substep(mut s: State, dt: f32, aim_x: f32, aim_y: f32, aim_active: bool,
             s.bloom_aura -= dt
             if s.bloom_aura < 0.0 { s.bloom_aura = 0.0 }
         }
-        if s.combo_timer > 0.0 && s.shape_timer <= SHAPE_GUARD {
+        if s.combo_timer > 0.0 && s.shape_timer <= 0.0 {
             let decay = if s.fold > 0.35 { dt * 0.82 } else { dt }
             s.combo_timer -= decay
             if s.combo_timer <= 0.0 {
@@ -2298,6 +2460,7 @@ priv fn substep(mut s: State, dt: f32, aim_x: f32, aim_y: f32, aim_active: bool,
                 s.shape_timer = 0.0
                 s.combo = 1u32
                 s.combo_timer = 0.0
+                s.rise_ready = 0u32
             }
         }
         // Leg III / Daily leg III: the roost opens for the final stretch of the flight.
@@ -2309,13 +2472,11 @@ priv fn substep(mut s: State, dt: f32, aim_x: f32, aim_y: f32, aim_active: bool,
         s.breath = clampf(s.breath + dt / 5.0, 0.0, 1.0)
         s.fold_time = 0.0
     }
-    if flare && s.phase == PHASE_PLAYING {
-        if s.rise_ready == 1u32 && s.roost_open == 0u32 && s.shape_timer <= SHAPE_GUARD && s.shape_cool <= 0.0 {
+    if flare && s.phase == PHASE_PLAYING && s.flare_cooldown <= 0.0 {
+        if s.rise_ready == 1u32 && s.roost_open == 0u32 && s.shape_timer <= 0.0 && s.shape_cool <= 0.0 {
             let _ = trigger_shape(mut s, mut fx)
         }
-        if s.flare_cooldown <= 0.0 {
-            trigger_flare(mut s, mut fx)
-        }
+        trigger_flare(mut s, mut fx)
     }
 
     build_grid(mut s)

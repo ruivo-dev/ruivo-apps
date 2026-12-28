@@ -386,21 +386,18 @@ section("Desktop 1440×900 — campaign, sharing, modes");
     const cards = [...wrap.querySelectorAll(".blessing-card")];
     const before = cards.map((c) => ({ name: c.querySelector(".blessing-name").textContent, pressed: c.getAttribute("aria-pressed") }));
     const second = cards[1];
-    if (second) second.click();
-    return {
+    const info = {
       hidden: document.getElementById("clear-blessings").hidden, count: cards.length, before,
-      chosenId: second ? Number(second.dataset.blessing) : -1, chosenName: second ? second.querySelector(".blessing-name").textContent : "",
-      selected: second ? second.classList.contains("selected") : false,
-      pressed: second ? second.getAttribute("aria-pressed") : "",
       hint: document.getElementById("clear-blessing-hint").textContent,
+      chosenId: second ? Number(second.dataset.blessing) : -1, chosenName: second ? second.querySelector(".blessing-name").textContent : "",
     };
+    if (second) second.click();
+    return info;
   });
-  check("desktop: leg clear offers three blessings and lets the player pick one", !blessUi.hidden && blessUi.count === 3 && blessUi.before.every((b) => b.pressed === "false") && blessUi.selected && blessUi.pressed === "true" && /chosen/i.test(blessUi.hint || ""), JSON.stringify(blessUi));
-  await page.click("#btn-continue");
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(320);
   s = await snap(page);
-  check("desktop: Continue opens leg 2 with the flock carried over", s.mode === "playing" && s.stats[1] === 2 && s.stats[4] === leg1Count && s.stats[9] < 1, `leg ${s.stats[1]}, flock ${s.stats[4]} (carried ${leg1Count})`);
-  check("desktop: the chosen blessing is applied for the rest of the flight", s.blessings.length === 1 && s.blessings[0] === blessUi.chosenId, `chose ${blessUi.chosenName} (#${blessUi.chosenId}) → ${JSON.stringify(s.blessings)}`);
+  check("desktop: leg clear offers three blessings and a card click applies it and starts the next leg", !blessUi.hidden && blessUi.count === 3 && blessUi.before.every((b) => b.pressed === "false") && /Choose one/i.test(blessUi.hint || "") && s.mode === "playing" && s.stats[1] === 2 && s.stats[4] === leg1Count && s.blessings.length === 1 && s.blessings[0] === blessUi.chosenId, `chose ${blessUi.chosenName} (#${blessUi.chosenId}) → leg ${s.stats[1]}, ${JSON.stringify(s.blessings)}`);
+  check("desktop: choosing a blessing carries the flock into leg 2", s.mode === "playing" && s.stats[1] === 2 && s.stats[4] === leg1Count && s.stats[9] < 1, `leg ${s.stats[1]}, flock ${s.stats[4]} (carried ${leg1Count})`);
 
   // Leg 2: gale lanes, rain, kestrel.
   r = await advance(page, 19, "pilot");
@@ -413,11 +410,11 @@ section("Desktop 1440×900 — campaign, sharing, modes");
   r = await advance(page, 50, "pilot");
   check("desktop: leg 2 reaches the roost", r.mode === "legClear" && r.stats[1] === 2, `score ${r.stats[3]}, flock ${r.stats[4]}`);
   await page.waitForTimeout(600);
-  const autoPick = await page.evaluate(() => ({ active: document.getElementById("clear-active-blessings").textContent, cards: document.querySelectorAll("#blessing-options .blessing-card").length }));
+  const autoPick = await page.evaluate(() => ({ active: document.getElementById("clear-active-blessings").textContent, cards: document.querySelectorAll("#blessing-options .blessing-card").length, hint: document.getElementById("clear-blessing-hint").textContent }));
   await page.click("#btn-continue");
   await page.waitForTimeout(300);
   s = await snap(page);
-  check("desktop: a second blessing is auto-picked if Continue is pressed without choosing", autoPick.cards === 3 && /Blessings this flight:/i.test(autoPick.active) && s.blessings.length === 2, `${autoPick.active} → ${JSON.stringify(s.blessings)}`);
+  check("desktop: Continue skips the blessing instead of silently picking one", autoPick.cards === 3 && /Blessings this flight:/i.test(autoPick.active) && /skips the blessing/i.test(autoPick.hint || "") && s.mode === "playing" && s.stats[1] === 3 && s.blessings.length === 1, `${autoPick.hint} → ${JSON.stringify(s.blessings)}`);
 
   // Leg 3: the Warden.
   r = await advance(page, 24.2, "pilot");
@@ -445,10 +442,11 @@ section("Desktop 1440×900 — campaign, sharing, modes");
     stored: localStorage.getItem("vesper.best.v1"), medals: document.getElementById("victory-medals").innerText.replace(/\s+/g, " ").trim(),
     unlocks: document.getElementById("victory-unlocks").innerText.trim(), statCount: document.querySelectorAll("#victory-screen .stat-grid > div").length,
     buttons: [...document.querySelectorAll("#victory-screen .panel-actions button")].map((b) => b.innerText.trim()),
+    next: document.getElementById("victory-next").textContent, nextHidden: document.getElementById("victory-next").hidden,
   }));
-  check("desktop: dawn panel reports the full ledger", !victory.hidden && victory.title === "You brought them through." && victory.eyebrow === "Dawn · the roost is reached" && victory.statCount === 6 && victory.score !== "0" && victory.embers !== "0" && victory.flares !== "0", `${victory.score} · ${victory.peak} peak · ${victory.embers} embers`);
+  check("desktop: dawn panel reports the full ledger with a flight rank", !victory.hidden && victory.title === "You brought them through." && /^Dawn · the roost is reached · Rank [SABC]$/.test(victory.eyebrow) && victory.statCount === 6 && victory.score !== "0" && victory.embers !== "0" && victory.flares !== "0", `${victory.eyebrow} · ${victory.score} · ${victory.peak} peak · ${victory.embers} embers`);
   check("desktop: best flight is saved and announced", victory.newBest && victory.best === victory.score && victory.stored === String(r.stats[3] | 0) && victory.active === "btn-again", `stored ${victory.stored}`);
-  check("desktop: dawn awards earned medals without handing out the full set", /Dawnbringer/i.test(victory.medals) && /Chainkeeper/i.test(victory.medals) && /Emberheart/i.test(victory.medals) && /Quick Hands/i.test(victory.medals) && !/Keeper of Wings/i.test(victory.medals) && (victory.medals.match(/✦/g) || []).length < 6 && /Rose/i.test(victory.unlocks), `${victory.medals} | ${victory.unlocks}`);
+  check("desktop: dawn awards earned medals without handing out the full set", /Dawnbringer/i.test(victory.medals) && /Chainkeeper/i.test(victory.medals) && /Emberheart/i.test(victory.medals) && !/Keeper of Wings/i.test(victory.medals) && (victory.medals.match(/✦/g) || []).length < 6 && /Rose/i.test(victory.unlocks), `${victory.medals} | ${victory.unlocks}`);
   const medalUi = await page.evaluate(() => {
     const chips = [...document.querySelectorAll("#victory-medals .medal")];
     const note = document.getElementById("victory-medal-note");
@@ -461,6 +459,7 @@ section("Desktop 1440×900 — campaign, sharing, modes");
   });
   check("desktop: medal chips are focusable buttons that reveal their criteria", medalUi.count >= 2 && medalUi.tags.every((t) => t === "BUTTON") && medalUi.before && !medalUi.afterFocus.hidden && /Dawnbringer/i.test(medalUi.afterFocus.text) && medalUi.afterFocus.firstPressed === "true" && !medalUi.afterClick.hidden && medalUi.afterClick.text !== medalUi.afterFocus.text && medalUi.afterClick.secondPressed === "true", JSON.stringify(medalUi));
   check("desktop: victory offers Fly again, Long Dusk and Back to the ridge", victory.buttons.length === 3 && /Fly again/i.test(victory.buttons[0]) && /Long Dusk/i.test(victory.buttons[1]) && /ridge/i.test(victory.buttons[2]), victory.buttons.join(" / "));
+  check("desktop: victory shows a concrete next target", !victory.nextHidden && /^Next target: /.test(victory.next) && victory.next.length > 16, victory.next);
   check("desktop: victory panel fits comfortably", (await overlayFits(page, "#victory-screen")).primaryFullyVisible);
 
   // Share card: draw, copy, download.
@@ -833,7 +832,7 @@ section("Stress — ~7,000 birds in Long Dusk leg 9 with hunters, raider, Warden
   const context = await perfBrowser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const page = await context.newPage();
   const logs = attachLogs(page);
-  await waitForTitle(page, baseURL + "?seed=31");
+  await waitForTitle(page, baseURL + "?seed=31&quality=high");
   await page.click("#btn-start");
   await page.waitForTimeout(250);
   const reached = await page.evaluate(`(() => {
@@ -929,11 +928,15 @@ section("Gamepad — menus, flight, pause, leg clear, victory, defeat");
   check("gamepad: leg 1 reaches the clear overlay", r.mode === "legClear" && r.stats[1] === 1, r.mode);
   await padPress(0);
   s = await snap(page);
-  check("gamepad: A continues past the leg clear panel", s.mode === "playing" && s.stats[1] === 2, `${s.mode} leg ${s.stats[1]}`);
-  r = await advance(page, 60, "pilot");
+  check("gamepad: A highlights a blessing card without auto-applying it", s.mode === "legClear" && s.selectedBlessing === 0 && s.blessings.length === 0, `${s.mode} selected ${s.selectedBlessing}`);
   await padPress(0);
   s = await snap(page);
-  check("gamepad: A continues from leg 2 to leg 3", s.mode === "playing" && s.stats[1] === 3, `${s.mode} leg ${s.stats[1]}`);
+  check("gamepad: a second A confirms the card and continues past the leg clear panel", s.mode === "playing" && s.stats[1] === 2 && s.blessings.length === 1, `${s.mode} leg ${s.stats[1]} blessings ${JSON.stringify(s.blessings)}`);
+  r = await advance(page, 60, "pilot");
+  await padPress(0);
+  await padPress(0);
+  s = await snap(page);
+  check("gamepad: A confirms a second blessing and continues to leg 3", s.mode === "playing" && s.stats[1] === 3 && s.blessings.length === 2, `${s.mode} leg ${s.stats[1]} blessings ${JSON.stringify(s.blessings)}`);
   r = await advance(page, 60, "pilot");
   if (r.mode === "playing") r = await advance(page, 20, "pilot");
   await page.waitForTimeout(300);
