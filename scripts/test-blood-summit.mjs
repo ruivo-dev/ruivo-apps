@@ -2269,6 +2269,30 @@ try {
     `${fanData.rows.map((r) => `${r.id}:${r.rotors}rot/r${r.minR.toFixed(0)}-${r.maxR.toFixed(0)}/sp${r.minSpin.toFixed(2)}-${r.maxSpin.toFixed(2)}/k${r.kinds.join("-")}`).join(" ")}; drift crash mode ${fanData.drift.mode} kind ${fanData.drift.crashKind} drift ${fanData.drift.drift.toFixed(1)}m r${fanData.drift.r.toFixed(0)}`,
   );
 
+  const layoutStats = await page.evaluate(async () => {
+    const rig = await window.__qa.makeRig();
+    const sigs = [];
+    let blocked = 0;
+    for (let id = 0; id < 7; id++) {
+      const wd = rig.worldData(id);
+      sigs.push(wd.obstacles.map((o) => [o.x, o.y, o.z, o.r, o.top, o.kind].map((v) => Math.round(v)).join(",")).join("|"));
+      for (const ring of wd.rings) {
+        for (const o of wd.obstacles) {
+          if (Math.abs(o.z - ring.z) >= 55) continue;
+          const dx = o.x - ring.x, dy = o.y - ring.y;
+          const clearance = o.r + ring.r + (Math.round(o.kind) === 1 ? 29 : 12);
+          if (dx * dx + dy * dy < clearance * clearance) blocked++;
+        }
+      }
+    }
+    return { distinct: new Set(sigs).size, blocked };
+  });
+  check(
+    "world_data: distinct obstacle layout signature per map with clear ring lines",
+    layoutStats.distinct === 7 && layoutStats.blocked === 0,
+    `distinct layouts ${layoutStats.distinct}/7, ring-center obstacle overlaps ${layoutStats.blocked}`,
+  );
+
   // ---- 5. core flight physics
   await group("core flight physics", async () => {
     const p = await page.evaluate(async () => {
@@ -3335,6 +3359,55 @@ try {
     );
     await page.evaluate(() => window.__qa.ensureMenu());
     await sleep(80);
+  });
+
+  // ---- 14d. unique Blender biome signature set pieces per map
+  await group("Blender biome signature set pieces", async () => {
+    const expect = {
+      0: ["peak_lodge_gate", "avalanche_gate"],
+      1: ["needle_spire", "avalanche_gate"],
+      2: ["giant_ribcage"],
+      3: ["red_obelisk", "quarry_derrick"],
+      4: ["storm_belltower"],
+      5: ["glass_crown_spire"],
+      6: ["blue_bore_arch", "icebreaker_wreck"],
+    };
+    const signatureReport = () => page.evaluate(() => {
+      const sc = globalThis.__qaThree?.scene;
+      if (!sc) return null;
+      const models = {};
+      const names = [];
+      sc.traverse((o) => {
+        const u = o.userData;
+        if (u && u.asset === "biome") {
+          const m = u.modelName || "unknown";
+          models[m] = (models[m] || 0) + 1;
+          if (o.name && names.indexOf(o.name) < 0) names.push(o.name);
+        }
+      });
+      return { models, names: names.slice(0, 24) };
+    });
+    const sigs = [];
+    let allOk = true;
+    const details = [];
+    for (let id = 0; id < 7; id++) {
+      const st = await startRunViaUi(page, MAP_IDS[id], "descent");
+      await waitOut(page, (o) => o.mode === 1 && o.time > 0.04, 2500);
+      await sleep(120);
+      const rep = await signatureReport();
+      const keys = Object.keys(rep?.models || {});
+      const ok = !!st.out && !!rep && expect[id].every((m) => keys.includes(m)) && keys.length > 0;
+      allOk = allOk && ok;
+      sigs.push(keys.slice().sort().join("+"));
+      details.push(`${MAP_IDS[id]}:${ok ? "ok" : "MISSING"}[${keys.join(",")}]`);
+      await page.evaluate(() => window.__qa.ensureMenu());
+      await sleep(50);
+    }
+    check(
+      "Blender biome: every map renders its own unique signature set pieces/obstacles",
+      allOk && new Set(sigs).size === 7,
+      `${details.join(" ")}; distinct signatures ${new Set(sigs).size}/7`,
+    );
   });
 
   // ---- 15. mobile 390x844 layout + touch controls
