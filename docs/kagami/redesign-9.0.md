@@ -186,7 +186,10 @@ CC0 sheet pack.
   KITSUNE / ONI BRUTE / BAKENEKO / TENGU GALE; boss 1 name → THE INK TENGU
   (ids unchanged; Blood core untouched except the heavy-chain gate).
 - **Audio**: final 44.1 kHz stereo WAVs + `scripts/README-music.md` from the
-  music pass committed.
+  music pass committed. Music now loads **per scene** (only the current track
+  is fetched; title ≈7.4 MB on unlock instead of all 7 tracks ≈53 MB).
+- **Shop copy**: the peddler header now lists only the offers actually
+  present in that shop (e.g. no "TONIC 6" when the tonic row is absent).
 
 Verification (round 4): Blood 18/18 + check + 0 lint; wasm zero imports
 `k_version()==900`; core-check **29/29**; QA **73/73** with 0 console
