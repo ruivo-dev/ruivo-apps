@@ -77,7 +77,7 @@ priv fn rng_int(mut w: World, n: u64) -> u64 {
 // ── Run derived stats ───────────────────────────────────────────────────────
 
 priv fn skill_lv(w: World, id: u32) -> u32 {
-    if id < 32 { w.levels[id] } else { 0 }
+    if id < SK_MAX { w.levels[id] } else { 0 }
 }
 
 priv fn skill_has(w: World, id: u32) -> bool {
@@ -495,7 +495,7 @@ priv fn skill_base_cd(id: u32) -> f32 {
 
 priv fn skill_is_active(id: u32) -> bool { id <= 14 }
 
-priv fn skill_is_duo(id: u32) -> bool { id >= 29 }
+priv fn skill_is_duo(id: u32) -> bool { id == 29 || id == 30 || id == 31 }
 
 priv fn is_elite_entry(entry: u32) -> bool { (entry & 0x100) != 0 }
 priv fn entry_kind(entry: u32) -> u32 { entry & 0xff }

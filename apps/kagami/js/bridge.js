@@ -146,7 +146,7 @@ function parse(f, prev) {
     gateCount: f[c + 21] | 0,
     gates: [0, 1, 2].map((i) => ({ type: f[c + 22 + i * 4] | 0, x: f[c + 23 + i * 4], y: f[c + 24 + i * 4], r: f[c + 25 + i * 4] })).slice(0, f[c + 21] | 0),
     eventId: Math.round(f[c + 34]), eventOptCount: f[c + 35] | 0,
-    lv: Array.from({ length: 32 }, (_, i) => f[c + 64 + i] | 0),
+    lv: Array.from({ length: 48 }, (_, i) => f[c + 64 + i] | 0),
   };
   return { header, player, boss, enemies, projectiles, telegraphs, zones, fx, texts, choices, raw: f };
 }

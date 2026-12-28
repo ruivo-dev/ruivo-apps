@@ -204,6 +204,21 @@ priv fn start_flip(mut w: World) -> bool {
     true
 }
 
+// Patron verb boons — Dash slot: petal burst (KIKU) or bell toll (WIDOW)
+// when a dash finishes.
+priv fn verb_dash_burst(mut w: World, x: f32, y: f32) {
+    if skill_has(w, SK_PETAL_STEP) {
+        spawn_fx(mut w, FX_PETAL_NOVA, x, y, 0.0, 0.0, 0.34, 52.0, 0.0, 0.0, 0.0)
+        fx_ring(mut w, FX_SHOCK_RING, x, y, 50.0, 0.0, 0.26)
+        area_hit_targets(mut w, x, y, 52.0, 12.0, 1.5, 140.0, DF_SKILL, 3.0)
+    }
+    if skill_has(w, SK_BELL_STEP) {
+        spawn_fx(mut w, FX_BELL_TOLL, x, y, 0.0, 0.0, 0.36, 56.0, 0.0, 2.0, 0.0)
+        fx_ring(mut w, FX_SHOCK_RING, x, y, 54.0, 2.0, 0.26)
+        area_hit_targets(mut w, x, y, 58.0, 8.0, 4.0, 220.0, DF_SKILL, 3.0)
+    }
+}
+
 priv fn basic_cast(mut w: World) -> bool {
     let p0 = w.player
     if p0.cast_cd > 0.0 || p0.state == PS_DEAD { return false }
@@ -218,7 +233,34 @@ priv fn basic_cast(mut w: World) -> bool {
     let ink = p2.form == 1
     let pierce = if ink { 2 } else { 1 }
     let auxc = if ink { 3.0 } else { 0.0 }
-    add_projectile(mut w, 0, PK_BLADE, p2.x + ax * 24.0, p2.y + ay * 24.0, ax * 430.0, ay * 430.0, 12.0, 16.0, pierce, 0.82, 1.0, 90.0, 0.0, 0, 0, auxc)
+    let aux1: f32 = if ink { 1.0 } else { 0.0 }
+    if skill_has(w, SK_PETAL_CAST) {
+        // KIKU verb: three petal blades in a fan (9 dmg each).
+        for i: u64 in 0..3 {
+            let off = (i.to_f32() - 1.0) * 0.22
+            let cs = std.f32.cos(off)
+            let sn = std.f32.sin(off)
+            let dx = ax * cs - ay * sn
+            let dy = ax * sn + ay * cs
+            add_projectile(mut w, 0, PK_BLADE, p2.x + dx * 24.0, p2.y + dy * 24.0, dx * 430.0, dy * 430.0, 10.0, 9.0, pierce, 0.78, 1.0, 80.0, 0.0, 0, 0, aux1)
+        }
+    } else if skill_has(w, SK_TWIN_CAST) {
+        // MIRROR verb: two narrow piercing mirror blades (15 dmg, +1 pierce).
+        for i: u64 in 0..2 {
+            let off = (i.to_f32() - 0.5) * 0.15
+            let cs = std.f32.cos(off)
+            let sn = std.f32.sin(off)
+            let dx = ax * cs - ay * sn
+            let dy = ax * sn + ay * cs
+            add_projectile(mut w, 0, PK_MIRROR_BLADE, p2.x + dx * 24.0, p2.y + dy * 24.0, dx * 450.0, dy * 450.0, 11.0, 15.0, pierce + 1, 0.82, 1.0, 90.0, 0.0, 0, 0, aux1)
+        }
+    } else if skill_has(w, SK_BELL_CAST) {
+        // WIDOW verb: one heavy piercing bell wave (26 dmg).
+        add_projectile(mut w, 0, PK_BELL_WAVE, p2.x + ax * 24.0, p2.y + ay * 24.0, ax * 350.0, ay * 350.0, 15.0, 26.0, 3, 1.0, 2.0, 140.0, 0.0, 0, 0, 0.0)
+        spawn_fx(mut w, FX_BELL_TOLL, p2.x, p2.y, 0.0, 0.0, 0.3, 40.0, 0.0, 2.0, 0.0)
+    } else {
+        add_projectile(mut w, 0, PK_BLADE, p2.x + ax * 24.0, p2.y + ay * 24.0, ax * 430.0, ay * 430.0, 12.0, 16.0, pierce, 0.82, 1.0, 90.0, 0.0, 0, 0, auxc)
+    }
     w.events |= EV_CAST
     spawn_fx(mut w, FX_CAST_RING, p2.x, p2.y, 0.0, 0.0, 0.2, 28.0, 0.0, auxc, 0.0)
     let p3 = w.player
@@ -315,6 +357,27 @@ priv fn attack_start_fx(mut w: World, kind: u32, def: AtkDef) {
             if p2.dash_charges >= p2.dash_max { p2.dash_recharge_t = 0.0 }
             w.player = p2
         }
+    }
+    // Patron verb boons — Attack slot.
+    let aux1: f32 = if p.form == 1 { 1.0 } else { 0.0 }
+    if kind == AK_LIGHT1 || kind == AK_LIGHT2 || kind == AK_LIGHT3 {
+        if skill_has(w, SK_PETAL_EDGE) {
+            add_projectile(mut w, 0, PK_LOTUS_SEED, p.x + p.atk_aim_x * 26.0, p.y + p.atk_aim_y * 26.0, p.atk_aim_x * 460.0, p.atk_aim_y * 460.0, 8.0, 7.0, 1, 0.44, 0.5, 60.0, 0.0, 0, 0, 0.0)
+        }
+        if kind == AK_LIGHT3 && skill_has(w, SK_BELL_EDGE) {
+            spawn_fx(mut w, FX_BELL_TOLL, p.x, p.y, 0.0, 0.0, 0.38, 64.0, 0.0, 2.0, 0.0)
+            fx_ring(mut w, FX_SHOCK_RING, p.x, p.y, 60.0, 2.0, 0.3)
+            area_hit_targets(mut w, p.x, p.y, 64.0, 14.0, 3.0, 180.0, DF_SKILL, 4.0)
+        }
+    }
+    if kind == AK_HEAVY || kind == AK_CLEAVE {
+        if skill_has(w, SK_MIRROR_EDGE) {
+            add_projectile(mut w, 0, PK_MIRROR_BLADE, p.x + p.atk_aim_x * 28.0, p.y + p.atk_aim_y * 28.0, p.atk_aim_x * 520.0, p.atk_aim_y * 520.0, 12.0, 12.0, 3, 0.55, 1.5, 80.0, 0.0, 0, 0, aux1)
+        }
+    }
+    if kind == AK_DASHATK && skill_has(w, SK_MIRROR_STEP) {
+        add_projectile(mut w, 0, PK_MIRROR_BLADE, p.x + p.atk_aim_x * 28.0, p.y + p.atk_aim_y * 28.0, p.atk_aim_x * 560.0, p.atk_aim_y * 560.0, 13.0, 14.0, 4, 0.55, 1.5, 90.0, 0.0, 0, 0, aux1)
+        spawn_fx(mut w, FX_MIRROR_BURST, p.x, p.y, 0.0, 0.0, 0.26, 40.0, 0.0, 4.0, 0.0)
     }
 }
 
@@ -551,6 +614,8 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
                 q.vx = 0.0
                 q.vy = 0.0
             }
+            w.player = q
+            verb_dash_burst(mut w, q.x, q.y)
             if q.dash_atk_buf > 0.0 {
                 q.dash_atk_buf = 0.0
                 let ddx = q.last_dash_x

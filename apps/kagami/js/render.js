@@ -37,6 +37,9 @@ const BOON_UI_ICON = {
   'keen-edge': 'skill_slash', 'flow-state': 'skill_cast', 'moon-vow': 'item_scroll',
   'dash-fang': 'skill_dash', 'parry-tempo': 'skill_block', 'tempest-bloom': 'skill_whirlwind',
   'mirror-barrage': 'skill_shuriken', 'storm-seal': 'skill_talisman',
+  'petal-edge': 'skill_slash', 'petal-step': 'skill_dash', 'petal-cast': 'skill_cast',
+  'mirror-edge': 'skill_thrust', 'mirror-step': 'skill_dash', 'twin-cast': 'skill_cast',
+  'bell-edge': 'skill_block', 'bell-step': 'skill_dash', 'bell-cast': 'skill_talisman',
 };
 function drawBoonIcon(ctx, key, x, y, size, alpha = 1) {
   const ui = BOON_UI_ICON[key];
@@ -1089,10 +1092,10 @@ function drawDraft(ctx, host, snap, time) {
     // name
     drawDisplay(ctx, s.name, x + cw / 2, y + 106, { scale: 1, color: '#fff3d6', align: 'center' });
     // kind line
-    const kindTxt = s.kind === 'active' ? 'ACTIVE ART' : s.rarity === 'duo' ? 'DUO BOON' : 'PASSIVE BOON';
+    const kindTxt = s.kind === 'active' ? 'ACTIVE ART' : s.verb ? `${s.verb} BOON` : s.rarity === 'duo' ? 'DUO BOON' : 'PASSIVE BOON';
     const slotIdx = s.kind === 'active' ? findSlot(snap, c.id) : -1;
     drawText(ctx, kindTxt, x + cw / 2, y + 120, { size: 1, color: sel ? UI.goldHi : oc, align: 'center' });
-    drawText(ctx, s.kind === 'active' ? (slotIdx >= 0 ? `SLOT ${slotIdx + 1}` : 'NEW SLOT') : (s.kind === 'passive' ? 'ALWAYS ON' : 'DUO'), x + cw / 2, y + 132, { size: 1, color: UI.steel2, align: 'center' });
+    drawText(ctx, s.kind === 'active' ? (slotIdx >= 0 ? `SLOT ${slotIdx + 1}` : 'NEW SLOT') : s.verb ? `REWRITES ${s.verb}` : (s.kind === 'passive' ? 'ALWAYS ON' : 'DUO'), x + cw / 2, y + 132, { size: 1, color: UI.steel2, align: 'center' });
     ctx.fillStyle = 'rgba(180,211,230,0.22)'; ctx.fillRect(x + 14, y + 144, cw - 28, 1);
     // desc
     const dl = wrapText(ctx, s.desc, cw - 26, 1);
@@ -1331,7 +1334,7 @@ function drawPause(ctx, host, snap, time) {
   drawText(ctx, 'PASSIVES', bx + 14, y, { size: 1, color: UI.gold }); y += 11;
   // passives in 2 or 3 columns with wrapped descriptions
   const pass = [];
-  for (let id = 0; id < 32; id++) if (SKILLS[id].kind === 'passive' && lv[id] > 0) pass.push(id);
+  for (let id = 0; id < SKILLS.length; id++) if (SKILLS[id].kind === 'passive' && lv[id] > 0) pass.push(id);
   const cols = pass.length > 8 ? 3 : 2;
   const colW = Math.floor((bw - 24 - (cols - 1) * 8) / cols);
   const bottom = by + bh - 28;

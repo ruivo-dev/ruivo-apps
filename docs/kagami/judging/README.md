@@ -14,6 +14,7 @@ asks a fresh judge pass. No tracked file is edited by judges.
 | 9.0 Blood Moon — round 2 | 6.8 → **7.4** | shop mislabel, gate auto-pick, hub hotspot, Thief lanes, dash-atk DPS, audio |
 | 9.0 Blood Moon — round 3 | 6.8 → **7.4** → **7.8** | art **6.1 → 6.7 → 6.9**; fixes verified; heavy-mash P1 open |
 | 9.0 Blood Moon — round 4 | 6.8 → 7.4 → 7.8 → **8.0** | art **6.1 → 6.7 → 6.9 → 7.5**: procedural cast replaced by CC0 Sengoku sprite sheets + pixel FX strips; heavy commit gate + light armour; boss safe-top framing; hub depth/plaque fixes; lazy music |
+| 9.0 Blood Moon — rounds 5–6 | *judging next* | local RD Flow 64 key art/patron portraits/event illustrations; dash-cancel + denser elite waves + weapon FX; boss intro cards; Hades boon draft/shop/dialogue; 9 patron verb boons + mixed drafts |
 
 ## Specialist history
 

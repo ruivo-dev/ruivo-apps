@@ -553,6 +553,9 @@ test "gates, draft, shop, and events progress the run" {
     for id: u32 in 15..29 {
         if wl2.levels[id] > 0 { owned_passives += 1 }
     }
+    for id: u32 in 32..41 {
+        if wl2.levels[id] > 0 { owned_passives += 1 }
+    }
     assert owned_passives == 1
     // Rest and Moon gates
     let wr = test_world_gates()
@@ -1062,6 +1065,9 @@ test "Moonfall flags, resume scaling, shop edge cases and lighter FX" {
     for id: u32 in 15..29 {
         if wsf.levels[id] == 1 { got_passive += 1 }
     }
+    for id: u32 in 32..41 {
+        if wsf.levels[id] == 1 { got_passive += 1 }
+    }
     assert got_passive == 1
     assert wsf.gilt == 86
 }
@@ -1209,4 +1215,113 @@ test "shrine waves avoid koi and tengu" {
     assert entry_kind(wave_entry(1, 0, 6)) == 6
     assert entry_kind(wave_entry(2, 0, 0)) == 3
     assert entry_kind(wave_entry(2, 1, 5)) == 6
+}
+
+test "patron verb boons rewrite attack, dash and cast" {
+    let out = [0.0f32; 3584]
+    // ---- KIKU: Petal Edge / Step / Cast ----
+    let wa = test_world_gates()
+    wa.player.aim_x = 1.0
+    wa.player.aim_y = 0.0
+    let _ = grant_skill_force(mut wa, SK_PETAL_EDGE, 1)
+    assert wa.levels[SK_PETAL_EDGE] == 1
+    attack_start_fx(mut wa, AK_LIGHT1, atk_def(AK_LIGHT1))
+    let n_pe: u32 = 0
+    for i: u64 in 0..MAX_PROJECTILES {
+        let pr = wa.projectiles[i]
+        if pr.active != 0 && pr.team == 0 && pr.kind == PK_LOTUS_SEED && pr.dmg == 7.0 { n_pe += 1 }
+    }
+    assert n_pe == 1
+    let ws = test_world_gates()
+    spawn_enemy(mut ws, 4, 350.0, 292.0, false)
+    ws.enemies[0].state = ES_CHASE
+    ws.enemies[0].cd = 10.0
+    ws.levels[SK_PETAL_STEP] = 1
+    let hp0 = ws.enemies[0].hp
+    verb_dash_burst(mut ws, ws.player.x, ws.player.y)
+    assert ws.enemies[0].hp == hp0 - 12.0
+    let wc = test_world_gates()
+    wc.player.aim_x = 1.0
+    wc.player.aim_y = 0.0
+    let _ = grant_skill_force(mut wc, SK_PETAL_CAST, 1)
+    let _ = basic_cast(mut wc)
+    let n_pc: u32 = 0
+    for i: u64 in 0..MAX_PROJECTILES {
+        let pr = wc.projectiles[i]
+        if pr.active != 0 && pr.team == 0 && pr.kind == PK_BLADE && pr.dmg == 9.0 { n_pc += 1 }
+    }
+    assert n_pc == 3
+    // Snapshot exports verb levels at choices+64+id.
+    let _ = test_step(mut wc, 0, 0, 0.0, 0.0, 0.01, mut out)
+    assert out[OFF_CHOICES + 64 + 34] == 1.0
+    assert out[OFF_CHOICES + 64 + 32] == 0.0
+    // ---- MIRROR: Mirror Edge / Step / Twin Cast ----
+    let wm = test_world_gates()
+    wm.player.aim_x = 1.0
+    wm.player.aim_y = 0.0
+    let _ = grant_skill_force(mut wm, SK_MIRROR_EDGE, 1)
+    attack_start_fx(mut wm, AK_HEAVY, atk_def(AK_HEAVY))
+    let n_me: u32 = 0
+    for i: u64 in 0..MAX_PROJECTILES {
+        let pr = wm.projectiles[i]
+        if pr.active != 0 && pr.team == 0 && pr.kind == PK_MIRROR_BLADE && pr.dmg == 12.0 { n_me += 1 }
+    }
+    assert n_me == 1
+    let wms = test_world_gates()
+    wms.player.aim_x = 1.0
+    wms.player.aim_y = 0.0
+    let _ = grant_skill_force(mut wms, SK_MIRROR_STEP, 1)
+    attack_start_fx(mut wms, AK_DASHATK, atk_def(AK_DASHATK))
+    let n_ms: u32 = 0
+    for i: u64 in 0..MAX_PROJECTILES {
+        let pr = wms.projectiles[i]
+        if pr.active != 0 && pr.team == 0 && pr.kind == PK_MIRROR_BLADE && pr.dmg == 14.0 { n_ms += 1 }
+    }
+    assert n_ms == 1
+    let wmt = test_world_gates()
+    wmt.player.aim_x = 1.0
+    wmt.player.aim_y = 0.0
+    let _ = grant_skill_force(mut wmt, SK_TWIN_CAST, 1)
+    let _ = basic_cast(mut wmt)
+    let n_tc: u32 = 0
+    for i: u64 in 0..MAX_PROJECTILES {
+        let pr = wmt.projectiles[i]
+        if pr.active != 0 && pr.team == 0 && pr.kind == PK_MIRROR_BLADE && pr.dmg == 15.0 && pr.pierce == 2 { n_tc += 1 }
+    }
+    assert n_tc == 2
+    // ---- WIDOW: Bell Edge / Step / Cast ----
+    let wb = test_world_gates()
+    spawn_enemy(mut wb, 4, 350.0, 292.0, false)
+    wb.enemies[0].state = ES_CHASE
+    wb.enemies[0].cd = 10.0
+    wb.player.aim_x = 1.0
+    wb.player.aim_y = 0.0
+    let _ = grant_skill_force(mut wb, SK_BELL_EDGE, 1)
+    let hpb = wb.enemies[0].hp
+    attack_start_fx(mut wb, AK_LIGHT3, atk_def(AK_LIGHT3))
+    assert wb.enemies[0].hp == hpb - 14.0
+    let wbs = test_world_gates()
+    spawn_enemy(mut wbs, 4, 350.0, 292.0, false)
+    wbs.enemies[0].state = ES_CHASE
+    wbs.enemies[0].cd = 10.0
+    wbs.levels[SK_BELL_STEP] = 1
+    let hpbs = wbs.enemies[0].hp
+    verb_dash_burst(mut wbs, wbs.player.x, wbs.player.y)
+    assert wbs.enemies[0].hp == hpbs - 8.0
+    let wbc = test_world_gates()
+    wbc.player.aim_x = 1.0
+    wbc.player.aim_y = 0.0
+    let _ = grant_skill_force(mut wbc, SK_BELL_CAST, 1)
+    let _ = basic_cast(mut wbc)
+    let n_bc: u32 = 0
+    for i: u64 in 0..MAX_PROJECTILES {
+        let pr = wbc.projectiles[i]
+        if pr.active != 0 && pr.team == 0 && pr.kind == PK_BELL_WAVE && pr.dmg == 26.0 { n_bc += 1 }
+    }
+    assert n_bc == 1
+    // Verb boons never take an active slot and are rank-1 only.
+    let wv = test_world_gates()
+    assert grant_skill_force(mut wv, SK_BELL_CAST, 1)
+    assert wv.player.skill_ids[0] == -1
+    assert !grant_skill_up(mut wv, SK_BELL_CAST, 2)
 }

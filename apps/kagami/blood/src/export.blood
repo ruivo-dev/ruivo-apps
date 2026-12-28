@@ -45,7 +45,7 @@ pub fn k_resume_run(handle: u64, seed: u32, weapon: u32, stage: u32, max_hp: f32
 pub fn k_set_slot(handle: u64, slot: u32, id: u32, lv: u32) -> u32 {
     with_world_mut(handle, |mut w| {
         if slot >= 3 { return 0u32 }
-        if id == 255 || id >= 32 {
+        if id == 255 || id >= 15 {
             w.player.skill_ids[slot.to_u64()] = -1
             w.player.skill_cds[slot.to_u64()] = 0.0
         } else {
@@ -60,7 +60,7 @@ pub fn k_set_slot(handle: u64, slot: u32, id: u32, lv: u32) -> u32 {
 @export("k_set_passive")
 pub fn k_set_passive(handle: u64, id: u32, lv: u32) -> u32 {
     with_world_mut(handle, |mut w| {
-        if id >= 32 { return 0u32 }
+        if id >= SK_MAX { return 0u32 }
         w.levels[id] = clamp_u32(lv, 0, 3)
         1u32
     })

@@ -172,3 +172,19 @@ Build output: `apps/kagami/kagami.wasm` (see `build.sh`).
     boss (origins `(b.x + cos·54, b.y + sin·54)`, 45° spacing), len **240**,
     half-width **9**; the 8 `PK_BOSS_ORB` projectiles still spawn at radius 20
     from the boss with identical speed/damage/timing. Hit logic untouched.
+
+23. **Round 5–6 Hades-feel pass.**
+    - Dash-cancel: any attack may be cancelled into a dash once `atk_t >= act0`
+      (`buf_dash` + dash charges); heavy's chain-out gate still requires full
+      recovery for non-dash chains. Move speed 252, dash 930 px/s / 0.15 s.
+    - Waves expanded to 8/9/10 with more elites; post-clear pacing 0.5/0.35 s.
+    - Weapon/finisher FX encoding: slash-arc FX `aux` bits: bit0 heavy, bit1 L3
+      finisher, bits2-3 weapon (0 katana, 1 tessen, 2 odachi); cleave ring colour
+      per weapon.
+    - Patron verb boons ids 32..40 (see `docs/kagami/9.0-overhaul.md` §3.4):
+      `levels` expanded to `[u32; 48]`; snapshot exports choices+64..111;
+      `SK_MAX = 48`; `k_set_passive` accepts id < 48; `k_set_slot` accepts only
+      active ids < 15; draft pref 0 = Active/Active/Passive-or-Verb; verb boons
+      are rank-1 only, no active slot, excluded from rank-up pools; mystery boon
+      and lantern-fox passive grant include unowned verb boons.
+    - Native tests: 19/19 (new `patron verb boons rewrite attack, dash and cast`).

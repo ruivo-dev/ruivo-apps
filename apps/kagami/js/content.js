@@ -70,6 +70,16 @@ export const SKILLS = [
   { id: 29, key: 'tempest-bloom', name: 'TEMPEST BLOOM', kind: 'passive', tag: 'PETAL', color: '#ffe3ea', owner: 'KIKU', rarity: 'duo', desc: 'DUO: Petal Storm heals 1 petal.', duo: [0, 19] },
   { id: 30, key: 'mirror-barrage', name: 'MIRROR BARRAGE', kind: 'passive', tag: 'MIRROR', color: '#e9f5fc', owner: 'MIRROR', rarity: 'duo', desc: 'DUO: every art casts a bonus blade.', duo: [2, 10] },
   { id: 31, key: 'storm-seal', name: 'STORM SEAL', kind: 'passive', tag: 'BELL', color: '#f6c453', owner: 'WIDOW', rarity: 'duo', desc: 'DUO: Thunder Seal detonates twice.', duo: [11, 9] },
+  // ── Patron verb boons (32..40): each patron rewrites Attack / Dash / Cast ──
+  { id: 32, key: 'petal-edge', name: 'PETAL EDGE', kind: 'passive', verb: 'ATTACK', tag: 'PETAL', color: '#f5b0c3', owner: 'KIKU', rarity: 'common', desc: 'LIGHT ATTACKS LOOSE A PETAL BLADE · 7 DMG' },
+  { id: 33, key: 'petal-step', name: 'PETAL STEP', kind: 'passive', verb: 'DASH', tag: 'PETAL', color: '#f5b0c3', owner: 'KIKU', rarity: 'rare', desc: 'DASH ENDS IN A PETAL BURST · 12 DMG AOE' },
+  { id: 34, key: 'petal-cast', name: 'PETAL CAST', kind: 'passive', verb: 'CAST', tag: 'PETAL', color: '#f5b0c3', owner: 'KIKU', rarity: 'rare', desc: 'CAST LOOSES 3 PETAL BLADES · 9 DMG EACH' },
+  { id: 35, key: 'mirror-edge', name: 'MIRROR EDGE', kind: 'passive', verb: 'ATTACK', tag: 'MIRROR', color: '#b4d3e6', owner: 'MIRROR', rarity: 'common', desc: 'HEAVY & CLEAVE FIRE A PIERCING MIRROR WAVE' },
+  { id: 36, key: 'mirror-step', name: 'MIRROR STEP', kind: 'passive', verb: 'DASH', tag: 'MIRROR', color: '#b4d3e6', owner: 'MIRROR', rarity: 'rare', desc: 'DASH ATTACKS FIRE A MIRROR WAVE · 14 DMG' },
+  { id: 37, key: 'twin-cast', name: 'TWIN CAST', kind: 'passive', verb: 'CAST', tag: 'MIRROR', color: '#b4d3e6', owner: 'MIRROR', rarity: 'rare', desc: 'CAST LOOSES 2 PIERCING MIRROR BLADES · 15 DMG' },
+  { id: 38, key: 'bell-edge', name: 'BELL EDGE', kind: 'passive', verb: 'ATTACK', tag: 'BELL', color: '#f6c453', owner: 'WIDOW', rarity: 'common', desc: 'LIGHT FINISHER TOLLS A BELL AOE · 14 DMG' },
+  { id: 39, key: 'bell-step', name: 'BELL STEP', kind: 'passive', verb: 'DASH', tag: 'BELL', color: '#f6c453', owner: 'WIDOW', rarity: 'rare', desc: 'DASH ENDS IN A BELL TOLL THAT STAGGERS FOES' },
+  { id: 40, key: 'bell-cast', name: 'BELL CAST', kind: 'passive', verb: 'CAST', tag: 'BELL', color: '#f6c453', owner: 'WIDOW', rarity: 'rare', desc: 'CAST BECOMES A HEAVY BELL WAVE · 26 DMG' },
 ];
 
 export const RARITY_COL = { common: '#9db4cc', rare: '#5fa8ff', epic: '#c98bff', duo: '#ffd45e' };

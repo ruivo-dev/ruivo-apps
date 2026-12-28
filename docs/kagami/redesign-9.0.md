@@ -286,6 +286,24 @@ attack/dash sheets, plus boon-slot mechanics.
 
 Verification: QA 73/73 (0 errors/warnings), Blood 18/18, core-check 29/29.
 
+## 2f. Round 6 — Hades feel: patron verb boons + mixed drafts
+
+- **9 new patron verb boons (ids 32..40)** that rewrite Attack / Dash / Cast,
+  the core Hades boon fantasy: KIKU (Petal Edge / Step / Cast: petal shard on
+  lights, petal burst on dash end, 3-blade fan cast), MIRROR (Mirror Edge / Step
+  / Twin Cast: piercing mirror wave on heavy/cleave, mirror wave on dash-attack,
+  twin piercing blades on cast), WIDOW (Bell Edge / Step / Cast: bell AoE on L3
+  finisher, staggering bell on dash end, heavy piercing bell-wave cast).
+- **Draft spread**: pref-0 drafts now offer Active / Active / Passive-or-Verb
+  (so a verb/passive appears every draft), pref-1 keeps passives/verbs first.
+- **Blood**: `levels` expanded to 48, snapshot exports skill levels at
+  choices+64..111 (contract doc updated), `SK_MAX=48`, verb boons rank-1 and
+  slot-less, mystery boon + lantern-fox passive grant include verbs, mirror/
+  bell/petal effects wired in `player.blood` (dash-end burst, start-FX
+  projectiles, basic_cast branches). Native tests **19/19**; core-check 29/29;
+  QA 73/73.
+- **Docs**: `docs/kagami/9.0-overhaul.md` §3.4 updated.
+
 ## 3. Judge loop
 
 Round 1 reports are recorded under `docs/kagami/judging/` (see the

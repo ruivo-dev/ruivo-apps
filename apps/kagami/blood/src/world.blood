@@ -479,7 +479,7 @@ priv fn write_snapshot(w: World, mut out: [f32]) {
     out[co + 37] = 0.0
     out[co + 38] = 0.0
     out[co + 39] = 0.0
-    for i: u64 in 0..32 {
+    for i: u64 in 0..48 {
         out[co + 64 + i] = w.levels[i].to_f32()
     }
 }

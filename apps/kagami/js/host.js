@@ -354,7 +354,7 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     }
     const slotIds = new Set(slots.filter(Boolean).map((s) => s.id));
     const passives = [];
-    for (let id = 0; id < 32; id++) {
+    for (let id = 0; id < SKILLS.length; id++) {
       if (SKILLS[id].kind === 'passive' && lv[id] > 0 && !slotIds.has(id)) passives.push([id, lv[id]]);
     }
     return {
@@ -882,7 +882,7 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
       }
     }
     const pass = [];
-    for (let id = 0; id < 32; id++) if (SKILLS[id].kind === 'passive' && lv[id] > 0) pass.push(`${SKILLS[id].name} level ${lv[id]}: ${srClean(SKILLS[id].desc)}`);
+    for (let id = 0; id < SKILLS.length; id++) if (SKILLS[id].kind === 'passive' && lv[id] > 0) pass.push(`${SKILLS[id].name} level ${lv[id]}: ${srClean(SKILLS[id].desc)}`);
     const parts = [`Weapon ${WEAPONS[clamp(snap.player.weapon, 0, 2)].name}.`];
     parts.push(arts.length ? `Arts: ${arts.join('; ')}.` : 'No arts equipped.');
     parts.push(pass.length ? `Passives: ${pass.join('; ')}.` : 'No passives yet.');
