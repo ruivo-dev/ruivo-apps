@@ -3,11 +3,12 @@
 A seven-mountain wingsuit descent whose **entire simulation** is written in
 [Blood](https://blood-lang.org) and compiled to a dependency-free WebAssembly
 core (`game.wasm`, ~60 KB). The browser host is deliberately thin: it owns UI
-metadata, input capture, persistence, audio, camera projection and a
-raymarch-free WebGL2 renderer. **No gameplay, terrain-height, hazard, rival or
-scoring math lives in JavaScript.**
+metadata, input capture, persistence, audio and projects the live Blood
+snapshot into a Three.js render layer (`render/scene.js`). **No gameplay,
+terrain-height, hazard, rival or scoring math lives in JavaScript.**
 
 > Host/renderer scope: `main.js`, `index.html`, `styles.css`, `README.md`.
+> `render/**` and `vendor/**` are owned by the render layer thread.
 > `src/main.blood`, `package.blood` and `game.wasm` are owned by the Blood core
 > thread. This host targets the v2 core (core commit `3f84dc9`).
 
@@ -15,7 +16,9 @@ scoring math lives in JavaScript.**
 
 | File | Role |
 | --- | --- |
-| `main.js` | WASM loader/ABI adapters, world→mesh builders, WebGL2 shaders + HDR post chain, dynamic FX batch, WebAudio synth, input (keyboard / gamepad / pointer / touch), menu, HUD, settings, summary, persistence and daily/weekly challenges. |
+| `main.js` | WASM loader/ABI adapters, Blood snapshot → renderer `viewState`, host settings/character/livery/rival metadata, WebAudio synth, input (keyboard / gamepad / pointer / touch), menu, HUD, settings, summary, persistence and daily/weekly challenges. |
+| `render/scene.js` | Three.js render layer: `createBloodRenderer(canvas, { exports, worldHeight, centerX })` returning `{ setMap(mapId, worldDataF32), update(outF32, viewState, dt, now), renderInfo() }`. Builds terrain, landmarks, rings, obstacles, hazards, avalanche, flyer models, rivals and post-processing from the Blood core. |
+| `vendor/` | Vendored Three.js + post-processing modules for the render layer. |
 | `index.html` | Boot veil, start menu shell, HUD instruments, pause/settings/summary dialogs, touch deck. |
 | `styles.css` | Glass-panel start menu, 7 map cards with generated SVG art, responsive HUD, touch controls, overlay panels, reduced-motion support. |
 | `favicon.svg` | Icon. |
@@ -118,39 +121,50 @@ come from the Blood snapshot.
   touch/mouse drag steering with a virtual joystick plus touch Tuck / Flare /
   Roll / Flip buttons.
 
-## Renderer (WebGL2, no Three.js, no external assets)
+## Render layer integration
 
-- **Procedural terrain** built from Blood `world_height` / `center_x` (96 × 300
-  grid, 57.6k tris) with theme-aware rock/snow/ice/asphalt shading.
-- **Instanced pines** (three stacked cone tiers, ~2,350 alpine / ~1,350 glacier
-  / ~320 city, placed from the same Blood height function, wind sway).
-- **Sky shader** — theme-driven sunset → blue-hour gradient, sun/moon, drifting
-  fbm clouds, stars, milky band and aurora curtains (strongest on Glacier,
-  faint neon version over Glassfall).
-- **3 static world-geometry themes** — alpine rock + ice, Glassfall dusk with
-  window-lit setback towers/neon fins, Glacier Bores ice-blue. One batched mesh
-  holds all 40 obstacles, the finish gate and the map's landmark.
-- **Seven data-driven landmarks** — Mirror Tarn (reflective tarn + standing
-  stones), Needle Gate (giant stone arch + portal ring), Hanging Giant (ice
-  shelf + icicle tongue), Red Obelisk (seamed monolith + shards), Weeping Wall
-  (frozen cascade wall + pool), Glass Crown (floating neon glass crown around
-  the gate), Blue Bore (faceted ice torus + crystal wreath).
-- **Dynamic additive FX batch** (one draw call, 10 floats/vertex, 18k vert cap)
-  — rings/gates with next-ring pulse, three-blade rotors matching Blood's
-  `phase + runTime * spin` collision orientation, lane-hazard wind curtains +
-  streaks, thermal/sink columns, secret diamonds, landmark/finish glows, rival
-  contrails + wingsuit silhouettes, player ribbon trail, particles/bursts,
-  snow/ember/ice motes, player wingsuit with roll/trick/flip visuals, and an
-  avalanche powder whiteout + world wall as the gap closes.
-- **Post chain** — RGBA16F scene target (RGBA8 fallback), bright pass at 1/4
-  res, separable Gaussian bloom (two passes), final composite with ACES
-  tonemap, radial chromatic aberration, radial speed blur, speed lines, flash,
-  crash tint, glitch slice, vignette and grain.
-- **Adaptive resolution** — quality steps `0.5 → 1.15` (scene scale × DPR cap
-  1.5) driven by frame-time EMA, with hold-off around load/map changes.
-- **Draw-call budget**: sky + terrain + pines + batched props + FX = **5 scene
-  calls**; bright + 4 blur passes + final = **6 post calls** (11 total, ~10
-  target).
+The host no longer ships its own primitive WebGL2 renderer. `render/scene.js`
+is the single 3D presentation layer, driven every frame from the Blood
+snapshot so visuals cannot drift from physics:
+
+```js
+const R = createBloodRenderer(canvas, {
+  exports,                 // game.wasm exports (world_height / center_x / …)
+  worldHeight: (map, x, z) => exports.world_height(map, x, z),
+  centerX: (map, z) => exports.center_x(map, z),
+});
+R.setMap(mapId, worldDataF32);            // on boot + every map change (768 floats)
+R.update(outF32, viewState, dt, now);     // every animation frame
+R.renderInfo();                           // { calls, tris, quality, w, h, … }
+```
+
+- **Map handoff** — the host caches the 768-float `world_data` packet per map
+  and calls `R.setMap(mapId, worldDataF32)` on boot, map selection and run
+  start. Map geometry, entities and landmarks are keyed off that packet plus
+  `exports.world_height` / `exports.center_x`, so Blood stays the single
+  authority for terrain and course shape.
+- **Frame handoff** — every frame the host passes the live 768-float `tick`
+  output (`rings 64`, `obstacles 256`, `rivals 576`, `hazards 616`,
+  `secrets 676`, `landmark 692`) and a `viewState` built from Blood output plus
+  host state: `mode`, `mapId`/`map`/`info`, `inRun`/`menu`/`paused`/
+  `summaryOpen`, player `character` + `livery`/`liveryId` + resolved
+  `colors`/`playerColors` (8 flyers, 3 liveries stored in profile), `rivals`
+  (names + colours + live pace), `settings` (`sens`/`sensitivity`,
+  `invertPitch`, `fov`, `dist`/`cameraDist`, `shake`, `volume`,
+  `reducedMotion`/`reduceMotion`), `flash`, `glitch`, `crashAmt`/`crash`,
+  `speedT`, `events`, `time`, `dt` and `now`.
+- **Live tuning** — settings changes (sensitivity, invert pitch, FOV offset,
+  camera distance, shake, volume, reduced motion) are reflected in `viewState`
+  immediately and take effect in the renderer without a reload. Pausing or
+  opening the summary passes `dt = 0` so the scene freezes.
+- **Diagnostics** — `window.__bloodSummit.renderInfo` merges host telemetry
+  (`fps`, `simUs`, `backend`, canvas/CSS size, `renderError`) with the
+  renderer's own `renderInfo()` (`calls`, `tris`, `quality`, …).
+- **Failure handling** — `render/scene.js` is a static ES-module import, so the
+  build's dependency-aware hashing busts its cache with the rest of the app. A
+  renderer `update`/`setMap` failure is caught once and surfaced through
+  `renderInfo().renderError`; a fatal renderer construction error is reported
+  on the boot veil rather than failing silently.
 
 ## Controls
 
@@ -206,4 +220,6 @@ not used by normal gameplay.
   target_time, av_front_z, av_active, av_done`). They are isolated under
   `exposeQA()` and never touched by the normal play loop.
 - Rival name tags are DOM overlays (5 elements max) updated from Blood's rival
-  positions; everything else in-world is drawn by WebGL.
+  positions; everything else in-world is drawn by the Three.js render layer.
+- The host projects rival tags with its own lightweight camera estimate; the
+  renderer owns the actual rendered camera and framing.
