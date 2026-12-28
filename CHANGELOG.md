@@ -3,6 +3,33 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 7.6.0 — On Model (2026-12-28)
+
+- **Hero/Thief foot-pivot normalization**: every generated pose is shifted at
+  load (opaque bbox + bottom-20% centroid → HERO_AX/AY) so idle→slash→lunge
+  no longer teleports the body 15–25 px or changes apparent scale.
+- **Attack sheets redrawn**: light1/2/3 use wind-up → contact → `follow-sweep`
+  / `follow-cleave` carry drawings; heavy uses slam → follow-slam; cleave uses
+  cleave → follow-cleave → follow-sweep; dash uses lunge → follow-lunge.
+  Removed stretched smear frames; frame counts/hold-sheet sync unchanged.
+- **Art pipeline research doc** (`docs/kagami/art-pipeline-research.md`):
+  Retro Diffusion / PixelLab reference-locked animation, Aseprite MCP /
+  sprite-forge ingest, Slynyrd/Neverknights timing, Spine/cutout rigs and
+  video-to-sprite workflows with costs/tradeoffs.
+- **Directional attacks**: `hero-lunge.png` flipped to face right; up/down
+  attack strips (rise/slam) selected by aim; recovery ends on follow-through
+  drawings; light3 no longer reuses the light1 slash pose.
+- **All-or-nothing art pack**: 44 images validated before switching; failed
+  images keep the coherent Pen pack (no mixed AI/Pen sessions).
+- **Combat feel**: cleave hold carries elapsed time (contact ~0.11s from
+  press, dmg 58/range 110/poise 4); dash attack 40 dmg/100 range/poise 3;
+  parry has no startup dead zone; cone-limited auto-aim (±66°); enemy/boss
+  knockback frozen during wind-ups (telegraphs stay aligned); no full-body
+  attack ghosts; player slash arcs draw over actors.
+- **UX**: small-window notice bottom/hidden in portrait, 960×540 threshold;
+  blocked-JS message not overwritten; tutorial 15s equal prompts incl. 1-3
+  ARTS; pause/map copy restored; QA 111/111; footer `v7.6 · ON MODEL`.
+
 ## KAGAMI 7.5.1 — Safe boot follow-up (2026-12-27)
 
 - **Removed top-level await** from main.js (SyntaxError on older Safari/

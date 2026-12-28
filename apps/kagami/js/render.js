@@ -762,7 +762,7 @@ function drawFx(ctx, game, layer) {
 
 function drawSlashes(ctx, game, layer = 'all') {
   for (const s of game.slashes) {
-    const isTop = s.kind === 'hit' || s.kind === 'line';
+    const isTop = s.kind === 'hit' || s.kind === 'line' || s.top;
     if (layer === 'under' && isTop) continue;
     if (layer === 'over' && !isTop) continue;
     const k = clamp(s.t / s.dur, 0, 1);
@@ -1120,7 +1120,12 @@ function pickPlayerFrame(p, time, game) {
       const a = p.atk;
       if (!a) return set.idle[0];
       const meta = HINA_ATTACK_ANIM[a.def.name] || HINA_ATTACK_ANIM.light1;
-      const fr = set[meta.key] || set.atk1;
+      let key = meta.key;
+      if (key !== 'cleave') {
+        const ax = Math.abs(p.aimX || 1), ay = p.aimY || 0;
+        if (Math.abs(ay) > ax * 1.15) key += ay < 0 ? 'U' : 'D';
+      }
+      const fr = set[key] || set[meta.key] || set.atk1;
       return pickAttackFrame(fr, a, a.def, meta);
     }
     case 'charge': return set.heavy[p.chargeT > 0.2 ? Math.min(1, set.heavy.length - 1) : 0];
@@ -1615,9 +1620,9 @@ function drawHud(ctx, game) {
 
   // First-run onboarding prompts (small, floor-safe plate near bottom center)
   if (game.stageIndex === 0 && game.tutorialT > 0 && !game.stageIntro) {
-    const msg = game.tutorialT > 9 ? 'WASD MOVE · J ATTACK · K HEAVY / HOLD CLEAVE'
+    const msg = game.tutorialT > 10 ? 'WASD MOVE · J ATTACK · K HEAVY / HOLD CLEAVE'
       : game.tutorialT > 5 ? 'Q CAST · SPACE DASH · L PARRY GOLD RING'
-      : 'F FORM · M MAP · RED × = DODGE ONLY';
+      : 'F FORM · M MAP · 1-3 ARTS · RED × = DODGE ONLY';
     const tw = textWidth(msg, 1) + 20;
     inkPlate(ctx, Math.round(W / 2 - tw / 2), 284, tw, 18, PAL.steel2);
     drawText(ctx, msg, W / 2, 289, { size: 1, color: PAL.steel3, shadow: PAL.ink0, align: 'center' });
@@ -1902,8 +1907,9 @@ function drawPause(ctx, game) {
       drawText(ctx, items[i], px + 44, y, { size: 2, color: PAL.steel2 });
     }
   }
-  drawText(ctx, 'WASD MOVE · J ATTACK · K HEAVY / HOLD CLEAVE', W / 2, py + ph - 48, { size: 1, color: PAL.steel2, align: 'center' });
-  drawText(ctx, 'Q CAST · L PARRY · SPACE DASH · F FORM · M MAP', W / 2, py + ph - 36, { size: 1, color: PAL.steel2, align: 'center' });
+  drawText(ctx, 'WASD MOVE · J ATTACK · K HEAVY / HOLD CLEAVE', W / 2, py + ph - 60, { size: 1, color: PAL.steel2, align: 'center' });
+  drawText(ctx, 'Q CAST · L PARRY · SPACE DASH · F FORM', W / 2, py + ph - 48, { size: 1, color: PAL.steel2, align: 'center' });
+  drawText(ctx, '1-3 ARTS · M MAP · ENTER CONFIRM', W / 2, py + ph - 36, { size: 1, color: PAL.steel2, align: 'center' });
   drawText(ctx, 'ENTER SELECT  ·  ESC RESUME', W / 2, py + ph - 18, { size: 1, color: PAL.steel1, align: 'center' });
 }
 
@@ -2150,7 +2156,7 @@ function drawTitle(ctx, game) {
   const tMeta = (game.save && game.save.meta) || (game.progress && game.progress.meta) || {};
   const tClears = (game.save && game.save.clears) || (game.progress && game.progress.clears) || 0;
   drawText(ctx, `MOON ${tMeta.moon || 0}  ·  CLEARS ${tClears}`, W - 30, 326, { size: 1, color: PAL.amber3, shadow: PAL.ink0, align: 'right' });
-  drawText(ctx, 'v7.5.1  ·  SAFE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v7.6  ·  ON MODEL', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
   if (game.overlay === 'mirror') drawMirror(ctx, game);
@@ -2887,8 +2893,8 @@ function drawMapOverlay(ctx, game) {
   for (let i = 0; i < infoLines.length; i++) drawText(ctx, infoLines[i], W / 2, py + 231 + i * 11, { size: 1, color: PAL.amber4, outline: PAL.ink0, align: 'center' });
   const ctlY = infoLines.length > 1 ? py + 258 : py + 248;
   drawText(ctx, 'WASD MOVE · J ATTACK · K HEAVY / HOLD CLEAVE · Q CAST', W / 2, ctlY, { size: 1, color: PAL.steel2, align: 'center' });
-  drawText(ctx, 'L PARRY · SPACE DASH · F FORM · 1-3 ARTS · ENTER / WALK GATE', W / 2, ctlY + 14, { size: 1, color: PAL.steel2, align: 'center' });
-  drawText(ctx, 'STAND IN A GATE TO CHOOSE YOUR REWARD', W / 2, ctlY + 30, { size: 1, color: PAL.steel1, align: 'center' });
+  drawText(ctx, 'L PARRY · SPACE DASH · F FORM · 1-3 ARTS · M / ESC CLOSE', W / 2, ctlY + 14, { size: 1, color: PAL.steel2, align: 'center' });
+  drawText(ctx, 'STAND IN A GATE · ENTER OR HOLD 0.8s TO CHOOSE', W / 2, ctlY + 30, { size: 1, color: PAL.steel1, align: 'center' });
 }
 
 function drawPlay(ctx, game) {

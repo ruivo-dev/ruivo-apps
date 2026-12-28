@@ -70,8 +70,9 @@ body {
 }
 
 #small-hint {
-  display: none; position: fixed; top: 8px; left: 50%; transform: translateX(-50%);
+  display: none; position: fixed; bottom: 8px; left: 50%; transform: translateX(-50%);
   z-index: 15; padding: 6px 12px; background: rgba(8,13,26,0.94); color: #f6c453;
   border: 1px solid rgba(246,196,83,0.6); font: 700 11px/1.2 ui-monospace, monospace;
   letter-spacing: 0.5px; text-align: center; pointer-events: none; white-space: nowrap;
 }
+body.portrait #small-hint { display: none !important; }

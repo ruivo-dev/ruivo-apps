@@ -15,12 +15,12 @@ const DASH_TIME = 0.14;
 const DASH_RECHARGE = 0.42;
 const MAX_HP = 8;
 const PARRY_TOTAL = 0.28;
-const PARRY_WIN = [0.02, 0.14];
+const PARRY_WIN = [0, 0.14];
 const FLIP_CD = 1.0;
 const GATE_DWELL = 0.8;
 const GATE_RY = 0.636;
 const BUFFER_TIME = 0.32;
-const CLEAVE_HOLD = 0.11;
+const CLEAVE_HOLD = 0.055;
 const BASIC_CAST_CD = 1.0;
 const STYLE_DECAY_AFTER = 2.4;
 const STYLE_DECAY_RATE = 34;
@@ -33,8 +33,8 @@ const LIGHT = [
   { name: 'light3', dur: 0.26, active: [0.060, 0.15], range: 82, arc: 2.1, dmg: 30, poise: 2, kb: 320, lunge: 110, sfx: 'heavy', heavy: true },
 ];
 const HEAVY = { name: 'heavy', dur: 0.34, active: [0.11, 0.22], range: 90, arc: 2.3, dmg: 34, poise: 2, kb: 300, lunge: 70, sfx: 'heavy', heavy: true };
-const CLEAVE = { name: 'cleave', dur: 0.40, active: [0.13, 0.23], range: 102, arc: 2.35, dmg: 46, poise: 3, kb: 360, lunge: 50, sfx: 'heavy', heavy: true, ring: true };
-const DASH_ATK = { name: 'dashatk', dur: 0.24, active: [0.025, 0.13], range: 92, arc: 2.4, dmg: 28, poise: 2, kb: 260, lunge: 120, sfx: 'swing2', heavy: true };
+const CLEAVE = { name: 'cleave', dur: 0.40, active: [0.13, 0.23], range: 110, arc: 2.35, dmg: 58, poise: 4, kb: 380, lunge: 50, sfx: 'heavy', heavy: true, ring: true };
+const DASH_ATK = { name: 'dashatk', dur: 0.24, active: [0.025, 0.13], range: 100, arc: 2.4, dmg: 40, poise: 3, kb: 280, lunge: 120, sfx: 'swing2', heavy: true };
 const WEAPONS = {
   katana: { name: 'KATANA', dmg: 1, reach: 1, kb: 1, lunge: 1, move: 1, desc: 'BALANCED BLADE' },
   fan: { name: 'TESSEN FAN', dmg: 0.8, reach: 0.94, kb: 0.85, lunge: 0.85, move: 1.08, desc: 'LIGHT & QUICK · +8% MOVE' },
@@ -403,8 +403,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.ringsV.push({ x, y, r0, r1, color, t: 0, dur, thick, squash, kind: 'fx' });
   }
 
-  function slashFx(x, y, ax, ay, range, arc, color = PAL.steel4, c2 = PAL.petal3, dur = 0.17, thick = 3) {
-    game.slashes.push({ x, y, ax, ay, range, arc, color, c2, t: 0, dur, thick, flip: ax < 0 });
+  function slashFx(x, y, ax, ay, range, arc, color = PAL.steel4, c2 = PAL.petal3, dur = 0.17, thick = 3, top = false) {
+    game.slashes.push({ x, y, ax, ay, range, arc, color, c2, t: 0, dur, thick, flip: ax < 0, top });
   }
 
   function spawnFx(name, o = {}) {
@@ -638,7 +638,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.progress.clearedStage = null;
     game.gates = []; game.gateOpen = 0; game.gateNear = null; game.clearPhase = null; game.bossCall = null; game.breakT = 0;
     game.waveIndex = 0; game.waveDelay = 0.55; game.waves = info.kind === 'arena' ? info.region.waves : [];
-    game.tutorialT = index === 0 && !game.progress.tutorialDone && !game.tutorialDone ? 12 : 0;
+    game.tutorialT = index === 0 && !game.progress.tutorialDone && !game.tutorialDone ? 15 : 0;
     game.bloomT = 0;
     game.cam = { x: 0, y: 0 };
     game.rand = rng32(1000 + index * 77 + (game.progress.deaths || 0) * 13);
@@ -827,14 +827,14 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
 
   // Soft aim: a standing swing snaps toward the nearest foe within reach so
   // keyboard combat never whiffs because an enemy stood a few degrees off.
-  function autoAim(p, range = 150, maxAngle = 0.65) {
+  function autoAim(p, range = 150, maxAngle = 1.15) {
     let best = null, bd = 1e9;
     const aimAng = Math.atan2(p.aimY, p.aimX);
     for (const t of targets()) {
       const dx = t.x - p.x, dy = t.y - p.y;
       const d = Math.hypot(dx, dy) - t.r;
       if (d <= range && d < bd) {
-        if (p.moving && Math.abs(angleDiff(Math.atan2(dy, dx), aimAng)) > maxAngle) continue;
+        if (Math.abs(angleDiff(Math.atan2(dy, dx), aimAng)) > maxAngle) continue;
         bd = d; best = t;
       }
     }
@@ -1264,8 +1264,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       e.markT = opts.mark ? 1.1 : Math.max(e.markT || 0, 0.15);
     }
     const kb = (opts.kb ?? 100);
-    e.kx = (e.kx || 0) + dirX * kb * (e.def.heavy ? 0.45 : 1) * (opts.noKnock ? 0 : 1);
-    e.ky = (e.ky || 0) + dirY * kb * 0.55 * (e.def.heavy ? 0.45 : 1) * (opts.noKnock ? 0 : 1);
+    const kbMul = (e.def.heavy ? 0.45 : 1) * (opts.noKnock ? 0 : 1) * ((e.state === 'windup' || e.state === 'strike') ? 0.08 : 1);
+    e.kx = (e.kx || 0) + dirX * kb * kbMul;
+    e.ky = (e.ky || 0) + dirY * kb * 0.55 * kbMul;
     if (!e.def.heavy && !e.isBoss && opts.kb > 190) {
       e.vz = Math.max(e.vz || 0, heavy ? 155 : 100);
       e.z = Math.max(e.z || 0, 1);
@@ -1567,7 +1568,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const d = Math.hypot(dx, dy) || 1;
     const ux = dx / d, uy = dy / d;
     e.face = ux < 0 ? -1 : 1;
-    e.state = 'windup'; e.t = 0; e.atkState = { glinted: false, fired: false };
+    e.state = 'windup'; e.t = 0; e.atkState = { glinted: false, fired: false }; e.kx = 0; e.ky = 0;
     const windup = a.windup;
     game.audio.sfx(def.melee ? (a.type === 'slam' ? 'tell_slam' : a.type === 'charge' ? 'tell_charge' : 'tell_melee') : 'tell_proj');
     if (def.melee && a.type === 'melee' && e.kind === 'nekomata') {
@@ -1899,7 +1900,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if ((b.stunT || 0) > 0 && b.state !== 'transition' && b.state !== 'dead') { b.stance = 0; return; }
     const p = game.player;
     if (b.kx || b.ky) {
-      b.x += b.kx * dt; b.y += b.ky * dt;
+      if (!(b.busy > 0.12 || b.stunT > 0)) {
+        b.x += b.kx * dt; b.y += b.ky * dt;
+      }
       const k = Math.exp(-8 * dt); b.kx *= k; b.ky *= k;
     }
     if (b.dashT > 0) {
@@ -2860,28 +2863,16 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         if (def.name === 'heavy' && a.t >= CLEAVE_HOLD && game.input.down('heavy')) {
           const aa = autoAim(p, 200);
           const dx = aa ? aa[0] : p.aimX, dy = aa ? aa[1] : p.aimY;
+          const carried = Math.min(0.11, a.t + 0.02);
           startAttack(p, CLEAVE, dx, dy);
+          // Upgrade in place: carry elapsed time into the cleave wind-up so
+          // holding K hits ~0.11s after the press instead of replaying a full
+          // wind-up (and no crouch→stand pop at the switch).
+          p.atk.t = carried;
+          p.stateT = carried;
           game.audio.sfx('heavy');
           kickZoom(0.018);
           break;
-        }
-        // Active-swing smear: ghost the contact pose behind the blade.
-        if (a.t >= def.active[0] - 0.01 && a.t <= def.active[1] + 0.03) {
-          a.ghostT = (a.ghostT || 0) - dt;
-          if (a.ghostT <= 0) {
-            a.ghostT = 0.065;
-            // Only leave a swing ghost if the keeper actually moved; a
-            // stationary cleave/slash would otherwise double the silhouette.
-            if (def.heavy && (p.ghostX === undefined || Math.hypot(p.x - p.ghostX, p.y - p.ghostY) >= 2.5)) {
-              p.ghostX = p.x; p.ghostY = p.y;
-              game.afterimages.push({
-                spr: p.form === 'ink' ? 'hina_ink_attack' : 'hina_sakura_attack',
-                akey: def.name, form: p.form,
-                x: p.x, y: p.y, t: 0, dur: 0.17, soft: true,
-                col: p.form === 'ink' ? PAL.fox3 : PAL.petal3, flip: p.face < 0,
-              });
-            }
-          }
         }
         // lunge during startup + active
         if (a.t < def.active[1]) {
@@ -2900,10 +2891,10 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
             // Cleave: one directional tapered ink-brush sweep matching its hit arc.
             const ringBody = p.form === 'ink' ? PAL.fox3 : PAL.verm3;
             const ringCore = p.form === 'ink' ? PAL.fox4 : PAL.amber4;
-            slashFx(p.x, p.y, p.aimX, p.aimY, range * 0.96, def.arc, ringBody, ringCore, 0.24, 5);
+            slashFx(p.x, p.y, p.aimX, p.aimY, range * 0.96, def.arc, ringBody, ringCore, 0.24, 5, true);
             burst(p.x + p.aimX * 22, p.y + p.aimY * 22 - 14, { n: 4, kind: 'petal', cols: [ringBody, ringCore, PAL.paper], speed: 150, dur: 0.3, vz: 40 });
           } else {
-            slashFx(p.x, p.y, p.aimX, p.aimY, range, def.arc, colBody, colCore, 0.16, def.heavy ? 4 : 3);
+            slashFx(p.x, p.y, p.aimX, p.aimY, range, def.arc, colBody, colCore, 0.16, def.heavy ? 4 : 3, true);
           }
         }
         if (a.t >= def.active[0] && a.t <= def.active[1]) {

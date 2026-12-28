@@ -198,9 +198,16 @@ try {
     __game.press('light'); __step(22);
     out.baseDmg = 200 - e.hp;
 
-    // Auto-aim: player faces left; target sits to the right at an angle.
+    // Cone-limited auto-aim: a target behind (132 deg off aim) must not snap.
     p = reset(); p.face = -1; p.aimX = -1; p.aimY = 0;
     e = dummy(352, 336);
+    __game.press('light'); __step(3);
+    out.aimBehind = { face: p.face, ax: +p.aimX.toFixed(2), ay: +p.aimY.toFixed(2) };
+    __step(20);
+    out.behindDmg = 200 - e.hp;
+    // Off-axis target in front (48 deg) auto-aims and gets hit.
+    p = reset(); p.face = -1; p.aimX = -1; p.aimY = 0;
+    e = dummy(282, 342);
     __game.press('light'); __step(3);
     out.aim = { face: p.face, ax: +p.aimX.toFixed(2), ay: +p.aimY.toFixed(2) };
     __step(20);
@@ -240,7 +247,7 @@ try {
     out.dissolve = m.getDissolve(sp.anim.oni.idle[0]).length;
     return out;
   });
-  assert('standing light auto-aims toward an off-axis foe', feel.aim.face === 1 && feel.aim.ax > 0.2 && feel.autoDmg === feel.baseDmg && feel.autoDmg > 0, JSON.stringify(feel));
+  assert('cone-limited auto-aim hits an off-axis foe in front and never snaps to one behind', feel.aim.face === -1 && feel.aim.ax < -0.2 && feel.autoDmg === feel.baseDmg && feel.autoDmg > 0 && feel.behindDmg === 0 && feel.aimBehind.ax === -1 && feel.aimBehind.face === -1, JSON.stringify({ aim: feel.aim, auto: feel.autoDmg, base: feel.baseDmg, behind: feel.behindDmg, aimBehind: feel.aimBehind }));
   assert('riposte after parry deals 1.6x and calls RIPOSTE', feel.parried && feel.ripDmg === Math.round(feel.baseDmg * 1.6) && feel.ripLabel, JSON.stringify({ parried: feel.parried, base: feel.baseDmg, rip: feel.ripDmg, label: feel.ripLabel }));
   assert('airborne foes take juggle bonus damage', feel.juggleDmg > feel.baseDmg && feel.juggleDmg === Math.round(feel.baseDmg * 1.12), JSON.stringify({ base: feel.baseDmg, juggle: feel.juggleDmg }));
   assert('actors ship multi-frame baked strips and a 5-step dissolve', feel.strips.hinaIdle >= 6 && feel.strips.hinaAtk >= 3 && feel.strips.hinaRun >= 6 && feel.strips.oniIdle >= 3 && feel.strips.widow >= 4 && feel.strips.widowRage >= 3 && feel.strips.crane >= 5 && feel.strips.groups >= 12 && feel.dissolve === 5, JSON.stringify({ strips: feel.strips, dissolve: feel.dissolve }));
@@ -257,7 +264,7 @@ try {
     const ghost = g.afterimages.some((a) => a.soft === true);
     return { star: g.slashes.some((s) => s.kind === 'hit'), zoom: g.zoom, ghost };
   });
-  assert('hits add impact stars, camera zoom punch and swing ghosts', hitJuice.star && hitJuice.zoom > 0.005 && hitJuice.ghost, JSON.stringify(hitJuice));
+  assert('hits add impact stars and camera zoom punch (no full-body afterimage ghosts)', hitJuice.star && hitJuice.zoom > 0.005 && !hitJuice.ghost, JSON.stringify(hitJuice));
   const dodge = await E(() => {
     const g = __game.game;
     __game.startStage(0); __step(2);
@@ -1320,7 +1327,7 @@ try {
   assert('Foxfire keeps one pool, ticks as dot without hitstop or text spam', p66.foxPools === 1 && p66.dotDamage > 0 && p66.dotHitstop < 0.015 && p66.dotTexts === 0, JSON.stringify({ pools: p66.foxPools, dmg: p66.dotDamage, hitstop: p66.dotHitstop, texts: p66.dotTexts }));
   assert('stagger immunity blocks chain re-stagger; elite Moon claim cannot be farmed', p66.stagger.imm1 > 0 && Math.abs(p66.stagger.st2 - p66.stagger.st1) < 0.0001 && p66.stagger.imm2 > 0 && p66.elite.m1 === 4 && p66.elite.m2 === 4, JSON.stringify({ stg: p66.stagger, elite: p66.elite }));
   assert('Mirror Thief MIRRORED only counters in melee reach; ranged hits go through', p66.mirror.farRes === 'hit' && p66.mirror.farHurt === 0 && p66.mirror.nearRes === 'blocked' && p66.mirror.nearHurt >= 1, JSON.stringify(p66.mirror));
-  assert('tutorial clock waits for stage intro and completes once', p66.tut.tutStart === 12 && Math.abs(p66.tut.tutDuring - 12) < 0.001 && p66.tut.tutAfter < 12 && p66.tut.tutDone === true, JSON.stringify(p66.tut));
+  assert('tutorial clock waits for stage intro and completes once', p66.tut.tutStart === 15 && Math.abs(p66.tut.tutDuring - 15) < 0.001 && p66.tut.tutAfter < 15 && p66.tut.tutDone === true, JSON.stringify(p66.tut));
 
   // 7e. 6.9 contracts: expanded boons, floor seams, safe intros, crash-safe boss kill, confirm/settings/hub occlusion
   const p69 = await E(async () => {

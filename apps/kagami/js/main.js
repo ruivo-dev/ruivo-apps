@@ -62,50 +62,55 @@ const THIEF_ART = {
   cast: './assets/thief-cast.png',
   dash: './assets/thief-dash.png',
 };
-const ART_VERSION = '751';
+const ART_VERSION = '76';
 
 function loadImage(src) {
   return new Promise((resolve) => {
     const img = new Image();
     let done = false;
     const finish = (v) => { if (!done) { done = true; clearTimeout(t); resolve(v); } };
-    const t = setTimeout(() => finish(null), 8000);
+    const t = setTimeout(() => finish(null), 12000);
     img.onload = () => finish(img);
     img.onerror = () => finish(null);
     img.src = `${src}?v=${ART_VERSION}`;
   });
 }
 
-function loadGeneratedArt() {
-  const bgJobs = Object.entries(GENERATED_ART).map(async ([id, src]) => {
-    const img = await loadImage(src);
-    if (img) registerGeneratedBackground(id, img);
-  });
-  const heroJobs = Object.entries(HERO_ART).map(async ([name, src]) => {
-    const img = await loadImage(src);
-    if (img) registerHeroPose(name, img);
-  });
-  const thiefJobs = Object.entries(THIEF_ART).map(async ([name, src]) => {
-    const img = await loadImage(src);
-    if (img) registerThiefPose(name, img);
-  });
-  const yokaiJobs = Object.entries(YOKAI_ART).flatMap(([kind, roles]) => Object.entries(roles).map(async ([role, src]) => {
-    const img = await loadImage(src);
-    if (img) registerYokaiPose(kind, role, img);
-  }));
-  const bossJobs = Object.entries(BOSS_ART).flatMap(([group, roles]) => Object.entries(roles).map(async ([role, src]) => {
-    const img = await loadImage(src);
-    if (img) registerBossPose(group, role, img);
-  }));
-  // Use the crisp procedural fox-mask Kiku portrait (Pen pixel art) instead of the blurry raster.
-  return Promise.all([...bgJobs, ...heroJobs, ...thiefJobs, ...yokaiJobs, ...bossJobs]);
+async function loadGeneratedArt() {
+  // All-or-nothing pack: never mix generated sprites with the Pen fallback
+  // (a partial timeout used to show AI hero + procedural enemies). If any
+  // required image fails, return false and keep the coherent Pen set.
+  const want = [];
+  const jobs = [];
+  const add = (kind, id, src, role) => {
+    const idx = want.length;
+    want.push({ kind, id, role, ok: false });
+    jobs.push(loadImage(src).then((img) => { want[idx].img = img; want[idx].ok = Boolean(img); }));
+  };
+  for (const [id, src] of Object.entries(GENERATED_ART)) add('bg', id, src);
+  for (const [name, src] of Object.entries(HERO_ART)) add('hero', name, src);
+  for (const [name, src] of Object.entries(THIEF_ART)) add('thief', name, src);
+  for (const [kind, roles] of Object.entries(YOKAI_ART)) for (const [role, src] of Object.entries(roles)) add('yokai', kind, src, role);
+  for (const [group, roles] of Object.entries(BOSS_ART)) for (const [role, src] of Object.entries(roles)) add('boss', group, src, role);
+  await Promise.all(jobs);
+  if (!want.every((w) => w.ok)) return false;
+  for (const w of want) {
+    if (w.kind === 'bg') registerGeneratedBackground(w.id, w.img);
+    else if (w.kind === 'hero') registerHeroPose(w.id, w.img);
+    else if (w.kind === 'thief') registerThiefPose(w.id, w.img);
+    else if (w.kind === 'yokai') registerYokaiPose(w.id, w.role, w.img);
+    else if (w.kind === 'boss') registerBossPose(w.id, w.role, w.img);
+  }
+  return true;
 }
 // Start with procedural pixel art immediately (no top-level await, no network
 // dependency); generated images stream in and hot-swap when ready.
 window.__ART_LOADED = params.has('noart');
 if (!params.has('noart')) {
-  loadGeneratedArt().then(() => {
-    try { resetSprites(); refreshArtCaches(); } catch (e) { /* keep procedural art */ }
+  loadGeneratedArt().then((ok) => {
+    if (ok) {
+      try { resetSprites(); refreshArtCaches(); } catch (e) { /* keep procedural art */ }
+    }
     window.__ART_LOADED = true;
   }).catch(() => { window.__ART_LOADED = true; });
 }
@@ -141,7 +146,7 @@ function fitCanvas() {
   canvas.style.height = `${Math.floor(H * scale)}px`;
   document.body.classList.toggle('portrait', vh > vw);
   const sh = document.getElementById('small-hint');
-  if (sh) sh.style.display = (vw < 900 || vh < 520) ? 'block' : 'none';
+  if (sh) sh.style.display = (!document.body.classList.contains('portrait') && (vw < 960 || vh < 540)) ? 'block' : 'none';
 }
 window.addEventListener('resize', fitCanvas);
 window.addEventListener('orientationchange', fitCanvas);
