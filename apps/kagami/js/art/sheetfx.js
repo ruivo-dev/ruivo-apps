@@ -119,7 +119,7 @@ function paintSlashArc(ctx, f, k) {
 function paintSlashRing(ctx, f, k) {
   const range = f.a > 6 ? f.a : 70;
   const hex = colOf(f.c);
-  const s = clamp(range / 134, 0.45, 1.2);
+  const s = clamp(range / 172, 0.4, 1.0);
   const fr = Math.floor(clamp(k, 0, 0.999) * IMGS.spin_slash.frames);
   stamp(ctx, 'spin_slash', hex, fr, f.x, f.y - 8, s, 0, 'center', 1);
 }
@@ -205,9 +205,10 @@ function paintDeath(ctx, f, k) {
   const a = f.a > 6 ? f.a : 30;
   const ci = Math.max(0, Math.min(KIND_COL.length - 1, Math.floor(f.c || 0) % 10 % KIND_COL.length));
   const hex = f.c >= 10 ? '#ff5a5f' : KIND_COL[ci];
-  const s = clamp(a / 62, 0.32, 1.25);
+  // smaller ink pop drawn UNDER the actors (floor splat, never covers Hina)
+  const s = clamp(a / 105, 0.26, 0.78);
   const fr = Math.floor(clamp(k, 0, 0.999) * IMGS.ink_splatter.frames);
-  stamp(ctx, 'ink_splatter', hex, fr, f.x, f.y - 12, s, (f.seed || 0) * 0.4, 'center', k > 0.75 ? (1 - k) / 0.25 : 1);
+  stamp(ctx, 'ink_splatter', hex, fr, f.x, f.y - 6, s, (f.seed || 0) * 0.4, 'center', (k > 0.75 ? (1 - k) / 0.25 : 1) * 0.92);
 }
 
 function paintBlink(ctx, f, k) {
@@ -234,7 +235,7 @@ const RULES = {
   13: { layers: ['under', 'over'], over: paintFoxfire, need: 'kitsunebi' },
   14: { layers: ['under', 'over'], over: paintMirror, need: 'cross_slash' },
   17: { layers: ['under', 'over'], over: paintBell, need: 'drum_wave' },
-  20: { layers: ['under', 'over'], over: paintDeath, need: 'ink_splatter' },
+  20: { layers: ['under', 'over'], under: paintDeath, need: 'ink_splatter' },
 };
 
 function readyFor(rule) {

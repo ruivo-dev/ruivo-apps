@@ -808,10 +808,10 @@ function dodgeChevron(ctx, cx, cy, ux, uy, s, col, alpha, th) {
 function tgLine(ctx, tg, k, st, time) {
   let a = Math.max(10, +tg.a || 60);
   // a lane stub shorter than its own width reads as a floating plaque — draw
-  // short lanes at least 64 px long so they still read as a direction
-  if (a < 64) a = 64;
+  // short lanes at least 150 px long and keep them lane-shaped
+  if (a < 150) a = 150;
   let b = Math.max(4, +tg.b || 14);
-  if (b > a * 0.42) b = Math.max(4, a * 0.42);
+  if (b > a * 0.28) b = Math.max(4, a * 0.28);
   let dx = +tg.ax || 1, dy = +tg.ay || 0; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
   const nx = -dy, ny = dx, x = +tg.x, y = +tg.y;
   const A = _tgA, fillA = A.fillA, edgeA = A.edgeA, urgent = A.urgent, flick = A.flick;

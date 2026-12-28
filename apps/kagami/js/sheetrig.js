@@ -116,16 +116,20 @@ function charAnchor(setName) {
   g.imageSmoothingEnabled = false;
   g.drawImage(idle.img, 0, 0, idle.cw, idle.ch, 0, 0, idle.cw, idle.ch);
   let data;
-  try { data = g.getImageData(0, 0, idle.cw, idle.ch).data; } catch { idle.ax = idle.cw / 2; idle.ay = idle.ch - 2; return idle; }
+  try { data = g.getImageData(0, 0, idle.cw, idle.ch).data; } catch { idle.ax = idle.cw / 2; idle.ay = idle.ch - 2; idle.topH = idle.ay * 0.9; return idle; }
   const w = idle.cw, h = idle.ch;
-  const rowOpaque = new Array(h).fill(0);
-  let bottom = -1;
+  let bottom = -1, topY = h;
   for (let y = h - 1; y >= 0 && bottom < 0; y--) {
     let cnt = 0;
     for (let x = 0; x < w; x++) if (data[(y * w + x) * 4 + 3] > 24) cnt++;
     if (cnt >= 2) bottom = y;
   }
-  if (bottom < 0) { idle.ax = w / 2; idle.ay = h - 2; return idle; }
+  for (let y = 0; y < h; y++) {
+    let cnt = 0;
+    for (let x = 0; x < w; x++) if (data[(y * w + x) * 4 + 3] > 24) cnt++;
+    if (cnt >= 1) { topY = y; break; }
+  }
+  if (bottom < 0) { idle.ax = w / 2; idle.ay = h - 2; idle.topH = idle.ay * 0.9; return idle; }
   const top = Math.max(0, bottom - 4);
   let sx = 0, n = 0;
   for (let y = top; y <= bottom; y++) {
@@ -135,6 +139,7 @@ function charAnchor(setName) {
   }
   idle.ax = n ? Math.round(sx / n) + 0.5 : w / 2;
   idle.ay = bottom + 1;
+  idle.topH = Math.max(16, idle.ay - topY);
   return idle;
 }
 
@@ -219,7 +224,9 @@ function pick(kind, pose) {
       case 'cast':
         return { sh: IMGS.miko_cast, f: progressFrame(IMGS.miko_cast, t, dur || 0.24) };
       case 'parry':
-        return { sh: IMGS.miko_block, f: progressFrame(IMGS.miko_block, t, dur || 0.28) };
+        // hold the talisman ward ring (cast strip frame 0) instead of the
+        // pack block strip's pale slab; a successful parry adds ward_barrier FX
+        return { sh: IMGS.miko_cast, f: 0 };
       case 'hurt':
         return { sh: IMGS.miko_hurt, f: Math.min(IMGS.miko_hurt.frames - 1, Math.floor(clamp01(t / (dur || 0.3)) * IMGS.miko_hurt.frames)) };
       case 'dead':
@@ -329,6 +336,16 @@ export function drawActor(ctx, kind, x, y, pose = {}) {
   if (alpha <= 0.01) return;
   const ps = pose.scale == null ? 1 : pose.scale;
   const s = def.scale * (ps >= 1.35 ? 2 : 1);
+  const pairSet = kind === 'thief' && chosen.sh.key.startsWith('tamamo_f') ? 'tamamo_f' : def.set;
+  // Boss-safe framing: never let a tall boss sprite slide under the boss HP
+  // panel; when it would, the sprite (and its shadow) settle just below it.
+  let clampY = 0;
+  if (pose.safeTop != null) {
+    const idle = IMGS[`${pairSet}_idle`];
+    const topH = (idle && idle.topH) || (ay * 0.92);
+    const minY = Math.ceil(pose.safeTop + topH * s);
+    if (y < minY) clampY = minY - y;
+  }
   const dirX = pose.dirX || 0;
   const want = Math.abs(dirX) > 0.08 ? Math.sign(dirX) : (pose.face ? Math.sign(pose.face) : (pose.dirY || 0));
   // facing: use explicit horizontal aim when present, else stored face, else flip by dy (small bias)
@@ -341,7 +358,7 @@ export function drawActor(ctx, kind, x, y, pose = {}) {
   if (kind === 'hina' && (pose.form | 0) === 1) sheetCanvas = transformedSheet(chosen.sh, kind, 'ink');
   else if (!def.boss && pose.elite && !def.eliteSet && def.eliteHue) sheetCanvas = transformedSheet(chosen.sh, kind, 'elite');
 
-  const rx = Math.round(x), ry = Math.round(y);
+  const rx = Math.round(x), ry = Math.round(y + clampY);
 
   ctx.save();
   ctx.globalAlpha = alpha;

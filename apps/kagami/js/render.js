@@ -359,17 +359,27 @@ function drawHub(ctx, host, art, time) {
   drawBackdrop(ctx, 'hub', time, art);
   drawAmbient(ctx, 'hub', time, false);
   const h = host.hub;
-  // station props (behind Hina)
-  for (const s of HUB_STATIONS) drawStationProp(ctx, s, host, time, h.near && h.near.id === s.id);
+  // station props (behind Hina); Kiku is depth-sorted by foot line (feet at
+  // y+14) so she stands in front when Hina is behind her, behind when in front.
+  const kikuFront = h.y < 230;
+  for (const s of HUB_STATIONS) {
+    if (s.id === 'kiku' && kikuFront) continue;
+    drawStationProp(ctx, s, host, time, h.near && h.near.id === s.id);
+  }
   // Hina
   const moving = Math.hypot(h.dirX, h.dirY) > 0 && h.runT > 0;
   drawActor(ctx, 'hina', h.x, h.y, {
     clip: moving ? 'run' : 'idle', t: moving ? h.runT : time, dur: 0,
     dirX: h.dirX || 0, dirY: h.dirY || 1, form: 0, alpha: 1, time, seed: 1, scale: 1.05,
   });
+  if (kikuFront) for (const s of HUB_STATIONS) if (s.id === 'kiku') drawStationProp(ctx, s, host, time, h.near && h.near.id === s.id);
   drawAmbient(ctx, 'hub', time, true);
-  // station plaques sit above the actors so no sprite can bury a label
-  for (const s of HUB_STATIONS) drawStationLabel(ctx, s, host, time, h.near && h.near.id === s.id);
+  // station plaques sit above the actors; the active station hides its plaque
+  // (the bottom prompt names the action) so a plaque never covers Hina's head.
+  for (const s of HUB_STATIONS) {
+    if (h.near && h.near.id === s.id) continue;
+    drawStationLabel(ctx, s, host, time, false);
+  }
   // HUD chips
   panel(ctx, 10, 8, 172, 30, { fill: 'rgba(7,11,24,0.82)' });
   drawText(ctx, `MOON ${host.meta.moon}`, 18, 13, { size: 1, color: UI.goldHi });
@@ -631,7 +641,7 @@ function bossPose(b, h, time) {
   return {
     clip, t, dur, dirX: dx / l, dirY: dy / l, phase: b.phase | 0, enraged: (b.phase | 0) >= 1, face: b.face || 1,
     hitFlash: clamp((b.hitFlash || 0) * 5, 0, 1), moveId: b.moveId | 0, state: st, stateT: b.stateT, stateDur: b.stateDur,
-    seed: 7, time, alpha: 1, scale: h.region === 2 ? 1.12 : 1, counter: b.counterStance,
+    seed: 7, time, alpha: 1, scale: h.region === 2 ? 1.12 : 1, counter: b.counterStance, safeTop: 56,
   };
 }
 
@@ -859,7 +869,7 @@ function drawHud(ctx, host, snap, time) {
     panel(ctx, x0 - 8, y0, bw2 + 16, 44, { fill: 'rgba(7,11,24,0.84)', inner: 'rgba(180,211,230,0.08)' });
     drawDisplay(ctx, def.name, W / 2, y0 + 6, { scale: 1, color: '#fff3d6', align: 'center', outline: '#070a14' });
     // phase pips
-    drawText(ctx, `PHASE ${ (b.phase | 0) + 1 }`, x0 + bw2 - 2, y0 + 6, { size: 1, color: b.phase ? '#ff8f66' : UI.steel2, align: 'right' });
+    drawText(ctx, b.phase ? 'ENRAGED' : 'PHASE 1', x0 + bw2 - 2, y0 + 6, { size: 1, color: b.phase ? '#ff8f66' : UI.steel2, align: 'right' });
     // hp bar
     const frac = clamp(b.hp / Math.max(1, b.maxHp), 0, 1);
     bar(ctx, x0, y0 + 18, bw2, 8, frac, b.phase >= 1 ? '#ff6a5a' : '#e84a3c', { glow: true });
@@ -882,10 +892,6 @@ function drawHud(ctx, host, snap, time) {
     const w = displayWidth(label, 1) + 24;
     panel(ctx, W / 2 - w / 2, 6, w, 24, { fill: 'rgba(7,11,24,0.84)' });
     drawDisplay(ctx, label, W / 2, 13, { scale: 1, color: UI.paper, align: 'center' });
-  }
-  // boss phase / region subtitle small
-  if (h.kind === 1 && snap.boss.present && snap.boss.phase >= 1) {
-    drawText(ctx, 'ENRAGED', W / 2, 64, { size: 1, color: '#ff8a86', align: 'center', outline: '#070a14' });
   }
 
   // --- bottom-left: cast + arts + form

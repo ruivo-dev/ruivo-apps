@@ -379,12 +379,12 @@ test "boss light armor, parry stagger, break, and phase shift" {
     // Base stats: Bell Widow HP 4400, poise max 220.
     assert w.boss.max_hp == 4400.0
     assert w.boss.poise_max == 220.0
-    // Light chain armor: 12 * 0.75 = 9
+    // Light chain armor ×0.875: round(12 * 0.875) = round(10.5) = 11
     let _ = damage_boss(mut w, 12.0, 1.0, 100.0, 1.0, 0.0, DF_LIGHT, 0.0)
-    assert w.boss.hp == 4400.0 - 9.0
+    assert w.boss.hp == 4400.0 - 11.0
     // Heavy is unarmored: 64
     let _ = damage_boss(mut w, 64.0, 3.0, 100.0, 1.0, 0.0, DF_HEAVY, 0.0)
-    assert w.boss.hp == 4400.0 - 9.0 - 64.0
+    assert w.boss.hp == 4400.0 - 11.0 - 64.0
     // Poise break at <= 0 poise: heavy poise 3 * 5 = 15 on 10 poise -> BREAK 1.0s
     w.boss.poise = 10.0
     let _ = damage_boss(mut w, 10.0, 3.0, 100.0, 1.0, 0.0, DF_HEAVY, 0.0)
@@ -787,13 +787,13 @@ test "attack economy, weapon identities and cleave repeat cadence" {
     assert raw_poise_mult(DF_CLEAVE) == 5.0
     assert raw_poise_mult(DF_DASH) == 5.0
     assert raw_poise_mult(DF_SKILL) == 4.0
-    // Boss light-chain armor ×0.75 (L3: 24 * 0.75 = 18).
+    // Boss light-chain armor ×0.875 (L3: 24 * 0.875 = 21).
     let wb = World.new()
     wb.scene = SCENE_BOSS
     spawn_boss(mut wb, 0)
     wb.boss.state = BS_IDLE
     let _ = damage_boss(mut wb, 24.0, 3.0, 100.0, 1.0, 0.0, DF_LIGHT, 0.0)
-    assert wb.boss.hp == 4400.0 - 18.0
+    assert wb.boss.hp == 4400.0 - 21.0
     // Weapon multipliers and identities.
     let wk = World.new()
     wk.weapon = 0

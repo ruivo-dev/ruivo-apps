@@ -193,7 +193,25 @@ CC0 sheet pack.
 
 Verification (round 4): Blood 18/18 + check + 0 lint; wasm zero imports
 `k_version()==900`; core-check **29/29**; QA **73/73** with 0 console
-errors/warnings, Petal Storm near-white share 0.96%; noart fallback intact.
+errors/warnings, Petal Storm near-white share 0.98 %; noart fallback intact.
+
+**Round-4 judge verdicts** (see `judging/9.0-round4-reports.md`): game-dev
+**8.0/10** (+0.2; Animation & Art 8.1, Combat 7.4, Enemies 7.8, Run 6.5,
+UX 7.7, Audio 7.1, Tech 8.8); art **7.5/10** (+0.6; Animation 7.4, Art
+direction 7.7, VFX 7.4, UI 7.1) — "the AI-slop/artifacts complaint is fixed at
+the visible level", solid mid-tier commercial indie tier. Round-4b then
+closed the remaining P0/P1s that were cheap and surgical: heavy commit gate
+(no chain-out before 0.38 s / no cancel into heavy before full recovery),
+L2/L3 act1 .092/.13 + boss light armour ×0.875, boss sprite `safeTop` clamp
+below the HP bar + ENRAGED merged into the bar header, active hub plaque
+hidden at its station + Kiku depth-sorted, telegraph min lane 150 px / ≤28 %
+width, smaller spin-ring scale, death splat drawn under actors at ~0.6×,
+parry uses the talisman ward-ring frame instead of the pale slab.
+
+Still open for round 5: illustrated draft/shop/event/dialogue plates and
+portraits; per-move/per-weapon miko attack differentiation; stronger actor
+light grade / pixel backdrops; pause BUILD footer wrap; run depth (3 acts,
+3 events, rank-up shops); lazier FX/fallback loading; audio audition.
 
 ## 3. Judge loop
 

@@ -217,9 +217,9 @@ priv fn atk_def(kind: u32) -> AtkDef {
     if kind == AK_LIGHT1 {
         AtkDef { dur: 0.16, act0: 0.052, act1: 0.095, range: 66.0, arc: 1.5, dmg: 12.0, poise: 1.0, kb: 140.0, lunge: 70.0, ring: 0, light_chain: 1, heavy: 0, cleave: 0, dash_atk: 0 }
     } else if kind == AK_LIGHT2 {
-        AtkDef { dur: 0.17, act0: 0.052, act1: 0.105, range: 68.0, arc: 1.55, dmg: 15.0, poise: 1.0, kb: 160.0, lunge: 75.0, ring: 0, light_chain: 1, heavy: 0, cleave: 0, dash_atk: 0 }
+        AtkDef { dur: 0.17, act0: 0.052, act1: 0.092, range: 68.0, arc: 1.55, dmg: 15.0, poise: 1.0, kb: 160.0, lunge: 75.0, ring: 0, light_chain: 1, heavy: 0, cleave: 0, dash_atk: 0 }
     } else if kind == AK_LIGHT3 {
-        AtkDef { dur: 0.26, act0: 0.060, act1: 0.15, range: 82.0, arc: 2.1, dmg: 24.0, poise: 3.0, kb: 240.0, lunge: 110.0, ring: 0, light_chain: 1, heavy: 1, cleave: 0, dash_atk: 0 }
+        AtkDef { dur: 0.26, act0: 0.060, act1: 0.13, range: 82.0, arc: 2.1, dmg: 24.0, poise: 3.0, kb: 240.0, lunge: 110.0, ring: 0, light_chain: 1, heavy: 1, cleave: 0, dash_atk: 0 }
     } else if kind == AK_HEAVY {
         AtkDef { dur: 0.38, act0: 0.18, act1: 0.28, range: 90.0, arc: 2.3, dmg: 64.0, poise: 3.0, kb: 300.0, lunge: 60.0, ring: 0, light_chain: 0, heavy: 1, cleave: 0, dash_atk: 0 }
     } else if kind == AK_CLEAVE {

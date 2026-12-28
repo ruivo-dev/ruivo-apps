@@ -688,8 +688,12 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
         }
         let _ = prev_for_hit
 
-        // Chain / cancel after active window
-        if q.atk_t >= def.act1 {
+        // Chain / cancel after active window.
+        // Heavy is a committed finisher: it cannot chain out (light / dash /
+        // parry / skill / flip) until its full 0.38 s recovery ends, closing
+        // the light<->heavy cancel loop; other attacks must also finish their
+        // recovery before cancelling INTO heavy (checked below).
+        if q.atk_t >= def.act1 && (kind != AK_HEAVY || q.atk_t >= def.dur) {
             if q.buf_skill[0] > 0.0 || q.buf_skill[1] > 0.0 || q.buf_skill[2] > 0.0 {
                 w.player = q
                 if try_buffered_skills(mut w) {
@@ -724,7 +728,7 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
             // Heavy from chain — a chained heavy waits out the full 0.38 s
             // recovery (no cancel into itself) so hold-cleave stays the higher
             // sustained option (~177 vs ~168 DPS).
-            if q.buf_heavy > 0.0 && kind != AK_CLEAVE && (kind != AK_HEAVY || q.atk_t >= def.dur) {
+            if q.buf_heavy > 0.0 && kind != AK_CLEAVE && q.atk_t >= def.dur {
                 let next_kind = AK_HEAVY
                 let lx = q.aim_x
                 let ly = q.aim_y

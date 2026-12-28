@@ -383,7 +383,7 @@ priv fn damage_boss(mut w: World, base: f32, poise: f32, kb: f32, dirx: f32, dir
     }
     let raw = raw_player_dmg(w, base, flags)
     if light && !crit && b.state != BS_STUN {
-        raw *= 0.75
+        raw *= 0.875
     }
     if b.state == BS_STUN {
         raw *= 1.3
