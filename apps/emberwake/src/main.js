@@ -218,7 +218,9 @@ async function boot() {
     await loadCore();
     arena = new Arena(stage);
     fx = new FX(arena.scene, arena.camera);
-    playerRig = new PlayerRig(arena.scene);
+    playerRig = new PlayerRig(arena.scene, arena.renderer);
+    await playerRig.loadAuthored();
+    await EnemyRig.loadModels(arena.renderer, playerRig.authored ? playerRig.authored.env : null);
     for (let i = 0; i < 16; i++) enemyRigs.push(new EnemyRig(arena.scene, i));
     telegraphs = new TelegraphPool(arena.scene);
     audio = new EmberAudio();
@@ -390,7 +392,7 @@ function startMenuPresentation() {
   uiState = 'menu'; paused = false; runOver = false; endShown = false; storyArchive = false; hitstop = 0; slowmoTimer = 0;
   $('menu').classList.remove('hidden-menu'); $('hud').classList.add('is-hidden'); $('pause').classList.add('is-hidden'); $('end').classList.add('is-hidden');
   $('draft').classList.add('is-hidden'); $('story').classList.add('is-hidden'); $('boss-bar').classList.add('is-hidden');
-  $('banner').classList.remove('show', 'clear'); clearTimeout(bannerTimeout);
+  $('banner').classList.remove('show', 'clear'); document.body.classList.remove('banner-up'); clearTimeout(bannerTimeout);
   fx.clear(); telegraphs.hideAll(); floaters.length = 0;
   for (const rig of enemyRigs) rig.reset();
   playerRig.reset(0, 0);
@@ -418,7 +420,7 @@ function startRun() {
   fx.clear(); telegraphs.hideAll(); for (const rig of enemyRigs) rig.reset(); playerRig.reset(snap.player.x, snap.player.z);
   $('menu').classList.add('hidden-menu'); $('end').classList.add('is-hidden'); $('pause').classList.add('is-hidden'); $('draft').classList.add('is-hidden'); $('story').classList.add('is-hidden');
   $('hud').classList.remove('is-hidden'); $('boss-bar').classList.add('is-hidden');
-  $('combo').classList.remove('show', 'pop'); $('banner').classList.remove('show', 'clear'); clearTimeout(bannerTimeout);
+  $('combo').classList.remove('show', 'pop'); $('banner').classList.remove('show', 'clear'); document.body.classList.remove('banner-up'); clearTimeout(bannerTimeout);
   if ($('btn-sound-pause')) $('btn-sound-pause').textContent = audio && audio.muted ? 'SOUND: OFF' : 'SOUND: ON';
   clearInputState(); resetAbilityFlashes(); updateHud(true);
   arena.resetCamera(); arena.setTheme(clamp(snap.act - 1, 0, 2));
@@ -707,6 +709,8 @@ function setupTouch() {
   if (!coarse) return;
   document.body.classList.add('touch');
   touch.active = true;
+  document.querySelectorAll('.dash-hint').forEach((el) => { el.textContent = 'DASH'; });
+  document.querySelectorAll('.ab-key').forEach((el) => { el.textContent = ''; });
   $('touch-ui').setAttribute('aria-hidden', 'false');
   const zone = $('stick-zone'), knob = $('stick-knob');
   const setKnob = () => { knob.style.transform = `translate(${touch.stickX * 36}px, ${-touch.stickY * 36}px)`; };
@@ -797,10 +801,27 @@ function updateFloaters(dt) {
   }
 }
 function addFloater(x, y, z, text, color, opt = {}) {
-  if (floaters.length > 56) floaters.shift();
-  floaters.push({ x: x + (opt.jitter ?? 0.18) * (Math.random() - 0.5), y, z: z + (opt.jitter ?? 0.18) * (Math.random() - 0.5), vx: opt.vx ?? (Math.random() - 0.5) * 0.5, vy: opt.vy ?? 2.3, life: opt.life ?? 0.85, max: opt.life ?? 0.85, text, color, size: opt.size ?? 20, weight: opt.weight ?? 700, pop: 0.24 });
+  const key = opt.key || null;
+  const numeric = /^[+\-]?[0-9]+$/.test(text);
+  if (key && !opt.noMerge && numeric) {
+    // merge rapid hits on the same target into one readable number
+    for (let i = floaters.length - 1; i >= Math.max(0, floaters.length - 8); i--) {
+      const f = floaters[i];
+      if (f.key === key && f.color === color && (f.max - f.life) < 0.13 && /^[+\-]?[0-9]+$/.test(f.text)) {
+        const merged = (parseFloat(f.text) || 0) + (parseFloat(text) || 0);
+        f.text = (f.text.startsWith('+') || text.startsWith('+')) && merged >= 0 ? '+' + Math.round(merged) : String(Math.round(merged));
+        f.max = Math.max(f.max, opt.life ?? 0.85); f.life = Math.max(f.life, f.max * 0.92);
+        f.size = Math.max(f.size, opt.size ?? 20); f.pop = 0.2; f.y = Math.max(f.y, y);
+        return;
+      }
+    }
+  }
+  let lane = 0;
+  if (key) { let n = 0; for (const f of floaters) if (f.key === key && f.life > 0) n++; lane = n % 3; }
+  if (floaters.length > 44) floaters.splice(0, 4);
+  floaters.push({ key, react: !!opt.react, x: x + (opt.jitter ?? 0.18) * (Math.random() - 0.5), y: y + lane * (opt.laneGap ?? 0.6), z: z + (opt.jitter ?? 0.18) * (Math.random() - 0.5), vx: opt.vx ?? (Math.random() - 0.5) * 0.5, vy: opt.vy ?? 2.3, life: opt.life ?? 0.85, max: opt.life ?? 0.85, text, color, size: opt.size ?? 20, weight: opt.weight ?? 700, pop: 0.24 });
 }
-const enemyHeight = (kind) => kind === 5 ? 5.1 : kind === 7 ? 5.3 : kind === 6 ? 4.2 : kind === 2 ? 3.5 : kind === 3 ? 2.9 : kind === 4 ? 1.9 : kind === 1 ? 2.8 : 2.5;
+const enemyHeight = (kind) => kind === 5 ? 6.1 : kind === 7 ? 6.2 : kind === 6 ? 5.5 : kind === 2 ? 3.1 : kind === 3 ? 2.5 : kind === 4 ? 1.8 : kind === 1 ? 2.7 : 2.1;
 const enemyName = (kind) => ENEMY_NAMES[kind] || BOSS_NAMES[kind] || 'Vowless';
 
 function comboPop() { const e = $('combo'); e.classList.remove('pop'); void e.offsetWidth; e.classList.add('pop'); }
@@ -817,7 +838,7 @@ function handleEvents(s) {
         const style = Math.round(ev.b), idx = Math.round(ev.c), e = s.enemies[clamp(idx, 0, 15)];
         const heavy = style === 2 || style === 3 || style === 10;
         const h = enemyHeight(e.kind) + 0.45;
-        addFloater(ev.x, h, ev.z, String(Math.round(ev.a)), STYLE_COLORS[clamp(style, 0, 10)], { size: heavy ? 27 : style === 7 ? 15 : style === 4 ? 18 : style === 9 ? 22 : 21, weight: heavy ? 800 : 700, life: style === 7 ? 0.62 : 0.85, vy: style === 7 ? 1.7 : 2.3, jitter: 0.35 });
+        addFloater(ev.x, h, ev.z, String(Math.round(ev.a)), STYLE_COLORS[clamp(style, 0, 10)], { key: (style === 7 ? 'burn' : 'hit') + idx, size: heavy ? 27 : style === 7 ? 16 : style === 4 ? 18 : style === 9 ? 22 : 21, weight: heavy ? 800 : 700, life: style === 7 ? 0.62 : 0.85, vy: style === 7 ? 1.7 : 2.3, jitter: 0.28 });
         comboPop();
         if (style <= 2) { fx.slashHit(ev.x, ev.z, ev.nx, ev.nz, style, heavy); audio?.play(heavy ? 'heavyhit' : 'hit'); addShake(heavy ? 0.52 : 0.22); if (heavy) flashGrade(1, 0.62, 0.3, 0.09); }
         else if (style === 3 || style === 4) { fx.slashHit(ev.x, ev.z, ev.nx, ev.nz, 1, false); addShake(0.2); }
@@ -839,7 +860,7 @@ function handleEvents(s) {
       case 3: { // EV_HURT
         feedback.hurt = 0.55; addShake(0.82); flashGrade(1, 0.22, 0.16, 0.04);
         fx.hurt(ev.x, ev.z); audio?.play('hurt');
-        addFloater(s.player.x, 2.25, s.player.z, `-${Math.round(ev.a)}`, '#ff6b5f', { size: 28, weight: 800, life: 0.95, vy: 2.6, jitter: 0.05 });
+        addFloater(s.player.x - 0.4, 2.15, s.player.z, `-${Math.round(ev.a)}`, '#ff6b5f', { key: 'player', noMerge: true, size: 28, weight: 800, life: 0.95, vy: 2.6, jitter: 0.05, laneGap: 0.5 });
         break;
       }
       case 4: { // EV_FIRE_HIT
@@ -876,7 +897,7 @@ function handleEvents(s) {
         showBanner(`ACT ${WAVE_ROMAN[act - 1]} · CHAMBER ${chamber} / 3`, boss ? 'BOSS SLAIN' : 'CHAMBER CLEARED', true);
         audio?.play('clear');
         fx.heal(s.player.x, s.player.z, boss ? 14 : 8);
-        addFloater(s.player.x, 2.35, s.player.z, boss ? '+18%' : '+10', '#a6f4b4', { size: 20, life: 0.9, vy: 1.8, jitter: 0.02 });
+        addFloater(s.player.x + 0.7, 3.1, s.player.z - 0.2, boss ? '+18%' : '+10', '#a6f4b4', { key: 'heal', noMerge: true, size: 21, life: 0.95, vy: 1.6, jitter: 0.03, laneGap: 0.55 });
         break;
       }
       case 10: { // EV_PICKUP
@@ -933,7 +954,12 @@ function handleEvents(s) {
         const type = Math.round(ev.a), name = REACT_NAMES[type] || 'REACTION';
         fx.reaction(type, ev.x, ev.z, ev.nx, ev.nz, ev.b);
         audio?.play(type === 1 ? 'reactMelt' : type === 2 ? 'reactOverload' : 'reactSuperconduct');
-        addFloater(ev.x, enemyHeight(s.enemies[clamp(Math.round(ev.c), 0, 15)].kind) + 0.95, ev.z, `${name} +${Math.round(ev.b)}`, REACT_COLORS[type] || '#ffe2a8', { size: 23, weight: 800, life: 1.05, vy: 2.2, jitter: 0.15 });
+        for (let i = floaters.length - 1; i >= 0; i--) {
+          const f = floaters[i];
+          if (f.react) continue;
+          if ((f.max - f.life) < 0.55 && Math.hypot(f.x - ev.x, f.z - ev.z) < 2.4 && !String(f.text).startsWith('-')) floaters.splice(i, 1);
+        }
+        addFloater(ev.x, enemyHeight(s.enemies[clamp(Math.round(ev.c), 0, 15)].kind) + 1.0, ev.z, `${name} +${Math.round(ev.b)}`, REACT_COLORS[type] || '#ffe2a8', { key: 'react' + Math.round(ev.c), noMerge: true, react: true, size: 29, weight: 800, life: 1.25, vy: 2.0, jitter: 0.1, laneGap: 0.75 });
         if (type === 1) { flashGrade(1.0, 0.72, 0.36, 0.2); addShake(0.42); }
         else if (type === 2) { flashGrade(0.78, 0.6, 1.0, 0.24); addShake(0.6); }
         else { flashGrade(0.45, 0.82, 1.0, 0.22); addShake(0.48); }
@@ -941,7 +967,7 @@ function handleEvents(s) {
       }
       case 22: { // EV_BLOCK
         fx.block(ev.x, ev.z, ev.nx, ev.nz); audio?.play('block');
-        addFloater(ev.x, enemyHeight(3) + 0.25, ev.z, 'BLOCKED', '#ffd9a0', { size: 18, weight: 800, life: 0.7, vy: 1.7, jitter: 0.1 });
+        addFloater(ev.x, enemyHeight(3) + 0.25, ev.z, 'BLOCKED', '#ffd9a0', { key: 'block', noMerge: true, size: 18, weight: 800, life: 0.7, vy: 1.7, jitter: 0.1 });
         addShake(0.18);
         break;
       }
@@ -973,7 +999,8 @@ function bossKindForAct(act) { return act <= 1 ? 5 : act === 2 ? 6 : 7; }
 function showBanner(kicker, title, clear) {
   const e = $('banner'); $('banner-kicker').textContent = kicker; $('banner-title').textContent = title;
   e.classList.toggle('clear', !!clear); e.classList.remove('show'); void e.offsetWidth; e.classList.add('show');
-  clearTimeout(bannerTimeout); bannerTimeout = setTimeout(() => e.classList.remove('show'), clear ? 2100 : 2600);
+  document.body.classList.add('banner-up');
+  clearTimeout(bannerTimeout); bannerTimeout = setTimeout(() => { e.classList.remove('show'); document.body.classList.remove('banner-up'); }, clear ? 2100 : 2600);
 }
 
 // ---------------------------------------------------------------- HUD
@@ -1033,7 +1060,7 @@ function updateHud(force = false) {
   const pyre = clamp(s.pyre, 0, 100), ready = pyre >= 99.5;
   $('pyre-fill').style.width = `${pyre}%`;
   const prow = $('pyre-fill').closest('.pyre-row'); if (prow) prow.classList.toggle('ready', ready);
-  setText('pyre-hint', ready ? 'F · READY' : 'F');
+  setText('pyre-hint', touch.active ? (ready ? 'READY' : '') : (ready ? 'F · READY' : 'F'));
   if (abVowEl) { abVowEl.style.setProperty('--pyre', `${pyre}%`); abVowEl.classList.toggle('ready', ready); }
   // combo
   const comboEl = $('combo'); const showCombo = s.combo >= 2 && s.comboT > 0 && (uiState === 'play' || uiState === 'pause');
@@ -1075,8 +1102,13 @@ function present(dt, dtVisual, render = true) {
   arena.update(dt, envTime);
   updateFloaters(dt * (hitstop > 0 ? 0.2 : 1));
   const aimX = s.mode === 1 ? s.player.faceX : 0, aimZ = s.mode === 1 ? s.player.faceZ : 0;
+  let bossPos = null;
+  if (uiState !== 'menu' && s.bossKind >= 5) {
+    for (let i = 0; i < 16; i++) { const be = s.enemies[i]; if (be.state === 2 && be.kind === s.bossKind) { bossPos = { x: be.x, z: be.z }; break; } }
+  }
   if (uiState === 'menu') arena.updateCamera(dt, 0, 0, 0, 0, 'menu', 0, 0, { reduced: reducedMotion });
-  else arena.updateCamera(dt, s.player.x, s.player.z, aimX, aimZ, 'play', feedback.shake, feedback.dashKick, { reduced: reducedMotion });
+  else arena.updateCamera(dt, s.player.x, s.player.z, aimX, aimZ, 'play', feedback.shake, feedback.dashKick, { reduced: reducedMotion, boss: bossPos });
+  arena.updateBossPillars(bossPos);
   arena.heroLight.position.set(s.player.x + 0.6, 3.4, s.player.z + 1.5);
   arena.heroLight.intensity = uiState === 'menu' ? 4 : 5;
   fx.setPixelHeight(arena.renderer.domElement.height);
@@ -1149,17 +1181,20 @@ function drawOverlay() {
   }
   // floating combat text
   octx.textAlign = 'center'; octx.textBaseline = 'middle';
-  for (const f of floaters) {
-    const pr = projectToScreen(f.x, f.y, f.z); if (!pr.vis) continue;
-    const k = clamp(f.life / f.max, 0, 1);
-    const age = f.max - f.life; const pop = clamp(age / f.pop, 0, 1);
-    const scale = 0.65 + 0.55 * pop + 0.1 * (1 - k);
-    const alpha = k < 0.25 ? k / 0.25 : 1;
-    octx.save(); octx.globalAlpha = alpha; octx.translate(pr.x, pr.y); octx.scale(scale, scale);
-    octx.font = `${f.weight} ${f.size}px "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif`;
-    octx.lineWidth = 4; octx.strokeStyle = 'rgba(8, 5, 9, 0.88)'; octx.strokeText(f.text, 0, 0);
-    octx.fillStyle = f.color; octx.fillText(f.text, 0, 0);
-    octx.restore();
+  for (let pass = 0; pass < 2; pass++) {
+    for (const f of floaters) {
+      if ((pass === 1) !== !!f.react) continue;
+      const pr = projectToScreen(f.x, f.y, f.z); if (!pr.vis) continue;
+      const k = clamp(f.life / f.max, 0, 1);
+      const age = f.max - f.life; const pop = clamp(age / f.pop, 0, 1);
+      const scale = (0.65 + 0.55 * pop + 0.1 * (1 - k)) * (f.react ? 1.12 : 1);
+      const alpha = k < 0.25 ? k / 0.25 : 1;
+      octx.save(); octx.globalAlpha = alpha; octx.translate(pr.x, pr.y); octx.scale(scale, scale);
+      octx.font = `${f.weight} ${f.size}px "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif`;
+      octx.lineWidth = f.react ? 5 : 4; octx.strokeStyle = 'rgba(8, 5, 9, 0.9)'; octx.strokeText(f.text, 0, 0);
+      octx.fillStyle = f.color; octx.fillText(f.text, 0, 0);
+      octx.restore();
+    }
   }
   // subtle aiming reticle (mouse only)
   if (!touch.active && uiState === 'play' && !runOver) {
@@ -1175,6 +1210,27 @@ function drawOverlay() {
     const g = octx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.36, w / 2, h / 2, Math.max(w, h) * 0.66);
     g.addColorStop(0, 'rgba(190, 20, 30, 0)'); g.addColorStop(1, `rgba(190, 20, 30, ${0.16 + k * 0.12})`);
     octx.fillStyle = g; octx.fillRect(0, 0, w, h);
+  }
+  // floating boss nameplate above the boss when it is on screen
+  if (snap.bossKind >= 5 && uiState === 'play' && !runOver) {
+    let boss = null;
+    for (let i = 0; i < 16; i++) { const e = snap.enemies[i]; if (e.state === 2 && e.kind === snap.bossKind) { boss = e; break; } }
+    if (boss) {
+      const pr = projectToScreen(boss.x, enemyHeight(boss.kind) - 0.55, boss.z);
+      if (pr.vis && pr.x > 110 && pr.x < w - 110 && pr.y > 70) {
+        const label = `${BOSS_NAMES[boss.kind] || 'BOSS'}${snap.bossPhase > 0.5 ? '  ·  PHASE II' : ''}`;
+        octx.save();
+        octx.font = '600 13px "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif';
+        try { octx.letterSpacing = '2px'; } catch (e) {}
+        const tw = octx.measureText(label).width, bw = tw + 28, bh = 25;
+        const bx = pr.x - bw / 2, by = pr.y - bh / 2;
+        octx.fillStyle = 'rgba(8, 6, 10, 0.74)'; octx.strokeStyle = snap.bossPhase > 0.5 ? 'rgba(255, 190, 110, 0.72)' : 'rgba(245, 193, 108, 0.55)'; octx.lineWidth = 1;
+        octx.beginPath(); octx.rect(bx, by, bw, bh); octx.fill(); octx.stroke();
+        octx.fillStyle = '#fff1d8'; octx.textAlign = 'center'; octx.textBaseline = 'middle';
+        octx.fillText(label, pr.x + 1, pr.y + 1);
+        octx.restore();
+      }
+    }
   }
 }
 

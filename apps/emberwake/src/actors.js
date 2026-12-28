@@ -1,6 +1,11 @@
 // Actors: the procedural spellblade, three enemy families, their ground
 // telegraphs, the blade trail, cape cloth and dash afterimages.
 import * as THREE from 'three';
+import { GLTFLoader } from '../vendor/GLTFLoader.js';
+import { clone as cloneSkinned } from '../vendor/SkeletonUtils.js';
+import { tabardTexture, plateTexture, moltenTexture, constellationTexture, shieldTexture } from './textures.js';
+const _axX = new THREE.Vector3(1, 0, 0), _axY = new THREE.Vector3(0, 1, 0), _axZ = new THREE.Vector3(0, 0, 1);
+const _qTmp = new THREE.Quaternion();
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -72,20 +77,33 @@ function buildBladeBody(M, override = null) {
     add(shin, new THREE.BoxGeometry(0.15, 0.28, 0.06), pick(M.armorDark), 0, -0.2, 0.1, 0.08, 0, 0);
     add(shin, new THREE.BoxGeometry(0.22, 0.16, 0.4), pick(M.leather), 0, -0.44, 0.08);
     add(shin, new THREE.BoxGeometry(0.24, 0.055, 0.42), pick(M.gold), 0, -0.37, 0.09).castShadow = false;
+    add(shin, new THREE.BoxGeometry(0.045, 0.3, 0.045), pick(M.gold), 0, -0.2, 0.14, 0.08, 0, 0).castShadow = false;
+    add(shin, new THREE.ConeGeometry(0.085, 0.22, 4), pick(M.gold), 0, -0.44, 0.33, Math.PI / 2, Math.PI / 4, 0, 1, 1, 0.8);
+    add(leg, new THREE.BoxGeometry(0.2, 0.24, 0.08), pick(M.armor), 0, -0.16, 0.115, 0.06, 0, 0);
+    add(leg, new THREE.BoxGeometry(0.19, 0.08, 0.08), pick(M.armor), 0, -0.25, 0.12, -0.18, 0, 0);
     leg.userData.shin = shin;
   }
   const torso = group(model, 0, 0.98, 0);
   add(torso, new THREE.BoxGeometry(0.46, 0.2, 0.3), pick(M.armorDark), 0, 0.04, 0);
   add(torso, new THREE.BoxGeometry(0.52, 0.09, 0.34), pick(M.gold), 0, 0.13, 0).castShadow = false;
   // tassets and front tabard (woven rune cloth)
-  add(torso, new THREE.BoxGeometry(0.2, 0.48, 0.07), pick(M.tabard), 0, -0.23, 0.185, 0.06, 0, 0);
-  add(torso, new THREE.BoxGeometry(0.21, 0.05, 0.08), pick(M.gold), 0, -0.405, 0.2, 0.06, 0, 0).castShadow = false;
-  add(torso, new THREE.BoxGeometry(0.13, 0.3, 0.055), pick(M.tabard), -0.25, -0.3, 0.12, 0.1, 0.25, 0.08);
-  add(torso, new THREE.BoxGeometry(0.13, 0.3, 0.055), pick(M.tabard), 0.25, -0.3, 0.12, 0.1, -0.25, -0.08);
-  // layered mantle across the shoulders + clasp
-  add(torso, new THREE.BoxGeometry(0.88, 0.11, 0.36), pick(M.clothDark), 0, 0.86, -0.1, -0.14, 0, 0);
-  add(torso, new THREE.BoxGeometry(0.7, 0.08, 0.32), pick(M.cloth), 0, 0.9, -0.2, -0.2, 0, 0);
-  add(torso, new THREE.OctahedronGeometry(0.05, 0), pick(M.gold), 0, 0.78, 0.27, 0, 0, 0, 1.1, 1.5, 0.7).castShadow = false;
+  add(torso, new THREE.BoxGeometry(0.24, 0.56, 0.06), pick(M.tabard), 0, -0.27, 0.19, 0.06, 0, 0);
+  add(torso, new THREE.BoxGeometry(0.26, 0.05, 0.07), pick(M.gold), 0, -0.48, 0.205, 0.06, 0, 0).castShadow = false;
+  add(torso, new THREE.BoxGeometry(0.16, 0.4, 0.05), pick(M.tabard), 0, -0.2, -0.19, -0.08, 0, 0);
+  add(torso, new THREE.BoxGeometry(0.14, 0.34, 0.055), pick(M.tabard), -0.26, -0.3, 0.12, 0.1, 0.25, 0.08);
+  add(torso, new THREE.BoxGeometry(0.14, 0.34, 0.055), pick(M.tabard), 0.26, -0.3, 0.12, 0.1, -0.25, -0.08);
+  for (const s2 of [-1, 1]) {
+    add(torso, new THREE.BoxGeometry(0.16, 0.32, 0.3), pick(M.armor), s2 * 0.32, -0.14, 0, 0, 0, s2 * 0.16);
+    add(torso, new THREE.BoxGeometry(0.18, 0.055, 0.32), pick(M.gold), s2 * 0.345, -0.25, 0, 0, 0, s2 * 0.16).castShadow = false;
+  }
+  // layered mantle across the shoulders + crimson cowl wrap + clasp
+  add(torso, new THREE.BoxGeometry(0.92, 0.12, 0.38), pick(M.clothDark), 0, 0.86, -0.1, -0.14, 0, 0);
+  add(torso, new THREE.BoxGeometry(0.72, 0.085, 0.34), pick(M.cloth), 0, 0.9, -0.2, -0.2, 0, 0);
+  add(torso, new THREE.TorusGeometry(0.265, 0.085, 6, 16), pick(M.cloth), 0, 0.8, 0.02, Math.PI / 2, 0, 0, 1.08, 0.95, 1.0);
+  add(torso, new THREE.TorusGeometry(0.235, 0.06, 5, 14), pick(M.clothDark), 0, 0.845, 0.05, Math.PI / 2 - 0.12, 0, 0, 1.0, 0.9, 1.0);
+  add(torso, new THREE.BoxGeometry(0.1, 0.32, 0.055), pick(M.cloth), -0.13, 0.6, 0.275, 0.16, 0, 0.2);
+  add(torso, new THREE.BoxGeometry(0.08, 0.24, 0.05), pick(M.clothDark), 0.12, 0.63, 0.28, 0.18, 0, -0.18);
+  add(torso, new THREE.OctahedronGeometry(0.05, 0), pick(M.gold), 0, 0.8, 0.28, 0, 0, 0, 1.1, 1.5, 0.7).castShadow = false;
   // ember charms hanging from the belt
   for (const sx of [-0.33, 0.33]) {
     add(torso, new THREE.CylinderGeometry(0.012, 0.012, 0.22, 4), pick(M.leather), sx, -0.06, 0.19, 0.1, 0, 0).castShadow = false;
@@ -97,14 +115,22 @@ function buildBladeBody(M, override = null) {
   const cuir = add(torso, new THREE.CylinderGeometry(0.33, 0.235, 0.62, 6), pick(M.armor), 0, 0.43, 0, 0, Math.PI / 6, 0, 1, 1, 0.72);
   add(torso, new THREE.BoxGeometry(0.44, 0.3, 0.14), pick(M.armor), 0, 0.5, 0.23, -0.08, 0, 0);
   add(torso, new THREE.BoxGeometry(0.34, 0.045, 0.16), pick(M.gold), 0, 0.65, 0.25).castShadow = false;
-  const core = add(torso, new THREE.OctahedronGeometry(0.045, 0), pick(M.core), 0, 0.47, 0.335, 0, 0, 0, 1, 1.25, 0.75);
+  // circular ember medallion on the breastplate
+  add(torso, new THREE.TorusGeometry(0.108, 0.026, 6, 20), pick(M.gold), 0, 0.53, 0.32, 0, 0, 0, 1, 1, 1).castShadow = false;
+  add(torso, new THREE.CylinderGeometry(0.098, 0.098, 0.03, 18), pick(M.armorDark), 0, 0.53, 0.307, Math.PI / 2, 0, 0).castShadow = false;
+  const core = add(torso, new THREE.OctahedronGeometry(0.062, 0), pick(M.core), 0, 0.53, 0.345, 0, 0, 0, 1, 1.45, 0.62);
   core.castShadow = false;
+  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; add(torso, new THREE.ConeGeometry(0.018, 0.07, 4), pick(M.gold), Math.cos(a) * 0.145, 0.53 + Math.sin(a) * 0.145, 0.32, 0, 0, a - Math.PI / 2, 1, 1, 0.5).castShadow = false; }
+  add(torso, new THREE.BoxGeometry(0.44, 0.035, 0.05), pick(M.gold), 0, 0.3, 0.245).castShadow = false;
   add(torso, new THREE.CylinderGeometry(0.24, 0.34, 0.18, 6), pick(M.gold), 0, 0.79, 0, 0, Math.PI / 6, 0, 1, 1, 0.85);
-  // pauldrons
+  // pauldrons: layered plates, gold trim, twin swept horns
   for (const s of [-1, 1]) {
-    add(torso, new THREE.SphereGeometry(0.23, 6, 5), pick(M.armor), s * 0.45, 0.7, 0, 0, 0, 0, 1.0, 0.8, 1.0);
-    add(torso, new THREE.ConeGeometry(0.1, 0.34, 5), pick(M.gold), s * 0.62, 0.9, 0, 0, 0, s * -0.55).castShadow = true;
-    add(torso, new THREE.TorusGeometry(0.16, 0.03, 5, 12), pick(M.gold), s * 0.45, 0.64, 0, Math.PI / 2, 0, 0).castShadow = false;
+    add(torso, new THREE.SphereGeometry(0.265, 7, 5), pick(M.armor), s * 0.47, 0.71, 0, 0, 0, 0, 1.06, 0.82, 1.04);
+    add(torso, new THREE.BoxGeometry(0.36, 0.1, 0.42), pick(M.armorDark), s * 0.55, 0.8, 0, 0, 0, s * -0.3);
+    add(torso, new THREE.BoxGeometry(0.38, 0.05, 0.44), pick(M.gold), s * 0.585, 0.835, 0, 0, 0, s * -0.3).castShadow = false;
+    add(torso, new THREE.ConeGeometry(0.1, 0.4, 5), pick(M.gold), s * 0.66, 0.97, 0, 0, 0, s * -0.55).castShadow = true;
+    add(torso, new THREE.ConeGeometry(0.07, 0.3, 5), pick(M.gold), s * 0.78, 0.86, 0.06, 0, 0, s * -1.0).castShadow = true;
+    add(torso, new THREE.TorusGeometry(0.2, 0.032, 5, 14), pick(M.gold), s * 0.47, 0.645, 0, Math.PI / 2, 0, 0).castShadow = false;
   }
   // head: hooded cowl, shadowed face, ember eyes
   const head = group(torso, 0, 1.0, 0.02);
@@ -120,79 +146,68 @@ function buildBladeBody(M, override = null) {
   }
   // arms
   const armL = group(torso, -0.48, 0.68, 0);
-  add(armL, new THREE.CylinderGeometry(0.1, 0.11, 0.4, 6), pick(M.armorDark), 0, -0.2, 0);
+  add(armL, new THREE.CylinderGeometry(0.105, 0.115, 0.4, 6), pick(M.armorDark), 0, -0.2, 0);
+  add(armL, new THREE.BoxGeometry(0.16, 0.22, 0.12), pick(M.armor), -0.075, -0.18, 0);
   const elbowL = group(armL, 0, -0.4, 0);
-  add(elbowL, new THREE.CylinderGeometry(0.085, 0.1, 0.36, 6), pick(M.armor), 0, -0.18, 0);
-  add(elbowL, new THREE.CylinderGeometry(0.105, 0.115, 0.16, 6), pick(M.gold), 0, -0.26, 0);
+  add(elbowL, new THREE.CylinderGeometry(0.09, 0.105, 0.36, 6), pick(M.armor), 0, -0.18, 0);
+  add(elbowL, new THREE.CylinderGeometry(0.108, 0.12, 0.15, 6), pick(M.gold), 0, -0.26, 0);
+  add(elbowL, new THREE.BoxGeometry(0.15, 0.22, 0.055), pick(M.armor), 0, -0.17, 0.09, 0.06, 0, 0);
   add(elbowL, new THREE.SphereGeometry(0.105, 6, 5), pick(M.leather), 0, -0.4, 0.02);
+  add(elbowL, new THREE.ConeGeometry(0.055, 0.22, 4), pick(M.gold), 0, -0.04, -0.11, -1.15, 0, 0);
   const armR = group(torso, 0.48, 0.68, 0);
-  add(armR, new THREE.CylinderGeometry(0.1, 0.11, 0.4, 6), pick(M.armorDark), 0, -0.2, 0);
+  add(armR, new THREE.CylinderGeometry(0.105, 0.115, 0.4, 6), pick(M.armorDark), 0, -0.2, 0);
+  add(armR, new THREE.BoxGeometry(0.16, 0.22, 0.12), pick(M.armor), 0.075, -0.18, 0);
   const elbowR = group(armR, 0, -0.4, 0);
-  add(elbowR, new THREE.CylinderGeometry(0.085, 0.1, 0.36, 6), pick(M.armor), 0, -0.18, 0);
-  add(elbowR, new THREE.CylinderGeometry(0.105, 0.115, 0.16, 6), pick(M.gold), 0, -0.26, 0);
+  add(elbowR, new THREE.CylinderGeometry(0.09, 0.105, 0.36, 6), pick(M.armor), 0, -0.18, 0);
+  add(elbowR, new THREE.CylinderGeometry(0.108, 0.12, 0.15, 6), pick(M.gold), 0, -0.26, 0);
+  add(elbowR, new THREE.BoxGeometry(0.15, 0.22, 0.055), pick(M.armor), 0, -0.17, 0.09, 0.06, 0, 0);
   add(elbowR, new THREE.SphereGeometry(0.11, 6, 5), pick(M.leather), 0, -0.4, 0.02);
+  add(elbowR, new THREE.ConeGeometry(0.055, 0.22, 4), pick(M.gold), 0, -0.04, -0.11, -1.15, 0, 0);
   const swordPivot = group(elbowR, 0, -0.43, 0.04);
   // sword points along +Z; the pommel sits behind the grip
   const bladeMat = pick(M.blade);
-  add(swordPivot, new THREE.CylinderGeometry(0.04, 0.045, 0.36, 6), pick(M.leather), 0, 0, -0.12, Math.PI / 2, 0, 0);
-  add(swordPivot, new THREE.SphereGeometry(0.07, 6, 5), pick(M.gold), 0, 0, -0.33, 0, 0, 0, 1, 1, 1.3);
-  add(swordPivot, new THREE.BoxGeometry(0.38, 0.085, 0.085), pick(M.gold), 0, 0, 0.075, 0, 0, 0);
-  add(swordPivot, new THREE.ConeGeometry(0.06, 0.16, 4), pick(M.gold), -0.23, 0, 0.07, 0, 0, Math.PI / 2);
-  add(swordPivot, new THREE.ConeGeometry(0.06, 0.16, 4), pick(M.gold), 0.23, 0, 0.07, 0, 0, -Math.PI / 2);
-  const blade = add(swordPivot, new THREE.CylinderGeometry(0.018, 0.095, 1.95, 4), bladeMat, 0, 0, 1.2, Math.PI / 2, Math.PI / 4, 0, 1, 1, 0.5);
+  add(swordPivot, new THREE.CylinderGeometry(0.042, 0.048, 0.4, 6), pick(M.leather), 0, 0, -0.14, Math.PI / 2, 0, 0);
+  add(swordPivot, new THREE.TorusGeometry(0.052, 0.018, 5, 12), pick(M.gold), 0, 0, -0.3, 0, 0, 0);
+  add(swordPivot, new THREE.OctahedronGeometry(0.085, 0), pick(M.gold), 0, 0, -0.4, 0, 0, 0, 0.9, 0.9, 1.25);
+  add(swordPivot, new THREE.BoxGeometry(0.16, 0.11, 0.1), pick(M.gold), 0, 0, 0.075, 0, 0, 0);
+  // curved quillons sweeping toward the blade
+  for (const s2 of [-1, 1]) {
+    add(swordPivot, new THREE.TorusGeometry(0.17, 0.034, 5, 10, Math.PI * 0.62), pick(M.gold), s2 * 0.2, 0, 0.075, 0, 0, s2 > 0 ? -0.2 : Math.PI - 0.75, 1, 1, 1);
+    add(swordPivot, new THREE.ConeGeometry(0.05, 0.18, 4), pick(M.gold), s2 * 0.37, 0.04, 0.075, 0, 0, s2 * -0.25);
+  }
+  // guard ember gem
+  add(swordPivot, new THREE.OctahedronGeometry(0.08, 0), pick(M.gold), 0, 0, 0.12, 0, 0, 0, 0.85, 1.25, 0.6);
+  const guardGem = add(swordPivot, new THREE.OctahedronGeometry(0.05, 0), pick(M.bladeCore), 0, 0, 0.17, 0, 0, 0, 0.85, 1.5, 0.6, false);
+  guardGem.castShadow = false;
+  const blade = add(swordPivot, new THREE.CylinderGeometry(0.018, 0.1, 2.02, 4), bladeMat, 0, 0, 1.24, Math.PI / 2, Math.PI / 4, 0, 1, 1, 0.52);
   blade.castShadow = true;
-  add(swordPivot, new THREE.CylinderGeometry(0.008, 0.05, 1.82, 4), pick(M.bladeCore), 0, 0, 1.2, Math.PI / 2, Math.PI / 4, 0, 1, 1, 0.62).castShadow = false;
+  add(swordPivot, new THREE.CylinderGeometry(0.008, 0.052, 1.88, 4), pick(M.bladeCore), 0, 0, 1.24, Math.PI / 2, Math.PI / 4, 0, 1, 1, 0.62).castShadow = false;
   // etched ember runes along the fuller
-  for (const rz of [0.72, 1.06, 1.4, 1.72]) add(swordPivot, new THREE.OctahedronGeometry(0.03, 0), pick(M.bladeCore), 0, 0.055, rz, 0, 0, 0, 0.7, 0.5, 1.7, false);
+  for (const rz of [0.7, 1.04, 1.38, 1.72, 2.02]) add(swordPivot, new THREE.OctahedronGeometry(0.032, 0), pick(M.bladeCore), 0, 0.056, rz, 0, 0, 0, 0.7, 0.5, 1.8, false);
   const swordBase = new THREE.Object3D(); swordBase.position.set(0, 0, 0.55); swordPivot.add(swordBase);
-  const swordTip = new THREE.Object3D(); swordTip.position.set(0, 0, 2.1); swordPivot.add(swordTip);
+  const swordTip = new THREE.Object3D(); swordTip.position.set(0, 0, 2.2); swordPivot.add(swordTip);
   const anchorL = new THREE.Object3D(); anchorL.position.set(-0.27, 0.7, -0.17); torso.add(anchorL);
   const anchorR = new THREE.Object3D(); anchorR.position.set(0.27, 0.7, -0.17); torso.add(anchorR);
   const anchorC = new THREE.Object3D(); anchorC.position.set(0, 0.7, -0.21); torso.add(anchorC);
   return { root, model, torso, head, armL, elbowL, armR, elbowR, legL, legR, swordPivot, swordBase, swordTip, anchors: [anchorL, anchorC, anchorR], core };
 }
 
-let _tabardTex = null;
-function makeTabardTexture() {
-  if (_tabardTex) return _tabardTex;
-  const W = 128, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H;
-  const ctx = c.getContext('2d');
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#8a1826'); g.addColorStop(0.55, '#63111c'); g.addColorStop(1, '#3a0a12');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = '#d9a44d'; ctx.lineWidth = 6; ctx.strokeRect(8, 8, W - 16, H - 16);
-  ctx.strokeStyle = 'rgba(255,224,160,0.5)'; ctx.lineWidth = 1.5; ctx.strokeRect(17, 17, W - 34, H - 34);
-  // stitched ember sigils down the centre
-  ctx.strokeStyle = '#f3c372'; ctx.lineWidth = 4; ctx.lineJoin = 'round';
-  ctx.beginPath(); ctx.moveTo(64, 40); ctx.lineTo(80, 66); ctx.lineTo(64, 92); ctx.lineTo(48, 66); ctx.closePath(); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(52, 118); ctx.lineTo(76, 118); ctx.moveTo(64, 106); ctx.lineTo(64, 144); ctx.moveTo(52, 136); ctx.lineTo(64, 122); ctx.lineTo(76, 136); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(50, 168); ctx.lineTo(64, 158); ctx.lineTo(78, 168); ctx.lineTo(72, 192); ctx.lineTo(56, 192); ctx.closePath(); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(64, 206); ctx.lineTo(78, 222); ctx.lineTo(64, 238); ctx.lineTo(50, 222); ctx.closePath(); ctx.stroke();
-  ctx.fillStyle = '#ffb24e'; ctx.beginPath(); ctx.arc(64, 222, 3.2, 0, Math.PI * 2); ctx.fill();
-  const em = ctx.createLinearGradient(0, H - 66, 0, H);
-  em.addColorStop(0, 'rgba(255,120,40,0)'); em.addColorStop(1, 'rgba(255,130,48,0.55)');
-  ctx.fillStyle = em; ctx.fillRect(0, H - 66, W, 66);
-  let seed = 19; const r = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-  for (let i = 0; i < 280; i++) { ctx.fillStyle = `rgba(${r() > 0.5 ? '255,214,168' : '10,4,6'},${0.02 + r() * 0.05})`; ctx.fillRect(r() * W, r() * H, 1 + r() * 2, 4 + r() * 12); }
-  _tabardTex = new THREE.CanvasTexture(c); _tabardTex.colorSpace = THREE.SRGBColorSpace; _tabardTex.anisotropy = 4;
-  return _tabardTex;
-}
-
 function makeBladeMaterials() {
-  const tab = makeTabardTexture();
+  const tab = tabardTexture();
+  const steel = plateTexture('steel');
   return {
-    tabard: new THREE.MeshStandardMaterial({ map: tab, emissiveMap: tab, emissive: 0xffffff, emissiveIntensity: 0.16, roughness: 0.86, metalness: 0.06 }),
-    armor: std(0x252b42, { metalness: 0.74, roughness: 0.36 }),
-    armorDark: std(0x12151f, { metalness: 0.6, roughness: 0.46 }),
-    cloth: std(0x8f1b27, { metalness: 0.05, roughness: 0.88, emissive: 0x2a070a, emissiveIntensity: 0.55 }),
-    clothDark: std(0x52101a, { metalness: 0.05, roughness: 0.94 }),
+    tabard: new THREE.MeshStandardMaterial({ map: tab, emissiveMap: tab, emissive: 0xffffff, emissiveIntensity: 0.18, roughness: 0.86, metalness: 0.06 }),
+    armor: new THREE.MeshStandardMaterial({ map: steel, color: 0xe9edff, metalness: 0.72, roughness: 0.4 }),
+    armorDark: std(0x161a26, { metalness: 0.62, roughness: 0.44 }),
+    cloth: std(0x9a1e2b, { metalness: 0.05, roughness: 0.88, emissive: 0x2a070a, emissiveIntensity: 0.55 }),
+    clothDark: std(0x5a111c, { metalness: 0.05, roughness: 0.94 }),
     leather: std(0x2f1b15, { metalness: 0.1, roughness: 0.82 }),
-    gold: std(0xd9a44d, { metalness: 0.9, roughness: 0.28, emissive: 0x42230a, emissiveIntensity: 0.65 }),
+    gold: std(0xdfa94e, { metalness: 0.9, roughness: 0.28, emissive: 0x4a2708, emissiveIntensity: 0.7 }),
     core: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.7, 0.46, 0.12), toneMapped: false }),
     eye: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.8, 1.15, 0.38), toneMapped: false }),
     void: std(0x050408, { metalness: 0.1, roughness: 1 }),
-    blade: std(0xa9b4c9, { metalness: 0.88, roughness: 0.22, emissive: 0xff6a22, emissiveIntensity: 0.6 }),
-    bladeCore: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.85, 0.8, 0.28), toneMapped: false }),
+    blade: std(0xb8c3d9, { metalness: 0.88, roughness: 0.22, emissive: 0xff6a22, emissiveIntensity: 0.55 }),
+    bladeCore: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.95, 0.32), toneMapped: false }),
   };
 }
 
@@ -341,11 +356,14 @@ class Cape {
 
 // ---------------------------------------------------------------- player rig
 export class PlayerRig {
-  constructor(scene) {
+  constructor(scene, renderer) {
     this.scene = scene;
+    this.renderer = renderer || null;
+    this.authored = null;
+    this._trailBase = new THREE.Vector3(); this._trailTip = new THREE.Vector3();
     this.M = makeBladeMaterials();
     this.body = buildBladeBody(this.M);
-    this.body.root.scale.setScalar(1.22);
+    this.body.root.scale.setScalar(1.3);
     scene.add(this.body.root);
     this.trail = new SwordTrail(scene);
     this.cape = new Cape(scene);
@@ -362,13 +380,175 @@ export class PlayerRig {
     for (let i = 0; i < 3; i++) {
       const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.8, 1.15), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
       const gb = buildBladeBody(makeBladeMaterials(), mat);
-      gb.root.scale.setScalar(1.22); gb.root.visible = false; scene.add(gb.root);
+      gb.root.scale.setScalar(1.3); gb.root.visible = false; scene.add(gb.root);
       this.ghosts.push({ body: gb, mat, life: 0, max: 0.28 });
     }
+  }
+  // ---------------------------------------------------------------- authored GLB hero
+  _buildHeroEnv(renderer) {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 32;
+    const ctx = c.getContext('2d');
+    const g = ctx.createLinearGradient(0, 0, 0, 32);
+    g.addColorStop(0, '#26386e'); g.addColorStop(0.42, '#6a5a8c'); g.addColorStop(0.56, '#c98a5a'); g.addColorStop(0.78, '#3a2430'); g.addColorStop(1, '#0e0a14');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 32);
+    const rg = ctx.createRadialGradient(46, 16, 1, 46, 16, 19);
+    rg.addColorStop(0, 'rgba(255,170,90,0.9)'); rg.addColorStop(1, 'rgba(255,170,90,0)');
+    ctx.fillStyle = rg; ctx.fillRect(0, 0, 64, 32);
+    const tex = new THREE.CanvasTexture(c); tex.mapping = THREE.EquirectangularReflectionMapping; tex.colorSpace = THREE.SRGBColorSpace;
+    const pm = new THREE.PMREMGenerator(renderer); const env = pm.fromEquirectangular(tex).texture; tex.dispose(); pm.dispose();
+    return env;
+  }
+  async loadAuthored() {
+    try {
+      const gltf = await new Promise((res, rej) => new GLTFLoader().load('assets/hero.glb', res, undefined, rej));
+      const model = gltf.scene;
+      const env = this.renderer ? this._buildHeroEnv(this.renderer) : null;
+      const mats = {};
+      model.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
+          const m = o.material;
+          if (m) { mats[m.name] = m; m.envMap = env; m.envMapIntensity = 1.05; if (!RIM_EXCLUDE.has(m.name)) addRim(m, 0.52, 2.5); m.needsUpdate = true; }
+        }
+      });
+      // gentle material tuning for the arena's direct-light rig
+      if (mats.Armor_Navy) { mats.Armor_Navy.metalness = 0.72; mats.Armor_Navy.envMapIntensity = 1.22; }
+      if (mats.Armor_NavyEdge) { mats.Armor_NavyEdge.metalness = 0.78; mats.Armor_NavyEdge.envMapIntensity = 1.22; }
+      if (mats.Gold) mats.Gold.envMapIntensity = 1.32;
+      if (mats.Gold_Antique) mats.Gold_Antique.envMapIntensity = 1.28;
+      if (mats.Blade_Steel) { mats.Blade_Steel.metalness = 0.8; mats.Blade_Steel.roughness = 0.27; mats.Blade_Steel.envMapIntensity = 1.35; }
+      const root = new THREE.Group(); root.name = 'HeroAuthored'; root.add(model); this.scene.add(root);
+      const rawBones = {}; model.traverse((o) => { if (o.isBone) rawBones[o.name] = o; });
+      const bones = {}; const baseQuat = {};
+      for (const k in rawBones) {
+        bones[k] = rawBones[k]; baseQuat[k] = rawBones[k].quaternion.clone();
+        const m = k.match(/^(.*?)([LR])$/);
+        if (m) { const dot = m[1] + '.' + m[2]; bones[dot] = rawBones[k]; baseQuat[dot] = rawBones[k].quaternion.clone(); }
+      }
+      // rest-pose sword markers relative to the hand bone (blender (x,y,z) → glTF (x,z,-y))
+      root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.scale.setScalar(1); root.updateMatrixWorld(true);
+      const hand = bones['hand.R'];
+      const inv = new THREE.Matrix4().copy(hand.matrixWorld).invert();
+      const gripW = new THREE.Vector3(-0.445, 1.335, 0.365);
+      const tipW = new THREE.Vector3(-0.782, 2.565, 0.598);
+      const baseLocal = gripW.clone().applyMatrix4(inv);
+      const tipLocal = tipW.clone().applyMatrix4(inv);
+      root.scale.setScalar(1.28);
+      this.authored = { root, model, bones, baseQuat, mats, env, baseLocal, tipLocal, pool: [] };
+      // hide the procedural stand-in visuals, keep it animating for state/timeline parity
+      this.body.root.visible = false;
+      this.cape.mesh.visible = false;
+      for (const g of this.ghosts) { g.life = 0; g.body.root.visible = false; }
+      this._applyAuthoredAspect(this.aspect);
+      return true;
+    } catch (err) {
+      console.warn('authored hero failed to load; keeping procedural rig', err);
+      return false;
+    }
+  }
+  _applyAuthoredAspect(aspect) {
+    const A = this.authored; if (!A) return;
+    const t = aspect === 1 ? { ember: [0.22, 0.62, 1.0], eye: [0.5, 0.9, 1.0], blade: 0x2f9ee6, bladeI: 0.4 }
+      : aspect === 2 ? { ember: [0.55, 0.42, 1.0], eye: [0.78, 0.68, 1.0], blade: 0x5f5cff, bladeI: 0.4 }
+      : { ember: [1.0, 0.32, 0.06], eye: [1.0, 0.72, 0.32], blade: 0x000000, bladeI: 0.0 };
+    const m = A.mats;
+    if (m.Ember) { m.Ember.color.setRGB(t.ember[0], t.ember[1], t.ember[2]); m.Ember.emissive.setRGB(t.ember[0], t.ember[1], t.ember[2]); m.Ember.emissiveIntensity = 7.5; }
+    if (m.EmberEye) { m.EmberEye.color.setRGB(t.eye[0], t.eye[1], t.eye[2]); m.EmberEye.emissive.setRGB(t.eye[0], t.eye[1], t.eye[2]); m.EmberEye.emissiveIntensity = 13.0; }
+    if (m.Blade_Steel) { m.Blade_Steel.emissive.setHex(t.blade); m.Blade_Steel.emissiveIntensity = t.bladeI; }
+  }
+  _spawnAuthoredGhost() {
+    const A = this.authored; if (!A) return;
+    let g = A.pool.find((x) => x.life <= 0);
+    if (!g) {
+      const root = cloneSkinned(A.model);
+      const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.8, 1.15), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+      const bones = {};
+      root.traverse((o) => { if (o.isMesh) { o.material = mat; o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; } if (o.isBone) bones[o.name] = o; });
+      const holder = new THREE.Group(); holder.add(root); holder.visible = false; this.scene.add(holder);
+      g = { holder, root, bones, mat, life: 0, max: 0.28 };
+      A.pool.push(g);
+    }
+    g.holder.position.copy(A.root.position); g.holder.rotation.copy(A.root.rotation); g.holder.scale.copy(A.root.scale);
+    for (const k in A.bones) { const b = g.bones[k]; if (b) b.quaternion.copy(A.bones[k].quaternion); }
+    g.life = g.max; g.holder.visible = true; g.mat.opacity = 0.4;
+  }
+  _updateAuthored(dt, time, p, mode, snap) {
+    const A = this.authored, root = A.root, old = this.body.root, B = A.bones, BQ = A.baseQuat;
+    for (const k in B) B[k].quaternion.copy(BQ[k]);
+    const add = (name, axis, ang) => {
+      const b = B[name]; if (!b || Math.abs(ang) < 1e-5) return;
+      _qTmp.setFromAxisAngle(axis === 'x' ? _axX : axis === 'y' ? _axY : _axZ, ang);
+      b.quaternion.premultiply(_qTmp);
+    };
+    const moving = mode === 'menu' ? 0 : this.moving;
+    const breathe = Math.sin(time * 2.1);
+    let bob = (mode === 'menu' ? 0 : 1) * breathe * 0.014;
+    let rootLean = 0, rootRoll = 0;
+    add('spine', 'x', breathe * 0.010);
+    add('chest', 'x', breathe * 0.008);
+    add('head', 'y', mode === 'menu' ? Math.sin(time * 0.35) * 0.2 : Math.sin(time * 0.8) * 0.05);
+    const wind = Math.sin(time * 1.6) * 0.05 + 0.03;
+    let c1 = 0.03 + wind * 0.6 + moving * 0.10, c2 = wind + moving * 0.16, c3 = wind * 1.4 + moving * 0.20;
+    if (moving > 0.02 && p.act === 0) {
+      this.runPhase += dt * (5.4 + this.speed * 0.85);
+      const s = Math.sin(this.runPhase), c = Math.cos(this.runPhase), mv = moving;
+      bob += Math.abs(c) * 0.07 * mv;
+      rootLean += 0.10 * mv;
+      add('spine', 'x', 0.05 * mv); add('spine', 'y', s * 0.06 * mv);
+      add('thigh.L', 'x', -s * 0.55 * mv); add('thigh.R', 'x', s * 0.55 * mv);
+      add('shin.L', 'x', Math.max(0, s) * 0.7 * mv); add('shin.R', 'x', Math.max(0, -s) * 0.7 * mv);
+      add('upper_arm.L', 'x', s * 0.30 * mv); add('forearm.L', 'x', -0.15 * mv);
+    }
+    if (p.act === 1) {
+      const c = clamp(p.combo | 0, 0, 2);
+      const [ct, dur] = SWING_TIMING[c];
+      const u = clamp(p.actT / dur, 0, 1);
+      const strikeT = clamp(ct / dur, 0.2, 0.68);
+      const wu = smooth(clamp(u / strikeT, 0, 1));
+      const sp = smooth(clamp((u - strikeT) / 0.20, 0, 1));
+      const rc = smooth(clamp((u - 0.66) / 0.34, 0, 1));
+      const sp2 = sp * (1 - rc);
+      const wind = wu * (1 - sp2);
+      const twist = 0.40 * wind - 0.60 * sp2;
+      add('spine', 'y', twist * 0.45); add('chest', 'y', twist);
+      add('spine', 'x', 0.13 * sp2 - 0.06 * wind);
+      rootLean += 0.09 * sp2;
+      add('upper_arm.R', 'x', -0.35 * wind + 0.60 * sp2);
+      add('upper_arm.R', 'y', 0.24 * wind - 0.42 * sp2);
+      add('forearm.R', 'x', 0.22 * wind - 0.40 * sp2);
+      add('upper_arm.L', 'x', 0.20 * wind - 0.34 * sp2); add('forearm.L', 'x', -0.24 * sp2);
+      add('thigh.L', 'x', -0.26 * sp2); add('shin.L', 'x', 0.32 * sp2);
+      add('thigh.R', 'x', 0.20 * sp2); add('shin.R', 'x', 0.16 * sp2);
+      c1 += -0.06 * wind + 0.16 * sp2; c2 += -0.10 * wind + 0.22 * sp2; c3 += -0.10 * wind + 0.26 * sp2;
+    } else if (p.act === 2) {
+      const k = smooth(clamp(p.actT / 0.12, 0, 1));
+      const e = k * 0.9;
+      add('spine', 'x', -0.05 * e); add('chest', 'y', 0.16 * e);
+      add('upper_arm.L', 'x', -0.85 * e); add('upper_arm.L', 'z', 0.25 * e); add('forearm.L', 'x', -0.35 * e);
+      add('upper_arm.R', 'x', -0.18 * e); add('forearm.R', 'x', -0.12 * e);
+      c1 += 0.08 * e; c2 += 0.12 * e;
+    } else if (p.act === 3) {
+      rootLean += 0.30;
+      add('upper_arm.R', 'x', 0.5); add('upper_arm.L', 'x', 0.6); add('forearm.L', 'x', -0.3);
+      add('thigh.L', 'x', -0.55); add('thigh.R', 'x', 0.5); add('shin.L', 'x', 0.6); add('shin.R', 'x', 0.55);
+      c1 += -0.28; c2 += -0.32; c3 += -0.30; bob += 0.04;
+    } else if (this.castFollow > 0.001) {
+      const e = smooth(clamp(this.castFollow / 0.26, 0, 1)) * 0.85;
+      add('spine', 'x', -0.05 * e); add('chest', 'y', 0.16 * e);
+      add('upper_arm.L', 'x', -0.85 * e); add('upper_arm.L', 'z', 0.25 * e); add('forearm.L', 'x', -0.35 * e);
+      add('upper_arm.R', 'x', -0.18 * e); add('forearm.R', 'x', -0.12 * e);
+    }
+    add('cape_1', 'x', c1); add('cape_2', 'x', c2); add('cape_3', 'x', c3);
+    root.position.set(old.position.x, bob, old.position.z);
+    root.rotation.set(rootLean, old.rotation.y, rootRoll);
+    root.updateMatrixWorld(true);
+    this._trailBase.copy(A.baseLocal).applyMatrix4(B['hand.R'].matrixWorld);
+    this._trailTip.copy(A.tipLocal).applyMatrix4(B['hand.R'].matrixWorld);
   }
   setAspect(aspect) {
     if (this.aspect === aspect) return;
     this.aspect = aspect;
+    this._applyAuthoredAspect(aspect);
     const A = aspect === 1 ? { core: [0.3, 1.15, 1.55], eye: [0.9, 1.9, 2.5], bladeEm: 0x2f9ee6, clothEm: 0x08202e, capeEm: 0x0c2c3a }
       : aspect === 2 ? { core: [0.62, 0.55, 1.75], eye: [1.45, 1.35, 2.8], bladeEm: 0x5f5cff, clothEm: 0x141033, capeEm: 0x18124a }
       : { core: [1.7, 0.46, 0.12], eye: [2.8, 1.15, 0.38], bladeEm: 0xff6a22, clothEm: 0x2a070a, capeEm: 0x4a0c14 };
@@ -383,6 +563,7 @@ export class PlayerRig {
     this.body.root.position.set(x, 0, z); this.lastX = x; this.lastZ = z; this.yaw = this.body.root.rotation.y;
     this.cape.reset(); this.trail.clear(); this.castFollow = 0;
     for (const g of this.ghosts) { g.life = 0; g.body.root.visible = false; }
+    if (this.authored) for (const g of this.authored.pool) { g.life = 0; g.holder.visible = false; }
   }
   onCast(kind) { this.castFollow = 0.26; this.castKind = kind; }
   _copyGhostPose(dst) {
@@ -495,6 +676,7 @@ export class PlayerRig {
     this.M.core.color.setRGB(ac.core[0] * cpl, ac.core[1] * cpl, ac.core[2] * cpl);
     this.M.eye.color.setRGB(ac.eye[0], ac.eye[1] * (0.94 + 0.08 * Math.sin(time * 5.0)), ac.eye[2]);
 
+    if (this.authored) this._updateAuthored(dt, time, p, mode, snap);
     // sword trail sampling + update
     let trailCombo = 0;
     if (mode !== 'menu' && p.act === 1) {
@@ -502,27 +684,44 @@ export class PlayerRig {
       const [ct, dur] = SWING_TIMING[c];
       trailCombo = c;
       if (p.actT > ct - 0.065 && p.actT < Math.min(dur, ct + 0.19)) {
-        root.updateMatrixWorld(true);
-        const base = b.swordBase.getWorldPosition(new THREE.Vector3());
-        const tip = b.swordTip.getWorldPosition(new THREE.Vector3());
-        this.trail.push(base, tip, c);
+        if (this.authored) this.trail.push(this._trailBase, this._trailTip, c);
+        else {
+          root.updateMatrixWorld(true);
+          const base = b.swordBase.getWorldPosition(new THREE.Vector3());
+          const tip = b.swordTip.getWorldPosition(new THREE.Vector3());
+          this.trail.push(base, tip, c);
+        }
       }
     }
     this.trail.update(dt, trailCombo, this.aspect);
     // dash ghosts
-    if (p.act === 3) {
-      this.dashGhostT -= dt;
-      if (this.dashGhostT <= 0) { this._spawnGhost(); this.dashGhostT = 0.055; }
-    } else this.dashGhostT = 0;
-    for (const g of this.ghosts) {
-      if (g.life > 0) {
-        g.life -= dt;
-        if (g.life <= 0) { g.body.root.visible = false; g.mat.opacity = 0; }
-        else g.mat.opacity = 0.42 * Math.pow(g.life / g.max, 1.5);
+    if (this.authored) {
+      if (p.act === 3) {
+        this.dashGhostT -= dt;
+        if (this.dashGhostT <= 0) { this._spawnAuthoredGhost(); this.dashGhostT = 0.055; }
+      } else this.dashGhostT = 0;
+      for (const g of this.authored.pool) {
+        if (g.life > 0) {
+          g.life -= dt;
+          if (g.life <= 0) { g.holder.visible = false; g.mat.opacity = 0; }
+          else g.mat.opacity = 0.40 * Math.pow(g.life / g.max, 1.5);
+        }
+      }
+    } else {
+      if (p.act === 3) {
+        this.dashGhostT -= dt;
+        if (this.dashGhostT <= 0) { this._spawnGhost(); this.dashGhostT = 0.055; }
+      } else this.dashGhostT = 0;
+      for (const g of this.ghosts) {
+        if (g.life > 0) {
+          g.life -= dt;
+          if (g.life <= 0) { g.body.root.visible = false; g.mat.opacity = 0; }
+          else g.mat.opacity = 0.42 * Math.pow(g.life / g.max, 1.5);
+        }
       }
     }
-    // cape cloth in world space
-    this.cape.update(dt, time, b, null, mode);
+    // cape cloth in world space (procedural fallback only; authored hero has a skinned cape)
+    if (!this.authored) this.cape.update(dt, time, b, null, mode);
     // export facing for camera / fx
     this.facingX = Math.sin(this.yaw); this.facingZ = Math.cos(this.yaw);
   }
@@ -530,15 +729,30 @@ export class PlayerRig {
 
 // ---------------------------------------------------------------- enemy builders
 function makeEnemyMaterials(bodyColor, glowColor, clothColor, opts = {}) {
+  const steel = plateTexture('steel'), teal = plateTexture('teal'), tab = tabardTexture();
+  const molten = moltenTexture(), robe = constellationTexture();
+  let body;
+  if (opts.bodyTexture === 'teal') body = new THREE.MeshStandardMaterial({ map: teal, color: 0xd2e5eb, metalness: 0.72, roughness: 0.42 });
+  else if (opts.bodyTexture === 'steel') body = new THREE.MeshStandardMaterial({ map: steel, color: 0xc3d0e8, metalness: 0.74, roughness: 0.42 });
+  else if (opts.bodyTexture === 'molten') body = new THREE.MeshStandardMaterial({ map: molten, emissiveMap: molten, emissive: 0xffffff, emissiveIntensity: 0.42, color: 0xb9ada8, metalness: 0.58, roughness: 0.55 });
+  else body = std(bodyColor, { metalness: 0.55, roughness: 0.52, emissive: 0x000000, emissiveIntensity: 0 });
   return {
-    body: std(bodyColor, { metalness: 0.55, roughness: 0.52, emissive: 0x000000, emissiveIntensity: 0 }),
+    body,
     dark: std(0x111019, { metalness: 0.35, roughness: 0.78 }),
     metal: std(0x6b5c5a, { metalness: 0.8, roughness: 0.38 }),
     bright: std(0xb9b3c6, { metalness: 0.85, roughness: 0.3 }),
     rust: std(0x6a3824, { metalness: 0.55, roughness: 0.62 }),
-    gold: std(0xd9a44d, { metalness: 0.88, roughness: 0.3, emissive: 0x3a2008, emissiveIntensity: 0.5 }),
+    gold: std(0xdfa94e, { metalness: 0.88, roughness: 0.3, emissive: 0x3a2008, emissiveIntensity: 0.55 }),
     cloth: std(clothColor, { roughness: 0.9, metalness: 0.04, emissive: opts.clothEmissive || 0x000000, emissiveIntensity: 0.35 }),
-    clothPale: std(opts.clothPale || 0xd6d4ea, { roughness: 0.82, metalness: 0.08, emissive: opts.clothEmissive || 0x15132a, emissiveIntensity: 0.4 }),
+    tabard: new THREE.MeshStandardMaterial({ map: tab, emissiveMap: tab, emissive: 0xffffff, emissiveIntensity: 0.17, roughness: 0.86, metalness: 0.05 }),
+    clothPale: new THREE.MeshStandardMaterial({ map: robe, emissiveMap: robe, emissive: 0xffffff, emissiveIntensity: 0.52, roughness: 0.78, metalness: 0.12, side: THREE.DoubleSide, color: 0xffffff }),
+    veil: new THREE.MeshStandardMaterial({ color: 0xa9b4ff, emissive: 0x5a55d8, emissiveIntensity: 0.42, transparent: true, opacity: 0.13, roughness: 0.35, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false }),
+    wardenSteel: opts.bodyTexture === 'teal' ? body : new THREE.MeshStandardMaterial({ map: teal, metalness: 0.72, roughness: 0.4, emissive: 0x04171d, emissiveIntensity: 0.6 }),
+    steelTex: opts.bodyTexture === 'steel' ? body : new THREE.MeshStandardMaterial({ map: steel, color: 0xc9d4ee, metalness: 0.68, roughness: 0.44 }),
+    molten: opts.bodyTexture === 'molten' ? body : new THREE.MeshStandardMaterial({ map: molten, emissiveMap: molten, emissive: 0xffffff, emissiveIntensity: 0.72, metalness: 0.6, roughness: 0.55 }),
+    shieldWarden: new THREE.MeshStandardMaterial({ map: shieldTexture('warden'), emissiveMap: shieldTexture('warden'), emissive: 0xffffff, emissiveIntensity: 0.34, roughness: 0.4, metalness: 0.5 }),
+    shieldVowguard: new THREE.MeshStandardMaterial({ map: shieldTexture('vowguard'), emissiveMap: shieldTexture('vowguard'), emissive: 0xffffff, emissiveIntensity: 0.28, roughness: 0.44, metalness: 0.5 }),
+    fur: std(0x4c3627, { roughness: 0.96, metalness: 0.04 }),
     bone: std(0xbfb29c, { roughness: 0.72, metalness: 0.12 }),
     void: std(0x040307, { roughness: 1, metalness: 0 }),
     eye: new THREE.MeshBasicMaterial({ color: new THREE.Color(...glowColor), toneMapped: false }),
@@ -713,7 +927,7 @@ function buildVowguard(M, base) {
     add(torso, new THREE.ConeGeometry(0.085, 0.34, 5), M.bright, s * 0.66, 1.06, 0, 0, 0, s * -0.5);
   }
   const head = group(torso, 0, 1.02, 0.03);
-  add(head, new THREE.CylinderGeometry(0.235, 0.265, 0.46, 8), M.body, 0, 0.04, 0, 0, Math.PI / 8, 0);
+  add(head, new THREE.CylinderGeometry(0.235, 0.265, 0.46, 8), M.steelTex, 0, 0.04, 0, 0, Math.PI / 8, 0);
   add(head, new THREE.CylinderGeometry(0.19, 0.25, 0.12, 8), M.bright, 0, 0.28, 0, 0, Math.PI / 8, 0);
   add(head, new THREE.BoxGeometry(0.36, 0.13, 0.16), M.bright, 0, 0.04, 0.19);
   add(head, new THREE.BoxGeometry(0.24, 0.045, 0.05), M.void, 0, 0.055, 0.28);
@@ -725,21 +939,24 @@ function buildVowguard(M, base) {
   const armL = group(torso, -0.52, 0.74, 0.02);
   add(armL, new THREE.CylinderGeometry(0.105, 0.125, 0.4, 6), M.dark, 0, -0.2, 0);
   const elbowL = group(armL, 0, -0.4, 0);
-  add(elbowL, new THREE.CylinderGeometry(0.095, 0.115, 0.36, 6), M.body, 0, -0.18, 0);
+  add(elbowL, new THREE.CylinderGeometry(0.095, 0.115, 0.36, 6), M.steelTex, 0, -0.18, 0);
   add(elbowL, new THREE.SphereGeometry(0.12, 6, 5), M.metal, 0, -0.36, 0.02);
-  const shield = group(elbowL, -0.05, -0.2, 0.3);
-  add(shield, new THREE.BoxGeometry(0.16, 1.55, 1.02), M.dark, 0, 0, 0);
-  add(shield, new THREE.BoxGeometry(0.09, 1.38, 0.86), M.metal, 0.07, 0, 0);
-  add(shield, new THREE.BoxGeometry(0.13, 0.16, 1.12), M.gold, 0.09, 0.52, 0);
-  add(shield, new THREE.BoxGeometry(0.13, 0.16, 1.12), M.gold, 0.09, -0.52, 0);
-  add(shield, new THREE.BoxGeometry(0.12, 1.5, 0.12), M.gold, 0.09, 0, 0.38);
-  add(shield, new THREE.OctahedronGeometry(0.2, 0), M.eye, 0.14, 0.06, 0.0, 0, 0, 0, 0.5, 1.3, 0.9, false);
-  add(shield, new THREE.ConeGeometry(0.12, 0.38, 5), M.eye, 0.1, 0.1, 0.45, Math.PI / 2, 0, 0, 1, 1, 0.35, false);
+  const shield = group(elbowL, 0.0, -0.22, 0.36);
+  // forward-facing tower shield with authored face art
+  add(shield, new THREE.BoxGeometry(1.04, 1.6, 0.12), M.dark, 0, 0, 0);
+  add(shield, new THREE.PlaneGeometry(1.0, 1.52), M.shieldVowguard, 0, 0, 0.067, 0, 0, 0, 1, 1, 1, false);
+  add(shield, new THREE.BoxGeometry(1.14, 0.1, 0.17), M.gold, 0, 0.79, 0);
+  add(shield, new THREE.BoxGeometry(1.14, 0.1, 0.17), M.gold, 0, -0.79, 0);
+  add(shield, new THREE.BoxGeometry(0.1, 1.64, 0.17), M.gold, -0.5, 0, 0);
+  add(shield, new THREE.BoxGeometry(0.1, 1.64, 0.17), M.gold, 0.5, 0, 0);
+  add(shield, new THREE.ConeGeometry(0.08, 0.26, 4), M.gold, 0, 0.94, 0);
+  add(shield, new THREE.ConeGeometry(0.07, 0.2, 4), M.gold, 0, -0.92, 0, Math.PI, 0, 0);
+  add(shield, new THREE.OctahedronGeometry(0.11, 0), M.eye, 0, 0, 0.14, 0, 0, 0, 0.7, 1.35, 0.5, false);
   // right arm + flanged mace
   const armR = group(torso, 0.52, 0.74, 0.02);
   add(armR, new THREE.CylinderGeometry(0.105, 0.125, 0.4, 6), M.dark, 0, -0.2, 0);
   const elbowR = group(armR, 0, -0.4, 0);
-  add(elbowR, new THREE.CylinderGeometry(0.095, 0.115, 0.36, 6), M.body, 0, -0.18, 0);
+  add(elbowR, new THREE.CylinderGeometry(0.095, 0.115, 0.36, 6), M.steelTex, 0, -0.18, 0);
   add(elbowR, new THREE.TorusGeometry(0.115, 0.035, 5, 10), M.gold, 0, -0.28, 0, Math.PI / 2, 0, 0);
   add(elbowR, new THREE.SphereGeometry(0.12, 6, 5), M.metal, 0, -0.38, 0.02);
   const mace = group(elbowR, 0, -0.4, 0.06);
@@ -755,8 +972,8 @@ function buildHound(M, base) {
   const root = new THREE.Group(); const model = group(root, 0, 0, 0);
   model.scale.setScalar(1.14);
   const body = group(model, 0, 0.9, 0);
-  add(body, new THREE.CylinderGeometry(0.34, 0.3, 1.12, 7), M.body, 0, 0, 0, Math.PI / 2, 0, 0, 1, 1, 0.88);
-  add(body, new THREE.SphereGeometry(0.36, 7, 5), M.body, 0, 0.04, 0.46, 0, 0, 0, 1.06, 0.95, 1.0);
+  add(body, new THREE.CylinderGeometry(0.34, 0.3, 1.12, 7), M.molten, 0, 0, 0, Math.PI / 2, 0, 0, 1, 1, 0.88);
+  add(body, new THREE.SphereGeometry(0.36, 7, 5), M.molten, 0, 0.04, 0.46, 0, 0, 0, 1.06, 0.95, 1.0);
   add(body, new THREE.SphereGeometry(0.29, 6, 5), M.dark, 0, -0.02, -0.5, 0, 0, 0, 0.95, 0.9, 1.1);
   // spine ridges and glowing furnace cracks
   for (let i = 0; i < 5; i++) {
@@ -768,7 +985,7 @@ function buildHound(M, base) {
   add(body, new THREE.BoxGeometry(0.5, 0.05, 0.34), M.ember, 0, 0.25, -0.08, 0, 0, 0, 1, 1, 1, false);
   // head
   const head = group(body, 0, 0.2, 0.72);
-  add(head, new THREE.BoxGeometry(0.36, 0.32, 0.42), M.body, 0, 0, 0.06, 0.08, 0, 0);
+  add(head, new THREE.BoxGeometry(0.36, 0.32, 0.42), M.molten, 0, 0, 0.06, 0.08, 0, 0);
   const snout = add(head, new THREE.ConeGeometry(0.2, 0.52, 4), M.dark, 0, -0.05, 0.44, Math.PI / 2, Math.PI / 4, 0, 1, 1, 0.78);
   void snout;
   add(head, new THREE.BoxGeometry(0.3, 0.12, 0.3), M.dark, 0, -0.17, 0.26);
@@ -800,14 +1017,15 @@ function buildHound(M, base) {
 
 function buildWarden(M, base) {
   const root = new THREE.Group(); const model = group(root, 0, 0, 0);
-  model.scale.setScalar(1.16);
+  model.scale.setScalar(1.2);
   const legL = group(model, -0.5, 1.42, 0), legR = group(model, 0.5, 1.42, 0);
   for (const leg of [legL, legR]) {
-    add(leg, new THREE.CylinderGeometry(0.28, 0.34, 0.6, 7), M.body, 0, -0.3, 0);
-    add(leg, new THREE.SphereGeometry(0.3, 7, 5), M.metal, 0, -0.62, 0.08, 0, 0, 0, 1.05, 0.8, 1.15);
-    add(leg, new THREE.ConeGeometry(0.11, 0.36, 4), M.bright, 0, -0.58, 0.32, Math.PI / 2, 0, 0);
+    add(leg, new THREE.CylinderGeometry(0.28, 0.34, 0.6, 7), M.wardenSteel, 0, -0.3, 0);
+    add(leg, new THREE.SphereGeometry(0.3, 7, 5), M.gold, 0, -0.62, 0.08, 0, 0, 0, 1.05, 0.8, 1.15);
+    add(leg, new THREE.ConeGeometry(0.11, 0.42, 4), M.bone, 0, -0.58, 0.34, Math.PI / 2, 0, 0);
+    add(leg, new THREE.BoxGeometry(0.62, 0.1, 0.16), M.gold, 0, -0.5, 0.36);
     const shin = group(leg, 0, -0.62, 0);
-    add(shin, new THREE.CylinderGeometry(0.26, 0.34, 0.66, 7), M.body, 0, -0.35, 0);
+    add(shin, new THREE.CylinderGeometry(0.26, 0.34, 0.66, 7), M.wardenSteel, 0, -0.35, 0);
     add(shin, new THREE.BoxGeometry(0.58, 0.2, 0.76), M.dark, 0, -0.7, 0.12);
     add(shin, new THREE.BoxGeometry(0.64, 0.1, 0.2), M.gold, 0, -0.55, 0.44);
     add(shin, new THREE.BoxGeometry(0.2, 0.08, 0.24), M.eye, 0, -0.66, 0.5, 0, 0, 0, 1, 1, 1, false);
@@ -816,53 +1034,78 @@ function buildWarden(M, base) {
   const torso = group(model, 0, 1.42, 0);
   add(torso, new THREE.BoxGeometry(1.3, 0.34, 0.8), M.dark, 0, 0.06, 0);
   add(torso, new THREE.BoxGeometry(1.44, 0.2, 0.9), M.gold, 0, 0.24, 0, 0, 0, 0, 1, 1, 1).castShadow = false;
-  add(torso, new THREE.CylinderGeometry(0.86, 0.66, 1.16, 8), M.body, 0, 0.74, 0, 0, Math.PI / 8, 0, 1, 1, 0.8);
-  add(torso, new THREE.BoxGeometry(1.0, 0.42, 0.28), M.body, 0, 0.86, 0.56, -0.06, 0, 0);
+  add(torso, new THREE.CylinderGeometry(0.86, 0.66, 1.16, 8), M.wardenSteel, 0, 0.74, 0, 0, Math.PI / 8, 0, 1, 1, 0.8);
+  add(torso, new THREE.BoxGeometry(1.0, 0.42, 0.28), M.wardenSteel, 0, 0.86, 0.56, -0.06, 0, 0);
   add(torso, new THREE.BoxGeometry(0.64, 0.14, 0.32), M.gold, 0, 1.1, 0.58);
   add(torso, new THREE.BoxGeometry(0.12, 0.66, 0.34), M.bright, -0.36, 0.78, 0.58);
   add(torso, new THREE.BoxGeometry(0.12, 0.66, 0.34), M.bright, 0.36, 0.78, 0.58);
-  const core = add(torso, new THREE.OctahedronGeometry(0.16, 0), M.eye, 0, 0.66, 0.72, 0, 0, 0, 1, 1.35, 0.62, false);
+  add(torso, new THREE.TorusGeometry(0.27, 0.07, 6, 18), M.gold, 0, 0.68, 0.68);
+  const core = add(torso, new THREE.OctahedronGeometry(0.2, 0), M.eye, 0, 0.68, 0.74, 0, 0, 0, 1, 1.35, 0.62, false);
+  // thick fur mantle around the neck
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    add(torso, new THREE.SphereGeometry(0.22 + (i % 2) * 0.045, 6, 4), M.fur, Math.cos(a) * 0.66, 1.34 + (i % 2) * 0.05, Math.sin(a) * 0.45 - 0.04, 0, 0, 0, 1.15, 0.8, 1.05);
+    add(torso, new THREE.ConeGeometry(0.1, 0.36, 4), M.fur, Math.cos(a) * 0.8, 1.24, Math.sin(a) * 0.56 - 0.04, Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9);
+  }
   for (const s of [-1, 1]) add(torso, new THREE.BoxGeometry(0.42, 0.72, 0.12), M.rust, s * 0.4, -0.08, 0.5, 0.1, 0, s * -0.1);
-  add(torso, new THREE.BoxGeometry(0.36, 0.78, 0.1), M.cloth, 0, -0.14, 0.56, 0.08, 0, 0);
+  add(torso, new THREE.BoxGeometry(0.4, 0.86, 0.08), M.tabard, 0, -0.2, 0.56, 0.08, 0, 0);
+  add(torso, new THREE.BoxGeometry(0.42, 0.08, 0.1), M.gold, 0, 0.06, 0.59, 0.08, 0, 0).castShadow = false;
   // tattered rear mantle
-  for (const [sx, sr] of [[-0.5, 0.22], [0, 0], [0.5, -0.22]]) add(torso, new THREE.BoxGeometry(0.4, 1.15, 0.08), M.cloth, sx, 0.1, -0.62, -0.16, 0, sr);
+  for (const [sx, sr] of [[-0.5, 0.22], [0, 0], [0.5, -0.22]]) add(torso, new THREE.BoxGeometry(0.44, 1.25, 0.08), M.tabard, sx, 0.08, -0.62, -0.16, 0, sr);
   // pauldrons
   for (const s of [-1, 1]) {
-    add(torso, new THREE.SphereGeometry(0.56, 8, 6), M.body, s * 1.02, 1.05, 0, 0, 0, 0, 1.05, 0.82, 1.1);
-    add(torso, new THREE.SphereGeometry(0.4, 7, 5), M.bright, s * 1.2, 0.84, 0, 0, 0, 0, 1.0, 0.66, 1.0);
+    add(torso, new THREE.SphereGeometry(0.56, 8, 6), M.wardenSteel, s * 1.02, 1.05, 0, 0, 0, 0, 1.05, 0.82, 1.1);
+    add(torso, new THREE.SphereGeometry(0.4, 7, 5), M.gold, s * 1.2, 0.84, 0, 0, 0, 0, 1.0, 0.66, 1.0);
     add(torso, new THREE.TorusGeometry(0.36, 0.07, 5, 14), M.gold, s * 1.06, 0.9, 0, Math.PI / 2, 0, 0);
-    add(torso, new THREE.ConeGeometry(0.16, 0.72, 5), M.bone, s * 1.3, 1.48, -0.04, 0, 0, s * -0.62);
-    add(torso, new THREE.ConeGeometry(0.11, 0.46, 5), M.bone, s * 1.02, 1.52, -0.1, -0.25, 0, s * -0.3);
+    add(torso, new THREE.BoxGeometry(0.5, 0.14, 0.72), M.gold, s * 1.18, 1.32, 0, 0, 0, s * -0.35);
+    // twin swept horns per shoulder (large + short)
+    add(torso, new THREE.ConeGeometry(0.18, 0.88, 5), M.gold, s * 1.36, 1.56, -0.04, 0, 0, s * -0.62);
+    add(torso, new THREE.ConeGeometry(0.13, 0.62, 5), M.bone, s * 1.74, 1.72, -0.04, 0, 0, s * -1.05);
+    add(torso, new THREE.ConeGeometry(0.11, 0.48, 5), M.bone, s * 1.02, 1.56, -0.1, -0.25, 0, s * -0.3);
+    add(torso, new THREE.ConeGeometry(0.09, 0.34, 4), M.bone, s * 0.86, 1.62, 0.12, 0.35, 0, s * -0.12);
   }
   const head = group(torso, 0, 1.68, 0.1);
-  add(head, new THREE.CylinderGeometry(0.36, 0.4, 0.72, 8), M.body, 0, 0.05, 0, 0, Math.PI / 8, 0);
+  add(head, new THREE.CylinderGeometry(0.36, 0.4, 0.72, 8), M.wardenSteel, 0, 0.05, 0, 0, Math.PI / 8, 0);
   add(head, new THREE.BoxGeometry(0.56, 0.2, 0.24), M.bright, 0, 0.04, 0.28);
   add(head, new THREE.BoxGeometry(0.4, 0.07, 0.1), M.void, 0, 0.07, 0.41);
   add(head, new THREE.BoxGeometry(0.075, 0.055, 0.08), M.eye, -0.11, 0.07, 0.43, 0, 0, 0, 1, 1, 1, false);
   add(head, new THREE.BoxGeometry(0.075, 0.055, 0.08), M.eye, 0.11, 0.07, 0.43, 0, 0, 0, 1, 1, 1, false);
   add(head, new THREE.TorusGeometry(0.36, 0.065, 6, 14), M.gold, 0, 0.46, 0, Math.PI / 2, 0, 0);
-  for (let i = 0; i < 5; i++) { const a = i * Math.PI * 2 / 5 + 0.3; add(head, new THREE.ConeGeometry(0.075, 0.4 + (i % 2) * 0.18, 4), M.bright, Math.cos(a) * 0.36, 0.62, Math.sin(a) * 0.36, 0, 0, 0, 1, 1, 1); }
+  for (let i = 0; i < 6; i++) { const a = i * Math.PI * 2 / 6 + 0.3; const tall = i === 0 ? 0.5 : 0; add(head, new THREE.ConeGeometry(0.08, 0.46 + (i % 2) * 0.2 + tall, 4), i % 2 ? M.gold : M.bone, Math.cos(a) * 0.36, 0.6 + tall * 0.25, Math.sin(a) * 0.36, 0, 0, 0, 1, 1, 1); }
+  // tall crown blade, brow horns and cheek guards
+  add(head, new THREE.ConeGeometry(0.1, 0.92, 4), M.gold, 0, 1.02, -0.02);
+  add(head, new THREE.BoxGeometry(0.6, 0.075, 0.1), M.gold, 0, 0.31, 0.36, 0.15, 0, 0).castShadow = false;
+  for (const s of [-1, 1]) {
+    add(head, new THREE.ConeGeometry(0.11, 0.66, 5), M.bone, s * 0.44, 0.4, -0.02, 0, 0, s * -1.12);
+    add(head, new THREE.ConeGeometry(0.07, 0.38, 4), M.bone, s * 0.35, 0.12, -0.08, 0, 0, s * -1.28);
+    add(head, new THREE.BoxGeometry(0.1, 0.44, 0.34), M.wardenSteel, s * 0.33, 0.0, 0.14, 0, 0, s * 0.06);
+  }
   // left arm + tower shield
   const armL = group(torso, -1.0, 0.94, 0.04);
   add(armL, new THREE.CylinderGeometry(0.22, 0.26, 0.56, 7), M.dark, 0, -0.28, 0);
   const elbowL = group(armL, 0, -0.56, 0);
-  add(elbowL, new THREE.CylinderGeometry(0.2, 0.25, 0.54, 7), M.body, 0, -0.27, 0);
+  add(elbowL, new THREE.CylinderGeometry(0.2, 0.25, 0.54, 7), M.wardenSteel, 0, -0.27, 0);
   add(elbowL, new THREE.BoxGeometry(0.44, 0.46, 0.5), M.rust, 0, -0.56, 0.04);
-  const shield = group(elbowL, -0.08, -0.36, 0.46);
-  add(shield, new THREE.BoxGeometry(0.28, 2.45, 1.72), M.dark, 0, 0.05, 0);
-  add(shield, new THREE.BoxGeometry(0.16, 2.2, 1.46), M.metal, 0.12, 0.05, 0);
-  add(shield, new THREE.BoxGeometry(0.22, 0.24, 1.86), M.gold, 0.14, 0.86, 0);
-  add(shield, new THREE.BoxGeometry(0.22, 0.24, 1.86), M.gold, 0.14, -0.78, 0);
-  add(shield, new THREE.BoxGeometry(0.2, 2.34, 0.2), M.gold, 0.14, 0.05, 0.64);
-  add(shield, new THREE.BoxGeometry(0.2, 2.34, 0.2), M.gold, 0.14, 0.05, -0.64);
-  add(shield, new THREE.OctahedronGeometry(0.34, 0), M.eye, 0.22, 0.1, 0, 0, 0, 0, 0.42, 1.45, 1.0, false);
-  add(shield, new THREE.TorusGeometry(0.44, 0.05, 5, 18), M.gold, 0.2, 0.1, 0, 0, Math.PI / 2, 0);
-  for (const s of [-1, 1]) add(shield, new THREE.ConeGeometry(0.14, 0.52, 4), M.bright, 0.1, 0.1, s * 0.98, s * -Math.PI / 2, 0, 0);
+  const shield = group(elbowL, 0.0, -0.32, 0.5);
+  // massive forward-facing tower shield with authored face art and glowing relic
+  add(shield, new THREE.BoxGeometry(1.74, 2.5, 0.24), M.dark, 0, 0.05, 0);
+  add(shield, new THREE.PlaneGeometry(1.62, 2.36), M.shieldWarden, 0, 0.05, 0.128, 0, 0, 0, 1, 1, 1, false);
+  add(shield, new THREE.BoxGeometry(1.94, 0.16, 0.32), M.gold, 0, 1.3, 0);
+  add(shield, new THREE.BoxGeometry(1.94, 0.16, 0.32), M.gold, 0, -1.2, 0);
+  add(shield, new THREE.BoxGeometry(0.16, 2.66, 0.32), M.gold, -0.89, 0.05, 0);
+  add(shield, new THREE.BoxGeometry(0.16, 2.66, 0.32), M.gold, 0.89, 0.05, 0);
+  add(shield, new THREE.TorusGeometry(0.42, 0.07, 6, 20), M.gold, 0, 0.05, 0.19);
+  add(shield, new THREE.OctahedronGeometry(0.34, 0), M.eye, 0, 0.05, 0.22, 0, 0, 0, 0.58, 1.05, 0.42, false);
+  for (const [sx, sy] of [[-0.89, 1.3], [0.89, 1.3], [-0.89, -1.2], [0.89, -1.2]]) add(shield, new THREE.OctahedronGeometry(0.12, 0), M.gold, sx, sy, 0.18, 0, 0, 0, 1, 1, 0.6);
+  for (const s of [-1, 1]) {
+    add(shield, new THREE.ConeGeometry(0.16, 0.58, 4), M.bone, s * 1.02, 0.05, 0, 0, 0, s * -Math.PI / 2);
+    add(shield, new THREE.TorusGeometry(0.33, 0.05, 5, 14), M.gold, 0, 0.72, 0.18, 0, 0, 0).castShadow = false;
+  }
   // right arm + greatsword
   const armR = group(torso, 1.0, 0.94, 0.04);
   add(armR, new THREE.CylinderGeometry(0.22, 0.26, 0.56, 7), M.dark, 0, -0.28, 0);
   const elbowR = group(armR, 0, -0.56, 0);
-  add(elbowR, new THREE.CylinderGeometry(0.2, 0.25, 0.54, 7), M.body, 0, -0.27, 0);
+  add(elbowR, new THREE.CylinderGeometry(0.2, 0.25, 0.54, 7), M.wardenSteel, 0, -0.27, 0);
   add(elbowR, new THREE.TorusGeometry(0.23, 0.06, 5, 12), M.gold, 0, -0.42, 0, Math.PI / 2, 0, 0);
   add(elbowR, new THREE.BoxGeometry(0.44, 0.46, 0.5), M.rust, 0, -0.56, 0.04);
   const sword = group(elbowR, 0, -0.58, 0.1);
@@ -871,6 +1114,8 @@ function buildWarden(M, base) {
   add(sword, new THREE.BoxGeometry(1.1, 0.2, 0.2), M.gold, 0, 0, 0.62);
   add(sword, new THREE.ConeGeometry(0.15, 0.46, 4), M.bright, -0.66, 0, 0.62, 0, 0, Math.PI / 2);
   add(sword, new THREE.ConeGeometry(0.15, 0.46, 4), M.bright, 0.66, 0, 0.62, 0, 0, -Math.PI / 2);
+  add(sword, new THREE.OctahedronGeometry(0.17, 0), M.gold, 0, 0, 0.63, 0, 0, 0, 1, 1.3, 0.7);
+  add(sword, new THREE.OctahedronGeometry(0.1, 0), M.eye, 0, 0, 0.76, 0, 0, 0, 1, 1.45, 0.6, false);
   const blade = add(sword, new THREE.CylinderGeometry(0.07, 0.28, 3.3, 4), M.bright, 0, 0, 2.3, Math.PI / 2, Math.PI / 4, 0, 1, 1, 0.36);
   add(sword, new THREE.CylinderGeometry(0.04, 0.16, 3.05, 4), M.eye, 0, 0, 2.25, Math.PI / 2, Math.PI / 4, 0, 1, 1, 0.5, false);
   add(sword, new THREE.BoxGeometry(0.24, 0.24, 0.34), M.eye, 0, 0, 0.86, 0, 0, 0, 1, 1, 1, false);
@@ -880,7 +1125,7 @@ function buildWarden(M, base) {
 
 function buildChorister(M, base) {
   const root = new THREE.Group(); const model = group(root, 0, 1.45, 0);
-  model.scale.setScalar(1.16);
+  model.scale.setScalar(1.24);
   // layered robe
   const robeOuter = add(model, new THREE.CylinderGeometry(0.24, 1.0, 2.15, 9, 3, true), M.clothPale, 0, -0.28, 0, 0, 0.2, 0, 1, 1, 0.86);
   robeOuter.material.side = THREE.DoubleSide;
@@ -888,7 +1133,13 @@ function buildChorister(M, base) {
   robeMid.material.side = THREE.DoubleSide;
   add(model, new THREE.CylinderGeometry(0.14, 0.6, 2.1, 7, 2, true), M.void, 0, -0.3, 0, 0, 0, 0, 1, 1, 0.7).material.side = THREE.DoubleSide;
   // tattered hem shards
-  for (let i = 0; i < 7; i++) { const a = i * Math.PI * 2 / 7 + 0.2; add(model, new THREE.ConeGeometry(0.16, 0.9, 4), M.clothPale, Math.cos(a) * 0.8, -1.45, Math.sin(a) * 0.68, Math.PI + 0.16 * Math.cos(a), a, 0.16 * Math.sin(a)); }
+  for (let i = 0; i < 9; i++) { const a = i * Math.PI * 2 / 9 + 0.2; add(model, new THREE.ConeGeometry(0.17, 0.95, 4), M.clothPale, Math.cos(a) * 0.82, -1.45, Math.sin(a) * 0.72, Math.PI + 0.16 * Math.cos(a), a, 0.16 * Math.sin(a)); }
+  // floating translucent over-veils that catch the light
+  const veilOuter = add(model, new THREE.CylinderGeometry(0.52, 1.5, 2.5, 12, 1, true), M.veil, 0, -0.48, 0, 0, 0.35, 0, 1, 1, 0.9);
+  veilOuter.renderOrder = 4; veilOuter.castShadow = false;
+  const veilUpper = add(model, new THREE.CylinderGeometry(0.2, 0.95, 1.1, 10, 1, true), M.veil, 0, 0.32, 0, 0, 0.9, 0, 1, 1, 0.85);
+  veilUpper.renderOrder = 4; veilUpper.castShadow = false;
+  for (let i = 0; i < 5; i++) { const a = i * Math.PI * 2 / 5 + 0.5; add(model, new THREE.PlaneGeometry(0.32, 1.9), M.veil, Math.cos(a) * 0.68, -0.35, Math.sin(a) * 0.62, 0.12 * Math.sin(a), -a + Math.PI / 2, 0.1 * Math.cos(a)).castShadow = false; }
   add(model, new THREE.TorusGeometry(0.44, 0.07, 6, 14), M.gold, 0, 0.72, 0, Math.PI / 2, 0, 0, 1, 0.86, 1);
   add(model, new THREE.SphereGeometry(0.4, 8, 5), M.clothPale, 0, 0.78, 0.02, 0, 0, 0, 1.2, 0.62, 0.96);
   add(model, new THREE.BoxGeometry(0.28, 0.5, 0.06), M.gold, 0, 0.22, 0.4);
@@ -899,6 +1150,10 @@ function buildChorister(M, base) {
   for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; add(halo, new THREE.ConeGeometry(0.045, 0.34, 4), M.bright, Math.cos(a) * 1.2, Math.sin(a) * 1.2, 0, 0, 0, Math.PI / 2 + a, 1, 1, 1, false); }
   const halo2 = group(model, 0, 1.0, 0.3);
   add(halo2, new THREE.TorusGeometry(1.3, 0.025, 5, 34), M.eye, 0, 0, 0, 1.15, 0.2, 0, 1, 1, 1, false);
+  const halo3 = group(model, 0, 1.55, -0.44);
+  add(halo3, new THREE.TorusGeometry(1.62, 0.018, 5, 40), M.gold, 0, 0, 0, 0.25, 0.35, 0, 1, 1, 1, false);
+  add(halo3, new THREE.TorusGeometry(1.42, 0.014, 5, 36), M.eye, 0, 0, 0, -0.2, -0.5, 0, 1, 1, 1, false);
+  for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; add(halo3, new THREE.ConeGeometry(0.035, 0.26, 4), M.bright, Math.cos(a) * 1.85, Math.sin(a) * 1.85, 0, 0, 0, Math.PI / 2 + a, 1, 1, 1, false); }
   // head: veil and void face
   const head = group(model, 0, 1.02, 0.02);
   add(head, new THREE.CylinderGeometry(0.2, 0.36, 0.62, 7), M.clothPale, 0, 0.06, -0.02, 0.06, 0.2, 0);
@@ -907,7 +1162,9 @@ function buildChorister(M, base) {
   add(head, new THREE.OctahedronGeometry(0.05, 0), M.eye, -0.08, 0.08, 0.34, 0, 0, 0, 1.6, 0.72, 0.5, false);
   add(head, new THREE.OctahedronGeometry(0.05, 0), M.eye, 0.08, 0.08, 0.34, 0, 0, 0, 1.6, 0.72, 0.5, false);
   add(head, new THREE.TorusGeometry(0.25, 0.035, 5, 16), M.gold, 0, 0.32, 0.04, 0.3, 0, 0);
-  add(head, new THREE.ConeGeometry(0.075, 0.5, 5), M.gold, 0, 0.62, 0.02, -0.1, 0, 0);
+  add(head, new THREE.ConeGeometry(0.075, 0.62, 5), M.gold, 0, 0.68, 0.02, -0.1, 0, 0);
+  add(head, new THREE.ConeGeometry(0.14, 0.95, 5), M.clothPale, 0, 0.3, -0.34, -0.62, 0, 0);
+  for (const s of [-1, 1]) add(head, new THREE.ConeGeometry(0.055, 0.46, 4), M.gold, s * 0.25, 0.52, -0.02, 0, 0, s * -0.52);
   // sleeves / arms
   const armL = group(model, -0.46, 0.64, 0.04);
   add(armL, new THREE.CylinderGeometry(0.08, 0.24, 0.72, 7, 1, true), M.clothPale, 0, -0.32, 0, 0, 0, -0.22).material.side = THREE.DoubleSide;
@@ -921,28 +1178,28 @@ function buildChorister(M, base) {
   add(elbowR, new THREE.ConeGeometry(0.055, 0.24, 5), M.bone, 0, -0.5, 0.03, Math.PI, 0, 0);
   // floating hymn stones + focus
   const stones = group(model, 0, 0.45, 0.5);
-  for (let i = 0; i < 4; i++) {
-    const a = i * Math.PI / 2 + 0.4;
-    add(stones, new THREE.OctahedronGeometry(0.11, 0), M.eye, Math.cos(a) * 0.5, Math.sin(i * 1.7) * 0.1, Math.sin(a) * 0.5, a, a * 2, 0, 1, 1.7, 1, false);
+  for (let i = 0; i < 7; i++) {
+    const a = i * Math.PI * 2 / 7 + 0.4;
+    add(stones, new THREE.OctahedronGeometry(0.1 + (i % 2) * 0.03, 0), i % 3 === 0 ? M.gold : M.eye, Math.cos(a) * 0.58, Math.sin(i * 1.7) * 0.12, Math.sin(a) * 0.58, a, a * 2, 0, 1, 1.7, 1, false);
   }
   const focus = group(model, 0, 0.5, 0.62);
-  add(focus, new THREE.OctahedronGeometry(0.16, 0), M.orb, 0, 0, 0, 0, 0, 0, 1, 1.5, 0.8, false);
-  add(focus, new THREE.TorusGeometry(0.28, 0.03, 5, 18), M.eye, 0, 0, 0, 0.8, 0.3, 0, 1, 1, 1, false);
-  add(focus, new THREE.TorusGeometry(0.36, 0.02, 5, 20), M.gold, 0, 0, 0, 0.2, 1.1, 0, 1, 1, 1, false);
-  const ice = buildIce(M, root, 1.6, 8);
-  return { kind: 6, root, model, torso: model, head, armL, elbowL, armR, elbowR, halo, halo2, stones, focus, ice, phase: 0, body: M.body };
+  const focusCore = add(focus, new THREE.OctahedronGeometry(0.18, 0), M.orb, 0, 0, 0, 0, 0, 0, 1, 1.5, 0.8, false);
+  const focusRing = add(focus, new THREE.TorusGeometry(0.3, 0.032, 5, 20), M.eye, 0, 0, 0, 0.8, 0.3, 0, 1, 1, 1, false);
+  add(focus, new THREE.TorusGeometry(0.4, 0.022, 5, 22), M.gold, 0, 0, 0, 0.2, 1.1, 0, 1, 1, 1, false);
+  const ice = buildIce(M, root, 1.7, 8);
+  return { kind: 6, root, model, torso: model, head, armL, elbowL, armR, elbowR, halo, halo2, halo3, stones, focus, focusCore, focusRing, ice, phase: 0, body: M.body };
 }
 
 function buildRegent(M, base) {
   const root = new THREE.Group(); const model = group(root, 0, 0, 0);
-  model.scale.setScalar(1.2);
+  model.scale.setScalar(1.26);
   const legL = group(model, -0.54, 1.52, 0), legR = group(model, 0.54, 1.52, 0);
   for (const leg of [legL, legR]) {
-    add(leg, new THREE.CylinderGeometry(0.29, 0.36, 0.66, 7), M.dark, 0, -0.33, 0);
-    add(leg, new THREE.SphereGeometry(0.32, 7, 5), M.rust, 0, -0.68, 0.08, 0, 0, 0, 1.05, 0.82, 1.15);
-    add(leg, new THREE.ConeGeometry(0.12, 0.42, 4), M.bright, 0, -0.64, 0.36, Math.PI / 2, 0, 0);
+    add(leg, new THREE.CylinderGeometry(0.29, 0.36, 0.66, 7), M.molten, 0, -0.33, 0);
+    add(leg, new THREE.SphereGeometry(0.32, 7, 5), M.gold, 0, -0.68, 0.08, 0, 0, 0, 1.05, 0.82, 1.15);
+    add(leg, new THREE.ConeGeometry(0.12, 0.42, 4), M.bone, 0, -0.64, 0.36, Math.PI / 2, 0, 0);
     const shin = group(leg, 0, -0.68, 0);
-    add(shin, new THREE.CylinderGeometry(0.27, 0.36, 0.72, 7), M.body, 0, -0.36, 0);
+    add(shin, new THREE.CylinderGeometry(0.27, 0.36, 0.72, 7), M.molten, 0, -0.36, 0);
     add(shin, new THREE.BoxGeometry(0.62, 0.22, 0.86), M.dark, 0, -0.74, 0.14);
     add(shin, new THREE.BoxGeometry(0.7, 0.1, 0.22), M.gold, 0, -0.58, 0.48);
     add(shin, new THREE.BoxGeometry(0.22, 0.09, 0.2), M.ember, 0, -0.46, 0.34, 0.3, 0, 0, 1, 1, 1, false);
@@ -953,17 +1210,18 @@ function buildRegent(M, base) {
   const torso = group(model, 0, 1.52, 0);
   add(torso, new THREE.BoxGeometry(1.34, 0.36, 0.84), M.dark, 0, 0.06, 0);
   add(torso, new THREE.BoxGeometry(1.5, 0.22, 0.94), M.gold, 0, 0.26, 0).castShadow = false;
-  add(torso, new THREE.CylinderGeometry(0.92, 0.7, 1.22, 8), M.body, 0, 0.8, 0, 0, Math.PI / 8, 0, 1, 1, 0.82);
-  add(torso, new THREE.BoxGeometry(1.05, 0.46, 0.3), M.rust, 0, 0.92, 0.58, -0.06, 0, 0);
+  add(torso, new THREE.CylinderGeometry(0.92, 0.7, 1.22, 8), M.molten, 0, 0.8, 0, 0, Math.PI / 8, 0, 1, 1, 0.82);
+  add(torso, new THREE.BoxGeometry(1.05, 0.46, 0.3), M.molten, 0, 0.92, 0.58, -0.06, 0, 0);
   // glowing chest furnace
   const core = add(torso, new THREE.OctahedronGeometry(0.2, 0), M.ember, 0, 0.72, 0.76, 0, 0, 0, 1, 1.3, 0.55, false);
   for (let i = -1; i <= 1; i++) add(torso, new THREE.BoxGeometry(0.08, 0.46, 0.08), M.ember, i * 0.26, 0.72, 0.74, 0, 0, i * -0.2, 1, 1, 1, false);
   for (const s of [-1, 1]) add(torso, new THREE.BoxGeometry(0.44, 0.78, 0.13), M.rust, s * 0.42, -0.06, 0.53, 0.1, 0, s * -0.1);
-  add(torso, new THREE.BoxGeometry(0.42, 0.88, 0.11), M.cloth, 0, -0.14, 0.6, 0.08, 0, 0);
+  add(torso, new THREE.BoxGeometry(0.42, 0.88, 0.11), M.tabard, 0, -0.14, 0.6, 0.08, 0, 0);
+  add(torso, new THREE.TorusGeometry(0.38, 0.07, 6, 20), M.gold, 0, 0.72, 0.63, 0, 0, 0);
   for (const [sx, sr] of [[-0.62, 0.28], [-0.2, 0.08], [0.24, -0.1], [0.64, -0.3]]) add(torso, new THREE.BoxGeometry(0.46, 1.36, 0.09), M.cloth, sx, 0.08, -0.66, -0.18, 0, sr);
   // pauldrons + furnace stacks
   for (const s of [-1, 1]) {
-    add(torso, new THREE.SphereGeometry(0.62, 8, 6), M.body, s * 1.08, 1.12, 0, 0, 0, 0, 1.05, 0.84, 1.1);
+    add(torso, new THREE.SphereGeometry(0.62, 8, 6), M.molten, s * 1.08, 1.12, 0, 0, 0, 0, 1.05, 0.84, 1.1);
     add(torso, new THREE.SphereGeometry(0.44, 7, 5), M.rust, s * 1.26, 0.9, 0, 0, 0, 0, 1.0, 0.7, 1.02);
     add(torso, new THREE.TorusGeometry(0.38, 0.075, 6, 14), M.gold, s * 1.1, 0.96, 0, Math.PI / 2, 0, 0);
     add(torso, new THREE.CylinderGeometry(0.16, 0.2, 0.66, 6), M.rust, s * 0.92, 1.62, -0.28, -0.2, 0, s * -0.18);
@@ -980,18 +1238,19 @@ function buildRegent(M, base) {
   add(head, new THREE.BoxGeometry(0.08, 0.06, 0.085), M.ember, 0.11, 0.07, 0.43, 0, 0, 0, 1, 1, 1, false);
   add(head, new THREE.BoxGeometry(0.06, 0.34, 0.1), M.ember, 0, -0.08, 0.42, 0.2, 0, 0, 1, 1, 1, false);
   add(head, new THREE.TorusGeometry(0.37, 0.075, 6, 16), M.gold, 0, 0.46, 0, Math.PI / 2, 0, 0);
-  for (let i = 0; i < 7; i++) {
-    const a = i * Math.PI * 2 / 7 + 0.2;
-    const h = i === 0 ? 0.82 : 0.42 + (i % 3) * 0.14;
-    add(head, new THREE.ConeGeometry(0.085, h, 4), i % 2 ? M.gold : M.ember, Math.cos(a) * 0.37, 0.54 + h * 0.35, Math.sin(a) * 0.37, 0, 0, 0, 1, 1, 1, i % 2 === 0 ? false : true);
+  for (let i = 0; i < 9; i++) {
+    const a = i * Math.PI * 2 / 9 + 0.2;
+    const h = i === 0 ? 1.1 : 0.42 + (i % 3) * 0.16;
+    add(head, new THREE.ConeGeometry(i === 0 ? 0.11 : 0.085, h, 4), i % 2 ? M.gold : M.ember, Math.cos(a) * 0.37, 0.54 + h * 0.35, Math.sin(a) * 0.37, 0, 0, 0, 1, 1, 1, i % 2 === 0 ? false : true);
   }
+  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + 0.5; add(head, new THREE.OctahedronGeometry(0.05, 0), M.ember, Math.cos(a) * 0.43, 0.44, Math.sin(a) * 0.43, 0, 0, 0, 1, 1.5, 0.7, false); }
   add(head, new THREE.ConeGeometry(0.11, 0.62, 5), M.bone, -0.38, 0.36, -0.02, 0, 0, 0.9);
   add(head, new THREE.ConeGeometry(0.11, 0.62, 5), M.bone, 0.38, 0.36, -0.02, 0, 0, -0.9);
   // left arm + magma gauntlet
   const armL = group(torso, -1.06, 1.0, 0.04);
   add(armL, new THREE.CylinderGeometry(0.24, 0.28, 0.58, 7), M.dark, 0, -0.29, 0);
   const elbowL = group(armL, 0, -0.58, 0);
-  add(elbowL, new THREE.CylinderGeometry(0.22, 0.27, 0.56, 7), M.body, 0, -0.28, 0);
+  add(elbowL, new THREE.CylinderGeometry(0.22, 0.27, 0.56, 7), M.molten, 0, -0.28, 0);
   add(elbowL, new THREE.BoxGeometry(0.5, 0.5, 0.54), M.rust, 0, -0.6, 0.04);
   add(elbowL, new THREE.SphereGeometry(0.26, 6, 5), M.rust, 0, -0.86, 0.06, 0, 0, 0, 1.05, 0.9, 1.1);
   add(elbowL, new THREE.OctahedronGeometry(0.15, 0), M.ember, 0, -0.86, 0.24, 0, 0, 0, 1, 1, 0.6, false);
@@ -999,7 +1258,7 @@ function buildRegent(M, base) {
   const armR = group(torso, 1.06, 1.0, 0.04);
   add(armR, new THREE.CylinderGeometry(0.24, 0.28, 0.58, 7), M.dark, 0, -0.29, 0);
   const elbowR = group(armR, 0, -0.58, 0);
-  add(elbowR, new THREE.CylinderGeometry(0.22, 0.27, 0.56, 7), M.body, 0, -0.28, 0);
+  add(elbowR, new THREE.CylinderGeometry(0.22, 0.27, 0.56, 7), M.molten, 0, -0.28, 0);
   add(elbowR, new THREE.TorusGeometry(0.25, 0.065, 5, 12), M.gold, 0, -0.44, 0, Math.PI / 2, 0, 0);
   add(elbowR, new THREE.BoxGeometry(0.5, 0.5, 0.54), M.rust, 0, -0.6, 0.04);
   const sword = group(elbowR, 0, -0.62, 0.1);
@@ -1008,11 +1267,13 @@ function buildRegent(M, base) {
   add(sword, new THREE.BoxGeometry(1.24, 0.22, 0.22), M.gold, 0, 0, 0.62);
   add(sword, new THREE.ConeGeometry(0.16, 0.52, 4), M.ember, -0.74, 0, 0.62, 0, 0, Math.PI / 2, 1, 1, 1, false);
   add(sword, new THREE.ConeGeometry(0.16, 0.52, 4), M.ember, 0.74, 0, 0.62, 0, 0, -Math.PI / 2, 1, 1, 1, false);
-  add(sword, new THREE.CylinderGeometry(0.085, 0.32, 3.5, 4), M.bright, 0, 0, 2.42, Math.PI / 2, Math.PI / 4, 0, 1, 1, 0.3);
-  add(sword, new THREE.CylinderGeometry(0.05, 0.2, 3.3, 4), M.ember, 0, 0, 2.38, Math.PI / 2, Math.PI / 4, 0, 1, 1, 0.5, false);
-  add(sword, new THREE.BoxGeometry(0.3, 0.3, 0.36), M.ember, 0, 0, 0.88, 0, 0, 0, 1, 1, 1, false);
+  add(sword, new THREE.CylinderGeometry(0.085, 0.32, 3.56, 4), M.molten, 0, 0, 2.42, Math.PI / 2, Math.PI / 4, 0, 1, 1, 0.34);
+  const bladeCore = add(sword, new THREE.CylinderGeometry(0.05, 0.2, 3.3, 4), M.ember, 0, 0, 2.38, Math.PI / 2, Math.PI / 4, 0, 1, 1, 0.5, false);
+  add(sword, new THREE.BoxGeometry(0.32, 0.32, 0.38), M.ember, 0, 0, 0.88, 0, 0, 0, 1, 1, 1, false);
+  add(sword, new THREE.BoxGeometry(0.5, 0.12, 0.34), M.gold, 0, 0, 0.62, 0, 0, 0, 1, 1, 1).castShadow = false;
+  add(sword, new THREE.OctahedronGeometry(0.25, 0), M.gold, 0, 0, 0.6, 0, 0, 0, 1, 1, 0.7);
   const ice = buildIce(M, root, 2.0, 9);
-  return { kind: 7, root, model, torso, head, armL, elbowL, armR, elbowR, legL, legR, sword, core, ice, phase: 0, body: M.body };
+  return { kind: 7, root, model, torso, head, armL, elbowL, armR, elbowR, legL, legR, sword, bladeCore, core, ice, phase: 0, body: M.body };
 }
 
 function buildIce(M, root, radius, count) {
@@ -1029,17 +1290,61 @@ const ENEMY_COLORS = [
   { body: 0x3a3f36, glow: [2.4, 0.42, 0.24], cloth: 0x5a1a1c, dot: [2.2, 0.4, 0.18] },
   { body: 0x2d2142, glow: [0.55, 2.1, 2.2], cloth: 0x3a1f5e, dot: [0.5, 1.9, 2.0] },
   { body: 0x3c2c2c, glow: [2.6, 0.72, 0.18], cloth: 0x6e1a1a, dot: [2.4, 0.66, 0.16] },
-  { body: 0x34414f, glow: [1.5, 2.25, 2.2], cloth: 0x1b3a52, dot: [1.3, 2.0, 2.0] },
+  { body: 0x34414f, glow: [1.5, 2.25, 2.2], cloth: 0x1b3a52, bodyTexture: 'steel', dot: [1.3, 2.0, 2.0] },
   { body: 0x4a2a20, glow: [2.75, 0.86, 0.22], cloth: 0x6b2214, dot: [2.5, 0.8, 0.2] },
-  { body: 0x33414f, glow: [1.35, 2.25, 2.35], cloth: 0x243f58, clothEmissive: 0x07141c, dot: [1.2, 2.0, 2.1] },
+  { body: 0x33414f, glow: [1.35, 2.25, 2.35], cloth: 0x243f58, bodyTexture: 'teal', clothEmissive: 0x07141c, dot: [1.2, 2.0, 2.1] },
   { body: 0x6e6688, glow: [1.5, 1.05, 2.75], cloth: 0x40305c, clothPale: 0xd8d6ee, clothEmissive: 0x1a1636, dot: [1.35, 0.95, 2.5] },
-  { body: 0x2b1d1a, glow: [2.9, 0.95, 0.22], cloth: 0x8f1f18, clothEmissive: 0x2a0705, dot: [2.6, 0.85, 0.2] },
+  { body: 0x2b1d1a, glow: [2.9, 0.95, 0.22], cloth: 0x8f1f18, bodyTexture: 'molten', clothEmissive: 0x2a0705, dot: [2.6, 0.85, 0.2] },
 ];
 
 const ENEMY_BUILDERS = [buildThrall, buildHexer, buildBrute, buildVowguard, buildHound, buildWarden, buildChorister, buildRegent];
 
+// ---------------------------------------------------------------- authored enemy GLB cache
+const ENEMY_MODEL_NAMES = ['thrall', 'hexer', 'brute', 'vowguard', 'hound', 'warden', 'chorister', 'regent'];
+const ENEMY_TINT = [['Body'], ['Cloth'], ['Body'], ['Steel', 'ArmorDark'], ['Hide'], ['Teal'], ['Robe'], ['Iron']];
+const ENEMY_BOB = [0.6, 1.0, 0.9, 0.8, 0.7, 1.55, 1.6, 1.55];
+const ENEMY_MODELS = {};
+let ENEMY_ENV = null;
+const _eQ = new THREE.Quaternion();
+// Warm fresnel rim for authored GLB characters so dark armor reads against the arena floor.
+const RIM_COLOR = new THREE.Color(1.0, 0.68, 0.42);
+function addRim(mat, strength = 0.62, power = 2.4) {
+  if (!mat || mat.userData._rim) return;
+  mat.userData._rim = true;
+  const c = RIM_COLOR, st = strength, pw = power;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRimColor = { value: c };
+    shader.uniforms.uRimStrength = { value: st };
+    shader.uniforms.uRimPower = { value: pw };
+    shader.fragmentShader = 'uniform vec3 uRimColor; uniform float uRimStrength; uniform float uRimPower;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `{
+      float rimF = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0), uRimPower);
+      outgoingLight += uRimColor * rimF * uRimStrength;
+    }
+    #include <opaque_fragment>`);
+  };
+  mat.customProgramCacheKey = () => 'ember-rim';
+  mat.needsUpdate = true;
+}
+const RIM_EXCLUDE = new Set(['Void', 'Glow', 'GlowEye', 'GlowHot', 'Star', 'Ember', 'EmberHot', 'Blade', 'Blade_Steel', 'Veil', 'Ice']);
+
 // ---------------------------------------------------------------- enemy rig (pool slot, bodies built on demand)
 export class EnemyRig {
+  static async loadModels(renderer, env) {
+    ENEMY_ENV = env || null;
+    const loader = new GLTFLoader();
+    let ok = 0;
+    for (let k = 0; k < ENEMY_MODEL_NAMES.length; k++) {
+      const name = ENEMY_MODEL_NAMES[k];
+      try {
+        const gltf = await new Promise((res, rej) => loader.load('assets/models/' + name + '.glb', res, undefined, rej));
+        ENEMY_MODELS[k] = { name, scene: gltf.scene };
+        ok++;
+      } catch (err) {
+        console.warn('enemy model failed to load:', name, err);
+      }
+    }
+    return ok;
+  }
   constructor(scene, index) {
     this.scene = scene; this.index = index;
     this.bodies = [];
@@ -1050,11 +1355,165 @@ export class EnemyRig {
   _body(k) {
     if (this.bodies[k]) return this.bodies[k];
     const c = ENEMY_COLORS[k] || ENEMY_COLORS[0];
-    const M = makeEnemyMaterials(c.body, c.glow, c.cloth, { clothEmissive: c.clothEmissive, clothPale: c.clothPale });
+    const M = makeEnemyMaterials(c.body, c.glow, c.cloth, { clothEmissive: c.clothEmissive, clothPale: c.clothPale, bodyTexture: c.bodyTexture });
     const b = ENEMY_BUILDERS[k](M, k);
     b.matSet = M; b.baseEmissive = new THREE.Color(0x000000); b.root.visible = false; this.scene.add(b.root);
+    if (ENEMY_MODELS[k]) this._attachAuthored(k, b);
     this.bodies[k] = b;
     return b;
+  }
+  _attachAuthored(k, b) {
+    const tpl = ENEMY_MODELS[k]; if (!tpl) return;
+    const model = cloneSkinned(tpl.scene);
+    const seen = new Map(); const mats = {};
+    model.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
+        const src = o.material; let cm = seen.get(src);
+        if (!cm) {
+          cm = src.clone(); seen.set(src, cm);
+          if (ENEMY_ENV) { cm.envMap = ENEMY_ENV; cm.envMapIntensity = 0.9; }
+          if (cm.name === 'Veil') { cm.transparent = true; cm.opacity = 0.24; cm.depthWrite = false; cm.side = THREE.DoubleSide; }
+          if (['Gold', 'GoldDark', 'Blade', 'Steel', 'Teal', 'Iron', 'IronEdge', 'ArmorDark', 'Hide', 'Bone'].includes(cm.name)) cm.envMapIntensity = 1.08;
+          cm.needsUpdate = true;
+        }
+        if (!RIM_EXCLUDE.has(cm.name)) addRim(cm, 0.66, 2.3);
+        o.material = cm; if (cm.name) mats[cm.name] = cm;
+      }
+    });
+    const raw = {}; model.traverse((o) => { if (o.isBone) raw[o.name] = o; });
+    const bones = {}; const baseQuat = {};
+    for (const key in raw) {
+      bones[key] = raw[key]; baseQuat[key] = raw[key].quaternion.clone();
+      const m = key.match(/^(.*?)([LR])$/);
+      if (m) { const dot = m[1] + '.' + m[2]; bones[dot] = raw[key]; baseQuat[dot] = raw[key].quaternion.clone(); }
+    }
+    const root = new THREE.Group(); root.add(model);
+    const baseScale = k === 5 ? 1.45 : k === 6 ? 1.3 : k === 7 ? 1.42 : (k === 2 ? 1.18 : 1.0);
+    root.scale.setScalar(baseScale);
+    b.root.add(root); b.model.visible = false;
+    const tint = [];
+    for (const nm of (ENEMY_TINT[k] || [])) if (mats[nm]) tint.push(mats[nm]);
+    b.authored = { root, model, bones, baseQuat, mats, tint, kind: k, bob: ENEMY_BOB[k] || 1.0, baseScale };
+  }
+  _tintAuthored(A, e, time) {
+    const flashK = clamp(e.flash / 0.14, 0, 1);
+    for (const m of A.tint) {
+      if (flashK > 0.02) { m.emissive.setRGB(0.9, 0.38, 0.2); m.emissiveIntensity = 0.5 * flashK; }
+      else if (e.freeze > 0.02) { m.emissive.setRGB(0.28, 0.58, 1.0); m.emissiveIntensity = 0.55 + 0.14 * Math.sin(time * 9 + this.index); }
+      else if (e.chill > 0.02) { m.emissive.setRGB(0.2, 0.48, 0.9); m.emissiveIntensity = 0.3; }
+      else if (e.shock > 0.02) { m.emissive.setRGB(0.32, 0.4, 0.95); m.emissiveIntensity = 0.25 + 0.14 * Math.sin(time * 26 + this.index * 2.1); }
+      else { m.emissive.setRGB(0, 0, 0); m.emissiveIntensity = 0; }
+    }
+  }
+  _updateAuthored(b, e, time, dt, moving) {
+    const A = b.authored, B = A.bones, k = e.kind, idx = this.index * 0.73 + 0.4;
+    for (const key in B) B[key].quaternion.copy(A.baseQuat[key]);
+    for (const key of ['orb', 'focus', 'halo', 'stones']) if (B[key]) B[key].scale.set(1, 1, 1);
+    A.root.position.set(0, 0, 0); A.root.rotation.set(0, 0, 0); A.root.scale.setScalar(A.baseScale);
+    if (e.state === 3) return;
+    const add = (bone, axis, ang) => {
+      const bb = B[bone]; if (!bb || Math.abs(ang) < 1e-4) return;
+      _eQ.setFromAxisAngle(axis === 'x' ? _axX : axis === 'y' ? _axY : _axZ, ang);
+      bb.quaternion.premultiply(_eQ);
+    };
+    const s = A.bob;
+    let bob = 0, pitch = 0, roll = 0;
+    const windDur = [0.46, 0.58, 0.92, 0.55, 0.55, 0.72, 0.85, 0.92][k] || 0.5;
+    const strDur = [0.55, 0.38, 0.62, 0.62, 0.5, 0.52, 0.52, 0.55][k] || 0.5;
+    const p = clamp(e.aiT / (e.aiState === 1 ? windDur : strDur), 0, 1);
+    const wind = e.aiState === 1 ? easeOut(p) : 0;
+    const strike = e.aiState === 2 ? (1 - Math.pow(1 - clamp(p / 0.3, 0, 1), 2)) * (1 - smooth(clamp((p - 0.62) / 0.38, 0, 1))) : 0;
+    const walk = (e.aiState === 0 && moving > 0.15) ? clamp(moving / 2.2, 0, 1) : 0;
+    if (k === 1) {
+      // Hexer: floating caster cradling the orb
+      bob = Math.sin(time * 1.9 + idx) * 0.07 * s;
+      add('spine', 'x', Math.sin(time * 1.2 + idx) * 0.03);
+      add('head', 'y', Math.sin(time * 0.7 + idx) * 0.12);
+      add('hips', 'z', Math.sin(time * 0.9 + idx) * 0.02);
+      add('upper_arm.L', 'x', -0.55 * wind - 0.25 * strike + 0.04 * Math.sin(time * 1.6 + idx));
+      add('upper_arm.R', 'x', -0.55 * wind - 0.25 * strike - 0.04 * Math.sin(time * 1.6 + idx));
+      add('forearm.L', 'x', -0.16 * wind - 0.08 * strike); add('forearm.R', 'x', -0.16 * wind - 0.08 * strike);
+      add('chest', 'x', -0.08 * wind + 0.15 * strike);
+      if (B.orb) { B.orb.scale.setScalar(1 + 0.1 * Math.sin(time * 5 + idx) + 0.2 * wind + 0.25 * strike); add('orb', 'y', time * 0.8); }
+    } else if (k === 6) {
+      // Chorister: floating astral priest
+      bob = Math.sin(time * 1.4 + idx) * 0.11 * s;
+      add('spine', 'x', 0.02 * Math.sin(time * 1.1 + idx));
+      add('chest', 'z', 0.015 * Math.sin(time * 0.8 + idx));
+      add('head', 'y', Math.sin(time * 0.6 + idx) * 0.14);
+      add('head', 'x', -0.08 * wind + 0.1 * strike);
+      add('halo', 'y', time * 0.25 + e.phase * 0.4);
+      add('stones', 'y', time * 0.5);
+      add('focus', 'y', time * 1.2);
+      if (B.focus) B.focus.scale.setScalar(1 + 0.1 * Math.sin(time * 4 + idx) + 0.22 * wind + 0.28 * strike);
+      add('upper_arm.L', 'x', -0.45 * wind - 0.5 * strike - 0.05 * Math.sin(time * 1.3 + idx));
+      add('upper_arm.R', 'x', -0.45 * wind - 0.5 * strike + 0.05 * Math.sin(time * 1.3 + idx));
+      add('forearm.L', 'x', -0.25 * wind - 0.28 * strike); add('forearm.R', 'x', -0.25 * wind - 0.28 * strike);
+      add('spine', 'x', -0.10 * wind + 0.12 * strike);
+    } else if (k === 4) {
+      // Cinderhound: quadruped
+      const ph = this.phase + idx;
+      bob = Math.sin(time * 2.2 + idx) * 0.015;
+      add('tail_1', 'y', Math.sin(time * 3.0 + idx) * 0.28); add('tail_2', 'y', Math.sin(time * 3.0 + idx - 0.7) * 0.36); add('tail_3', 'y', Math.sin(time * 3.0 + idx - 1.4) * 0.42);
+      add('head', 'y', Math.sin(time * 1.1 + idx) * 0.12); add('head', 'x', -0.08 * wind + 0.16 * strike);
+      add('neck', 'x', -0.06 * wind + 0.1 * strike);
+      add('jaw', 'x', 0.06 + 0.05 * Math.sin(time * 1.7 + idx) + 0.5 * wind + 0.35 * strike);
+      pitch = -0.14 * wind + 0.17 * strike; bob += (-0.06 * wind + 0.05 * strike) * s;
+      const sw = Math.sin(ph) * 0.55 * walk;
+      add('leg_FL', 'x', -sw + 0.35 * wind - 0.35 * strike); add('leg_BR', 'x', -sw - 0.15 * wind + 0.2 * strike);
+      add('leg_FR', 'x', sw + 0.35 * wind - 0.35 * strike); add('leg_BL', 'x', sw - 0.15 * wind + 0.2 * strike);
+      bob += Math.abs(Math.cos(ph)) * 0.03 * walk;
+      if (walk > 0) add('body', 'x', 0.03 * Math.sin(ph * 2) * walk);
+    } else {
+      // grounded humanoids: thrall(0), brute(2), vowguard(3), warden(5), regent(7)
+      const ph = this.phase + idx;
+      add('spine', 'x', 0.02 * Math.sin(time * 2.0 + idx));
+      add('head', 'y', Math.sin(time * 0.8 + idx) * 0.08);
+      add('upper_arm.R', 'x', 0.03 * Math.sin(time * 1.4 + idx));
+      add('upper_arm.L', 'x', -0.03 * Math.sin(time * 1.4 + idx));
+      if (k >= 5) {
+        add('cape_1', 'x', 0.04 + 0.05 * Math.sin(time * 1.5 + idx) + 0.10 * walk - 0.08 * wind + 0.18 * strike);
+        add('cape_2', 'x', 0.06 * Math.sin(time * 1.5 + idx - 0.6) + 0.16 * walk - 0.12 * wind + 0.24 * strike);
+      }
+      if (walk > 0) {
+        const sw = Math.sin(ph) * walk;
+        add('thigh.L', 'x', -sw * 0.55); add('thigh.R', 'x', sw * 0.55);
+        add('shin.L', 'x', Math.max(0, -Math.cos(ph)) * 0.65 * walk); add('shin.R', 'x', Math.max(0, Math.cos(ph)) * 0.65 * walk);
+        add('upper_arm.L', 'x', sw * 0.35); add('upper_arm.R', 'x', -sw * 0.22);
+        bob += Math.abs(Math.cos(ph)) * 0.06 * walk * s;
+      }
+      if (k === 0) {
+        add('spine', 'x', -0.12 * wind + 0.22 * strike); add('chest', 'y', 0.35 * wind - 0.45 * strike);
+        add('upper_arm.R', 'x', -1.1 * wind + 0.9 * strike); add('forearm.R', 'x', -0.25 * wind + 0.25 * strike);
+        add('upper_arm.L', 'x', 0.3 * wind - 0.5 * strike);
+        add('thigh.L', 'x', -0.25 * strike); add('shin.L', 'x', 0.3 * strike);
+      } else if (k === 2) {
+        add('spine', 'x', -0.18 * wind + 0.32 * strike);
+        add('upper_arm.R', 'x', -1.5 * wind + 0.95 * strike); add('upper_arm.L', 'x', -1.4 * wind + 0.9 * strike);
+        add('forearm.R', 'x', -0.3 * wind + 0.2 * strike); add('forearm.L', 'x', -0.3 * wind + 0.2 * strike);
+        add('chest', 'y', 0.2 * wind - 0.25 * strike);
+        add('thigh.L', 'x', -0.2 * strike); add('shin.L', 'x', 0.25 * strike);
+      } else if (k === 3) {
+        add('chest', 'y', 0.3 * wind - 0.4 * strike);
+        add('upper_arm.R', 'x', -0.95 * wind + 0.8 * strike); add('forearm.R', 'x', -0.2 * wind + 0.18 * strike);
+        add('upper_arm.L', 'x', -0.1 * wind + 0.25 * strike); add('forearm.L', 'x', 0.05 * wind - 0.1 * strike);
+        add('spine', 'x', -0.08 * wind + 0.16 * strike);
+      } else if (k === 5) {
+        add('spine', 'x', -0.10 * wind + 0.2 * strike); add('chest', 'y', 0.34 * wind - 0.5 * strike);
+        add('upper_arm.R', 'x', -1.15 * wind + 0.9 * strike); add('forearm.R', 'x', -0.32 * wind + 0.26 * strike);
+        add('upper_arm.L', 'x', -0.25 * wind + 0.1 * strike); add('forearm.L', 'x', -0.2 * wind);
+        add('head', 'x', 0.05 * wind - 0.1 * strike);
+        pitch += 0.1 * strike; bob += (-0.04 * wind + 0.05 * strike) * s;
+      } else if (k === 7) {
+        add('spine', 'x', -0.12 * wind + 0.22 * strike); add('chest', 'y', 0.4 * wind - 0.55 * strike);
+        add('upper_arm.R', 'x', -1.35 * wind + 1.0 * strike); add('upper_arm.R', 'y', 0.18 * wind - 0.25 * strike);
+        add('forearm.R', 'x', -0.3 * wind + 0.25 * strike);
+        add('upper_arm.L', 'x', 0.3 * wind - 0.1 * strike); add('forearm.L', 'x', -0.25 * wind);
+        pitch += 0.1 * strike; bob += (-0.05 * wind + 0.06 * strike) * s;
+      }
+    }
+    A.root.position.y = bob; A.root.rotation.x = pitch; A.root.rotation.z = roll;
   }
   reset() { for (const b of this.bodies) { if (b) b.root.visible = false; } this.activeKind = -1; this.hasPrev = false; }
   update(dt, time, e, px, pz, hitstopDt) {
@@ -1095,6 +1554,7 @@ export class EnemyRig {
     else if (e.freeze > 0.02) { mat.emissive.setRGB(0.28, 0.58, 1.0); mat.emissiveIntensity = 0.5 + 0.14 * Math.sin(time * 9 + this.index); }
     else if (e.chill > 0.02) { mat.emissive.setRGB(0.2, 0.48, 0.9); mat.emissiveIntensity = 0.22; }
     else if (e.shock > 0.02) { mat.emissive.setRGB(0.32, 0.4, 0.95); mat.emissiveIntensity = 0.2 + 0.14 * Math.sin(time * 26 + this.index * 2.1); }
+    else if (mat.emissiveMap) { mat.emissive.setRGB(1, 1, 1); mat.emissiveIntensity = 0.42; }
     else { mat.emissive.setRGB(0, 0, 0); mat.emissiveIntensity = 0; }
     // ice crystals
     b.ice.visible = e.freeze > 0.02 && e.state === 2;
@@ -1102,20 +1562,20 @@ export class EnemyRig {
 
     // per-kind ambient pulses
     if (e.kind === 1) {
-      b.orbPivot.children[0].scale.setScalar(1.0 + 0.16 * Math.sin(time * 5 + this.index));
-      b.orbPivot.children[0].rotation.y += dt * 2.4;
+      b.orb.scale.setScalar(1.0 + 0.16 * Math.sin(time * 5 + this.index));
+      b.orb.rotation.y += dt * 2.4;
     }
     if (e.kind === 2) { b.core.scale.set(1.0 + 0.1 * Math.sin(time * 4 + this.index), 1.3, 0.7); }
     if (e.kind === 5) { b.core.scale.set(1.0 + 0.1 * Math.sin(time * 3.4 + this.index), 1.35, 0.62); }
     if (e.kind === 6) {
-      b.halo.rotation.z += dt * (0.5 + e.phase * 0.4); b.halo2.rotation.z -= dt * 0.7;
+      b.halo.rotation.z += dt * (0.5 + e.phase * 0.4); b.halo2.rotation.z -= dt * 0.7; if (b.halo3) b.halo3.rotation.z -= dt * 0.35;
       b.stones.rotation.y += dt * (1.1 + e.phase * 0.5);
-      b.focus.children[0].rotation.y += dt * 2.2; b.focus.children[0].scale.setScalar(1.0 + 0.12 * Math.sin(time * 5.2 + this.index));
-      b.focus.children[1].rotation.z += dt * 1.8;
+      b.focusCore.rotation.y += dt * 2.2; b.focusCore.scale.setScalar(1.0 + 0.12 * Math.sin(time * 5.2 + this.index));
+      b.focusRing.rotation.z += dt * 1.8;
     }
     if (e.kind === 7) {
       b.core.scale.set(1.0 + 0.1 * Math.sin(time * 4.2 + this.index), 1.3, 0.55);
-      b.sword.children[6].scale.setScalar(1.0 + 0.08 * Math.sin(time * 6 + this.index));
+      b.bladeCore.scale.setScalar(1.0 + 0.08 * Math.sin(time * 6 + this.index));
     }
 
     if (e.kind === 0) this._animThrall(b, e, time, dt, moving);
@@ -1126,6 +1586,7 @@ export class EnemyRig {
     else if (e.kind === 5) this._animWarden(b, e, time, dt, moving);
     else if (e.kind === 6) this._animChorister(b, e, time, dt, moving);
     else this._animRegent(b, e, time, dt, moving);
+    if (b.authored) { this._tintAuthored(b.authored, e, time); this._updateAuthored(b, e, time, dt, moving); }
   }
 
   _animThrall(b, e, time, dt, moving) {
@@ -1186,7 +1647,7 @@ export class EnemyRig {
     b.model.position.y = 1.3 + bob;
     b.model.rotation.z = Math.sin(time * 1.4 + this.index) * 0.045;
     if (e.freeze > 0.02) { b.orbPivot.scale.setScalar(0.8); return; }
-    const orb = b.orbPivot.children[0];
+    const orb = b.orb || b.orbPivot.children[0];
     if (e.aiState === 0) {
       const strafe = Math.sin(time * 1.8 + this.index) * 0.07;
       b.model.rotation.x = clamp(moving * 0.025, 0, 0.16); b.model.rotation.y = strafe;
@@ -1456,8 +1917,8 @@ export class EnemyRig {
       b.stones.position.set(0, lerp(lerp(0.8, 0.55, fire), 0.45, back), lerp(lerp(0.3, 0.62, fire), 0.5, back));
       b.head.rotation.set(0.02, 0, 0);
     }
-    b.focus.children[0].rotation.y += dt * (2.5 + slow);
-    b.focus.children[1].rotation.z += dt * 2.0;
+    b.focusCore.rotation.y += dt * (2.5 + slow);
+    b.focusRing.rotation.z += dt * 2.0;
   }
 
   _animRegent(b, e, time, dt, moving) {

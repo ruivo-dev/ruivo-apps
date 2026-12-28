@@ -1,6 +1,6 @@
 Package {
     name: "emberwake"
-    version: "0.2.0"
+    version: "0.3.0"
     entry: "emberwake.boot"
     ffi: Ffi { symbols: ["reset", "start_run", "choose_boon", "advance_story", "to_menu", "tick"] }
 }

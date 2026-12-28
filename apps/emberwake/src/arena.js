@@ -6,6 +6,7 @@ export const BOUND = 12.5;
 export const PILLARS = [[5.4, 2.2], [-5.4, -5.4], [2.2, -5.4], [-2.2, 5.4]];
 export const PILLAR_R = 0.95;
 export const CAM_YAW = Math.PI / 4;
+const _pv1 = new THREE.Vector3(), _pv2 = new THREE.Vector3(), _pv3 = new THREE.Vector3(), _pv4 = new THREE.Vector3();
 
 function clampTheme(i) { i = i | 0; return i < 0 ? 0 : i > 2 ? 2 : i; }
 
@@ -350,6 +351,8 @@ void main(){
   float st = step(0.9955, hash21(cell)) * smoothstep(0.06, 0.4, h);
   st *= 0.45 + 0.55 * sin(uTime * 1.6 + hash21(cell + 7.0) * 40.0);
   col += vec3(0.72, 0.82, 1.0) * st * 1.1;
+  float below = smoothstep(0.03, -0.16, h);
+  col = mix(col, vec3(0.035, 0.026, 0.055), below);
   gl_FragColor = vec4(col, 1.0);
 }`,
     });
@@ -391,6 +394,11 @@ void main(){
     const ledge = new THREE.Mesh(new THREE.CylinderGeometry(17.4, 17.7, 0.42, 64), this.stoneMat.clone());
     ledge.material.map = stoneTex.clone(); ledge.material.map.repeat.set(10, 1); ledge.material.map.needsUpdate = true;
     ledge.position.y = -0.66; ledge.receiveShadow = true; s.add(ledge);
+    // dark outer terrace + abyss basin so the court no longer sits in an open salmon void
+    const terrace = new THREE.Mesh(new THREE.RingGeometry(17.5, 27, 72), new THREE.MeshStandardMaterial({ color: 0x130f1a, roughness: 0.96, metalness: 0.04 }));
+    terrace.rotation.x = -Math.PI / 2; terrace.position.y = -0.9; terrace.receiveShadow = true; s.add(terrace);
+    const abyss = new THREE.Mesh(new THREE.CircleGeometry(88, 40), new THREE.MeshBasicMaterial({ color: 0x0a0712 }));
+    abyss.rotation.x = -Math.PI / 2; abyss.position.y = -4.2; s.add(abyss);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(15.5, 0.085, 8, 128), this.goldMat);
     rim.rotation.x = Math.PI / 2; rim.position.y = 0.015; s.add(rim);
     const rimHi = new THREE.Mesh(new THREE.TorusGeometry(15.42, 0.025, 6, 128), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 0.64, 0.22), toneMapped: false }));
@@ -463,6 +471,15 @@ void main(){
       const glyph = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 1.1), this.runeWarm);
       const ang = Math.atan2(-px, -pz);
       glyph.position.set(Math.sin(ang) * 0.85, 1.75, Math.cos(ang) * 0.85); glyph.rotation.y = ang; g.add(glyph);
+      // per-pillar materials so a pillar can fade out when it blocks a boss
+      const fadeA = this.stoneMat.clone(), fadeB = this.stoneDark.clone();
+      fadeA.transparent = true; fadeB.transparent = true;
+      g.traverse((o) => {
+        if (!o.isMesh) return;
+        if (o.material === this.stoneMat) o.material = fadeA;
+        else if (o.material === this.stoneDark) o.material = fadeB;
+      });
+      g.userData.fadeMats = [fadeA, fadeB]; g.userData.fade = 1;
       this.pillarGroup.add(g);
     }
 
@@ -606,7 +623,7 @@ void main(){
     this.runeCoolBase = t.runeCool; this.runeWarmBase = t.runeWarm;
     const mu = this.mistMat.uniforms;
     setVec(mu.uMist, t.mist); setVec(mu.uMistA, t.mistA); setVec(mu.uMistB, t.mistB);
-    this.floorMat.color.setHex(t.floorTint);
+    this.floorMat.color.setHex(t.floorTint).multiplyScalar(1.18);
     this.stoneMat.color.setHex(t.stone); this.stoneDark.color.setHex(t.stoneDark);
     for (const b of this.braziers) {
       for (const f of b.flames) { const u = f.material.uniforms; if (u.uTint) setVec(u.uTint, t.flameTint); }
@@ -659,6 +676,30 @@ void main(){
 
   resetCamera() {
     this.cam.focus.set(0, 0.4, 0); this.cam.look.set(0, 0.4, 0); this.cam.shake = 0; this.cam.kick = 0; this.cam.menuT = 0;
+    if (this.pillarGroup) for (const g of this.pillarGroup.children) {
+      g.userData.fade = 1; const mats = g.userData.fadeMats; if (mats) for (const m of mats) m.opacity = 1;
+    }
+  }
+  /** Fade pillars that sit between the camera and the active boss. */
+  updateBossPillars(boss) {
+    if (!this.pillarGroup) return;
+    this.camera.updateMatrixWorld(true);
+    for (const g of this.pillarGroup.children) {
+      const mats = g.userData.fadeMats; if (!mats) continue;
+      let target = 1;
+      if (boss) {
+        _pv1.set(g.position.x, 2.3, g.position.z); _pv2.set(boss.x, 2.3, boss.z);
+        const dp = _pv1.distanceTo(this.camera.position), db = _pv2.distanceTo(this.camera.position);
+        if (dp < db - 0.6) {
+          _pv3.copy(_pv1).project(this.camera); _pv4.copy(_pv2).project(this.camera);
+          if (Math.abs(_pv3.x - _pv4.x) < 0.17 && Math.abs(_pv3.y - _pv4.y) < 0.36) target = 0.24;
+        }
+      }
+      const cur = g.userData.fade ?? 1;
+      const next = cur + (target - cur) * 0.2;
+      g.userData.fade = next;
+      for (const m of mats) m.opacity = next;
+    }
   }
 
   update(dt, time) {
@@ -695,7 +736,7 @@ void main(){
     const c = this.cam;
     const reduced = !!opts.reduced;
     c.t += dt;
-    let yaw = CAM_YAW, dist = 31.0 * c.zoom, targetY = 0.55;
+    let yaw = CAM_YAW, dist = 31.0 * c.zoom, targetY = 0.55, fovBase = 32;
     let fx = px, fz = pz;
     if (mode === 'menu') {
       c.menuT += dt;
@@ -706,6 +747,13 @@ void main(){
     } else {
       fx = px + ax * 0.3; fz = pz + az * 0.3;
       dist = 31.0 * (c.zoom - Math.min(0.035, dashKick * 0.02));
+      if (opts.boss) {
+        // boss chamber: frame the player and the boss together, slightly tighter lens
+        const bdx = opts.boss.x - fx, bdz = opts.boss.z - fz, bd = Math.hypot(bdx, bdz) || 1;
+        const shift = Math.min(2.9, bd * 0.45);
+        fx += bdx / bd * shift; fz += bdz / bd * shift;
+        targetY += 0.95; dist *= 0.9; fovBase = 28;
+      }
     }
     const k = 1 - Math.exp(-(mode === 'menu' ? 1.4 : 4.2) * dt);
     c.focus.x += (fx - c.focus.x) * k; c.focus.z += (fz - c.focus.z) * k; c.focus.y += (0.4 - c.focus.y) * k;
@@ -719,7 +767,7 @@ void main(){
     const sy = Math.sin(c.t * 89.1) * 0.12 * sh;
     this.camera.position.set(c.focus.x + ox + sx, targetY + 0.35 + oy + sy, c.focus.z + oz + sz);
     this.camera.lookAt(c.look.x + sx * 0.35 + Math.sin(c.t * 0.21) * drift, c.look.y, c.look.z + sz * 0.35 + Math.cos(c.t * 0.17) * drift);
-    const targetFov = 32 + (reduced ? 0 : Math.min(4.2, dashKick * 2.2)) + (mode === 'menu' ? 0 : 0);
+    const targetFov = fovBase + (reduced ? 0 : Math.min(4.2, dashKick * 2.2));
     this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-8 * dt));
     this.camera.updateProjectionMatrix();
   }

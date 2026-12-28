@@ -3,6 +3,14 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Emberwake 0.3.0 — Author 3D Pass (2026-12-28)
+
+- **Blender-authored cast**: hero, three bosses and five enemy kinds rebuilt as rigged, skinned GLBs (14–36k tris each) with procedural bone animation, per-instance state tinting, aspect recolours, ice bursts and trail, keeping the procedural rigs as fallback.
+- **Readability**: warm fresnel rim on characters, brighter floor and dark outer basin/sky fade, larger HUD ability labels and stat pill, solid phase pill, merged damage-number lanes, reactions cleared and drawn last.
+- **Boss fights**: tighter boss camera with focus shift and lift, blocking pillars fade, larger bosses, floating nameplate; Warden closed great-helm + bigger shield, Regent ember furnace heart + ragged cloak; Thrall cowl + shield, Brute slab shoulders, larger eye-crest Vowguard shield, brighter Hound and Hexer.
+- **Story art**: in-engine act plates on story cards and hub chronicle tiles.
+- QA 46/46; 60 fps in all five Metal GPU test scenes at 1920×1200.
+
 ## KAGAMI 8.0.0 — Mirror Pact (2026-12-28)
 
 - **Branching rooms**: arena gates now branch into BLOCK/room choices —

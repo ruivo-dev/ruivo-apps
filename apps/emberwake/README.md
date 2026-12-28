@@ -13,7 +13,7 @@ python3 -m http.server 8080 --directory dist
 # open http://localhost:8080/emberwake/
 ```
 
-No install step, no CDN, no external assets: every texture, mesh, animation and sound is generated at runtime.
+No install step and no CDN: the Blood core, the Blender-authored character GLBs and all procedural textures, animation and audio ship with the site.
 
 ### Controls
 
@@ -76,12 +76,17 @@ The four pillars stop movement, projectiles, line of sight and Chain Lightning h
 
 Hits build a combo multiplier (up to ×3.0 at 20 hits, 3 s decay). Clearing a chamber restores 10 HP (bosses 18% of max), restores some Pyre and drops ember seeds every third kill (8 HP) plus a seed on boss death. Best score, clears, Cinders, upgrades, aspect, Vow and story progress persist.
 
-## Art and models (v0.2)
+## Art and models (v0.3)
 
-- Bespoke procedural rigs for all eight enemy families: Vowguard tower-shield knight, quadruped Cinderhound, the Vowless Warden (crowned tower-shield juggernaut), the Pale Chorister (floating veiled wraith with halo rings and hymn stones) and the Ember Regent (molten-crowned king with furnace core and greatsword). Rig 0 builds every kind before the boot overlay lifts so shaders/pipelines warm together.
-- Hero rig gained a woven rune tabard texture (canvas-generated), layered shoulder mantle, belt ember charms, etched blade runes, greave plates, a hood crest and per-aspect blade/core/cape/trail palettes.
-- Three act palettes reskin sky, fog, lights, sigil, runes, braziers, mist and floor tint through `Arena.setTheme(0..2)`.
-- Story interludes currently use CSS-art tarot panels; candidate illustrations are reviewed separately before being wired in.
+- **Blender-authored cast.** Hero, three bosses and five enemy kinds are modelled in Blender (headless Python in `blender/`), rigged, skinned, decimated and exported to `assets/`:
+  - `hero.glb` — Emberwake Spellblade, 32k tris, 23 bones
+  - bosses: Vowless Warden (closed great-helm, fur mantle, 1.4× tower shield), Pale Chorister (constellation robe, veils, halo rings, focus orb), Ember Regent (ember crown, furnace jewel, ragged cloak, greatsword) — 36k tris each
+  - enemies: Brute 22k, Vowguard 20k (knee-length eye-crest shield), Hexer 16k, Cinderhound 16k, Thrall 14k (cowl + slate shield)
+- **Runtime.** `GLTFLoader` + `SkeletonUtils` load and clone the skinned GLBs; `actors.js` drives procedural bone animation (idle, run, wind-up/strike, death, dash afterimages, cape sway), per-instance material tinting for flash/freeze/chill/shock, aspect recolours, ice bursts and the sword trail. The old procedural rigs stay as an automatic fallback if a GLB fails to load.
+- **Look.** A small PMREM environment map gives metals reflections; a custom warm fresnel rim (`onBeforeCompile`) lifts characters off the floor; fonts, HUD pills and ability labels were enlarged; reaction callouts clear and overlay ordinary damage numbers.
+- **Boss presentation.** Boss chambers use a tighter FOV, shifted focus and lifted camera target, fade pillars that block the boss, scale the bosses up and draw a floating nameplate above the active boss.
+- **Story art.** In-engine act renders (`assets/plates/act1..3.jpg`) feed the story-card art panel and the three hub chronicle tiles.
+- Three act palettes reskin sky, fog, lights, sigil, runes, braziers, mist and floor tint through `Arena.setTheme(0..2)`; the sky fades to a dark abyss below the horizon and the court sits on a dark terrace ring.
 
 ## Performance
 
@@ -93,7 +98,7 @@ The frame loop is built to stay pinned at the display's refresh rate:
 - **Light budget.** Three brazier point lights, pooled spell/projectile lights, one hero fill, one 1024² shadow map.
 - **FPS badge.** Top-right telemetry shows the live average; green at 56+, amber below, red below 40.
 
-Measured on Apple M1 / Chrome (ANGLE Metal), 1280×800 @2× (1920×1200 internal buffer, full scale) with continuous movement, attacks and every spell on cooldown: **60 fps, p50 16.7 ms, p95/p99 16.8 ms** in Act I, the Warden, the Chorister, the Regent and mixed Act III packs. A one-off ~150 ms hitch at run start is covered by the 2.5 s adaptive grace window.
+Measured on Apple M1 / Chrome (ANGLE Metal), 1280×800 @2× (1920×1200 internal buffer, full scale) with the Blender-authored skinned cast, continuous movement, attacks and every spell on cooldown: **60 fps, p50 16.7 ms, p95/p99 16.8 ms** in Act I, the Warden, the Chorister, the Regent and mixed Act III packs — no adaptive resolution step-down.
 
 ## Layout
 
@@ -102,12 +107,16 @@ apps/emberwake/
   src/main.blood     Blood core: 25 tests, three-act flow, boons, reactions, bosses, 8 enemy kinds, Vow/Cinders
   game.wasm          committed release build of the core (no imports)
   src/main.js        host: snapshots/events, input, hub + draft + story + end UI, HUD, QA API
-  src/arena.js       procedural court, three act themes, sky, camera, quarter-res bloom + single-pass ACES
-  src/actors.js      hero rig + aspect palettes, eight enemy/boss rigs built on demand, telegraphs
+  src/arena.js       procedural court, three act themes, sky, basin, boss camera, quarter-res bloom + single-pass ACES
+  src/actors.js      GLB hero/boss/enemy skinning + procedural bone animation + aspect palettes; procedural fallbacks
+  src/textures.js    canvas-painted procedural textures for the fallback rigs
+  assets/            hero.glb, models/*.glb (8 enemies/bosses), plates/act1..3.jpg (story art)
+  blender/           headless Blender sources: hero_poc.py, hero_rig.py, enemies_poc.py, bosses_poc.py, enemies_rig.py
   src/fx.js          pooled particles, spell impacts, reactions, Vowbreak, boss FX, chain ribbons, lights
   src/audio.js       WebAudio synth (ambient drone + every SFX, no samples)
-  vendor/            Three.js r187 core + module (MIT)
+  vendor/            Three.js r187 core + module, GLTFLoader, SkeletonUtils, BufferGeometryUtils (MIT)
   index.html, styles.css, favicon.svg
+  README.md
 ```
 
 ## Blood core API
