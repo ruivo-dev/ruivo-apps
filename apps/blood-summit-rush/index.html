@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Blood Summit Rush — a wingsuit descent with its entire simulation compiled from Blood to WebAssembly, rendered with a WebGL2 bloom pipeline.">
+  <meta name="theme-color" content="#070a12">
+  <title>Blood Summit Rush</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <canvas id="gl" aria-label="Blood Summit Rush game canvas"></canvas>
+  <div id="boot" class="boot" role="status" aria-live="polite">
+    <span class="boot-title">BLOOD // SUMMIT RUSH</span>
+    <span class="boot-sub">Waking the WebAssembly core…</span>
+  </div>
+
+  <div id="hud" class="hud hidden">
+    <header class="hud-top">
+      <div class="brand">
+        <span class="brand-blood">BLOOD</span><span class="brand-slash">//</span><span class="brand-name">SUMMIT RUSH</span>
+        <span class="wasm-chip">WASM CORE</span>
+      </div>
+      <div class="telemetry">
+        <span id="tel-sim">SIM 0.00 ms</span>
+        <span id="tel-fps">60 FPS</span>
+        <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause">II</button>
+      </div>
+    </header>
+
+    <div class="hud-left">
+      <div class="speed-box">
+        <span class="label">Speed</span>
+        <div class="speed-num"><span id="h-speed">0</span><small>KM/H</small></div>
+        <div class="speed-bar"><span id="speed-fill"></span><i class="stall-mark"></i></div>
+      </div>
+      <div class="alt-box">
+        <span class="label">Altitude</span>
+        <div class="alt-num"><span id="h-alt">0</span><small>M</small></div>
+      </div>
+      <div id="low-tag" class="low-tag hidden">LOW LINE <b id="prox-mult">×1.0</b></div>
+      <div id="recover-tag" class="recover-tag hidden">RECOVERING</div>
+    </div>
+
+    <div class="hud-right">
+      <div class="stat-line"><span>SCORE</span><b id="h-score">0</b></div>
+      <div class="stat-line"><span>DIST</span><b id="h-dist">0<small>M</small></b></div>
+      <div class="stat-line"><span>RINGS</span><b id="h-rings">0</b></div>
+      <div class="stat-line"><span>TIME</span><b id="h-time">0.0<small>S</small></b></div>
+    </div>
+
+    <div class="surge-wrap">
+      <div class="surge-head"><span id="surge-label">FLOW SURGE</span><span id="surge-pct">0%</span></div>
+      <div class="surge-track"><span id="surge-fill"></span></div>
+    </div>
+
+    <div id="combo" class="combo hidden"><span id="combo-num">×2</span><small>CHAIN</small></div>
+    <div id="flash" class="flash" aria-live="polite"></div>
+    <div id="hint" class="hint hidden"></div>
+    <div id="finish-cue" class="finish-cue hidden">FINISH AHEAD</div>
+
+    <div id="touch-actions" class="touch-actions" aria-label="Touch flight controls">
+      <div class="touch-row">
+        <button id="t-roll-l" class="tbtn" type="button">⟲ ROLL</button>
+        <button id="t-flip-u" class="tbtn" type="button">FLIP ↑</button>
+      </div>
+      <div class="touch-row">
+        <button id="t-tuck" class="tbtn hold" type="button">TUCK</button>
+        <button id="t-flare" class="tbtn hold" type="button">FLARE</button>
+      </div>
+      <div class="touch-row">
+        <button id="t-roll-r" class="tbtn" type="button">ROLL ⟳</button>
+        <button id="t-flip-d" class="tbtn" type="button">FLIP ↓</button>
+      </div>
+    </div>
+    <div class="touch-hint">DRAG TO STEER</div>
+  </div>
+
+  <div id="menu" class="overlay overlay-menu">
+    <div class="menu-panel">
+      <p class="eyebrow">BLOOD-LANG × WEBASSEMBLY × WEBGL2</p>
+      <h1 class="title"><span class="t-summit">SUMMIT</span><span class="t-rush">RUSH</span></h1>
+      <p class="subtitle">A wingsuit descent where the whole simulation is <b>Blood</b>, compiled to a 34 KB WebAssembly core. Zero JS physics. Mesh-lit valley, bloom, aurora, speed storms.</p>
+
+      <div class="menu-metrics">
+        <div><span>BEST SCORE</span><b id="best-score">0</b></div>
+        <div><span>BEST DIST</span><b id="best-dist">0 m</b></div>
+        <div><span>RUNS</span><b id="best-runs">0</b></div>
+      </div>
+
+      <div class="menu-cta">
+        <button id="btn-start" class="btn-primary" type="button">LAUNCH <span>↟</span></button>
+        <button id="btn-sound" class="icon-btn" type="button" aria-label="Toggle sound" aria-pressed="true">♪</button>
+      </div>
+
+      <div class="key-grid">
+        <div><kbd>↓</kbd><kbd>↑</kbd> / <kbd>S</kbd><kbd>W</kbd><span>dive · pull up</span></div>
+        <div><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd><span>bank &amp; turn</span></div>
+        <div><kbd>SPACE</kbd><span>hold tuck — faster</span></div>
+        <div><kbd>SHIFT</kbd><span>hold flare — bleed speed, climb</span></div>
+        <div><kbd>Q</kbd><kbd>E</kbd><span>barrel roll</span></div>
+        <div><kbd>Z</kbd><kbd>C</kbd><span>front / back flip</span></div>
+      </div>
+      <p class="menu-note">Mouse / touch drag steers. <kbd>ESC</kbd> pauses. Thread rings, skim the deck, land tricks low for huge lines. 9,000 m to the finish.</p>
+
+      <div class="tech-line">
+        <span class="pulse-dot"></span>
+        <span>CORE <b>Blood 0.0.25</b></span>
+        <span class="sep">·</span>
+        <span>tick <b id="boot-sim">—</b></span>
+        <span class="sep">·</span>
+        <span>render <b id="boot-res">—</b></span>
+        <span class="sep">·</span>
+        <span>no Three.js</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="over" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="over-title">
+    <div class="panel over-panel">
+      <p id="over-eyebrow" class="eyebrow">RUN COMPLETE</p>
+      <h2 id="over-title">VALLEY RUNOUT</h2>
+      <div id="over-medal" class="medal">GOLD</div>
+      <div class="result-grid">
+        <div class="result-score"><span>SCORE</span><b id="over-score">0</b></div>
+        <div><span>DISTANCE</span><b id="over-dist">0 m</b></div>
+        <div><span>TOP SPEED</span><b id="over-top">0 km/h</b></div>
+        <div><span>RINGS</span><b id="over-rings">0</b></div>
+        <div><span>TIME</span><b id="over-time">0.0 s</b></div>
+        <div><span>BEST TRICK</span><b id="over-trick">0</b></div>
+      </div>
+      <p id="over-best" class="over-best">BEST 0</p>
+      <p id="over-note" class="over-note"></p>
+      <div class="over-actions">
+        <button id="btn-again" class="btn-primary" type="button">FLY AGAIN <span>↟</span></button>
+        <button id="btn-menu" class="btn-ghost" type="button">MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="pause" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+    <div class="panel pause-panel">
+      <p class="eyebrow">PAUSED</p>
+      <h2 id="pause-title">CATCH YOUR BREATH</h2>
+      <div class="pause-actions">
+        <button id="btn-resume" class="btn-primary" type="button">RESUME</button>
+        <button id="btn-restart" class="btn-ghost" type="button">RESTART RUN</button>
+        <button id="btn-quit" class="btn-ghost" type="button">MENU</button>
+      </div>
+      <p class="pause-note"><kbd>ESC</kbd> resume · <kbd>R</kbd> restart</p>
+    </div>
+  </div>
+
+  <noscript><p class="noscript">Blood Summit Rush needs JavaScript and WebGL2 to load its WebAssembly core.</p></noscript>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
