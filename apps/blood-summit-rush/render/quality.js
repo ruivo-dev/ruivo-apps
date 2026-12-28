@@ -10,13 +10,13 @@ export class AdaptiveResolution {
   constructor({
     steps,
     onChange,
-    dropFps = 52,
-    raiseFps = 57,
-    window = 32,
-    dropCooldown = 1500,
-    raiseCooldown = 6000,
+    dropFps = 55,
+    raiseFps = 58,
+    window = 24,
+    dropCooldown = 1200,
+    raiseCooldown = 7000,
     startIndex = null,
-    trimSlow = 4,
+    trimSlow = 2,
   } = {}) {
     this.steps = steps?.length ? steps : [1];
     this.index =
@@ -31,7 +31,11 @@ export class AdaptiveResolution {
     this.dropCooldown = dropCooldown;
     this.raiseCooldown = raiseCooldown;
     this._samples = [];
-    this._lastChange = -Infinity;
+    // Start the cooldowns when the sampler is constructed so an explicit
+    // lower startIndex (mobile / low-power 0.85 start) is actually observed
+    // for a while instead of raising on the first healthy window.
+    const t0 = typeof performance !== "undefined" ? performance.now() : 0;
+    this._lastChange = t0;
     this._raisedAt = -Infinity;
     this._graceUntil = -Infinity;
     this._raiseBackoff = 1; // doubles when a raise is quickly undone by a drop
