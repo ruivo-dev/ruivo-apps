@@ -824,7 +824,7 @@ function addFloater(x, y, z, text, color, opt = {}) {
     // merge rapid hits on the same target into one readable number
     for (let i = floaters.length - 1; i >= Math.max(0, floaters.length - 8); i--) {
       const f = floaters[i];
-      if (f.key === key && f.color === color && (f.max - f.life) < 0.13 && /^[+\-]?[0-9]+$/.test(f.text)) {
+      if (f.key === key && f.color === color && (f.max - f.life) < 0.2 && /^[+\-]?[0-9]+$/.test(f.text)) {
         const merged = (parseFloat(f.text) || 0) + (parseFloat(text) || 0);
         f.text = (f.text.startsWith('+') || text.startsWith('+')) && merged >= 0 ? '+' + Math.round(merged) : String(Math.round(merged));
         f.max = Math.max(f.max, opt.life ?? 0.85); f.life = Math.max(f.life, f.max * 0.92);
@@ -834,7 +834,7 @@ function addFloater(x, y, z, text, color, opt = {}) {
     }
   }
   let lane = 0;
-  if (key) { let n = 0; for (const f of floaters) if (f.key === key && f.life > 0) n++; lane = n % 3; }
+  if (key) { let n = 0; for (const f of floaters) if (f.key === key && f.life > 0) n++; lane = n % 5; }
   if (floaters.length > 44) floaters.splice(0, 4);
   floaters.push({ key, react: !!opt.react, x: x + (opt.jitter ?? 0.18) * (Math.random() - 0.5), y: y + lane * (opt.laneGap ?? 0.6), z: z + (opt.jitter ?? 0.18) * (Math.random() - 0.5), vx: opt.vx ?? (Math.random() - 0.5) * 0.5, vy: opt.vy ?? 2.3, life: opt.life ?? 0.85, max: opt.life ?? 0.85, text, color, size: opt.size ?? 20, weight: opt.weight ?? 700, pop: 0.24 });
 }
@@ -1017,7 +1017,11 @@ function showBanner(kicker, title, clear) {
   const e = $('banner'); $('banner-kicker').textContent = kicker; $('banner-title').textContent = title;
   e.classList.toggle('clear', !!clear); e.classList.remove('show'); void e.offsetWidth; e.classList.add('show');
   document.body.classList.add('banner-up');
-  clearTimeout(bannerTimeout); bannerTimeout = setTimeout(() => { e.classList.remove('show'); document.body.classList.remove('banner-up'); }, clear ? 2100 : 2600);
+  clearTimeout(bannerTimeout); bannerTimeout = setTimeout(() => {
+    e.classList.remove('show');
+    // keep the redundant act pill hidden until the banner's fade-out finishes
+    setTimeout(() => { if (!e.classList.contains('show')) document.body.classList.remove('banner-up'); }, 520);
+  }, clear ? 2100 : 2600);
 }
 
 // ---------------------------------------------------------------- HUD
@@ -1227,27 +1231,6 @@ function drawOverlay() {
     const g = octx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.36, w / 2, h / 2, Math.max(w, h) * 0.66);
     g.addColorStop(0, 'rgba(190, 20, 30, 0)'); g.addColorStop(1, `rgba(190, 20, 30, ${0.16 + k * 0.12})`);
     octx.fillStyle = g; octx.fillRect(0, 0, w, h);
-  }
-  // floating boss nameplate above the boss when it is on screen
-  if (snap.bossKind >= 5 && uiState === 'play' && !runOver) {
-    let boss = null;
-    for (let i = 0; i < 16; i++) { const e = snap.enemies[i]; if (e.state === 2 && e.kind === snap.bossKind) { boss = e; break; } }
-    if (boss) {
-      const pr = projectToScreen(boss.x, enemyHeight(boss.kind) - 0.55, boss.z);
-      if (pr.vis && pr.x > 110 && pr.x < w - 110 && pr.y > 70) {
-        const label = `${BOSS_NAMES[boss.kind] || 'BOSS'}${snap.bossPhase > 0.5 ? '  ·  PHASE II' : ''}`;
-        octx.save();
-        octx.font = '600 13px "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif';
-        try { octx.letterSpacing = '2px'; } catch (e) {}
-        const tw = octx.measureText(label).width, bw = tw + 28, bh = 25;
-        const bx = pr.x - bw / 2, by = pr.y - bh / 2;
-        octx.fillStyle = 'rgba(8, 6, 10, 0.74)'; octx.strokeStyle = snap.bossPhase > 0.5 ? 'rgba(255, 190, 110, 0.72)' : 'rgba(245, 193, 108, 0.55)'; octx.lineWidth = 1;
-        octx.beginPath(); octx.rect(bx, by, bw, bh); octx.fill(); octx.stroke();
-        octx.fillStyle = '#fff1d8'; octx.textAlign = 'center'; octx.textBaseline = 'middle';
-        octx.fillText(label, pr.x + 1, pr.y + 1);
-        octx.restore();
-      }
-    }
   }
 }
 

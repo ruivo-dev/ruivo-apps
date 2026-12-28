@@ -3,6 +3,15 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Emberwake 0.4.1 — Living Hero (2026-12-28)
+
+- **Idle & locomotion overhaul**: the hero now idles in a low ready guard with a slow weight shift, breathing, head scan and cape drape; the run has a two-footfall stride with contact-synced bob, knee lift, pelvis/chest counter-rotation, opposite arm swing, a tucked sword arm, turn banking and a start/stop settle. The guard fades out during swings/casts/dash so key-posed actions stay clean.
+- **Boss framing**: wider boss camera (focus shifted toward the boss, lifted target, fov 30) so every boss silhouette and weapon stays in frame; the duplicate floating nameplate is removed; large emissive boss surfaces are dimmed out of bloom white-out.
+- **Per-act arena identity**: drowned pools and broken slabs (Act I), rime ice shard clusters (Act II) and glowing foundry vents (Act III) around the rim, toggled with the act theme.
+- **Combat text**: damage-number lanes 3 → 5 and a longer merge window so stacked hits stay readable.
+- **Mobile HUD**: the non-interactive desktop ability bar is hidden on touch, leaving only the real touch buttons.
+- QA 46/46 with refreshed screenshots.
+
 ## Emberwake 0.4.0 — Heavy Blades (2026-12-28)
 
 - **Key-posed heavy sword combo**: the hero's three basic attacks are rebuilt as authored anticipation → snap → follow-through swings driven by the Blood swing clock. Sever (diagonal cross-body cut), Rising backhand (low-to-high return cut) and Ruinous cleave (arching overhead slam) move the whole body: root yaw/pitch/roll/lunge, torso twist, both arms, hand blade angle, planted legs and cape drag.

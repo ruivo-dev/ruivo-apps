@@ -440,6 +440,7 @@ export class PlayerRig {
     this.runPhase = 0; this.speed = 0; this.lastX = 0; this.lastZ = 0; this.moving = 0;
     this.castFollow = 0; this.castKind = 0; this.attackSmear = 0;
     this._prevAct = 0; this._prevActT = 0;
+    this.guard = 1; this.turnVel = 0; this.movingPeak = 0;
     this.dashGhostT = 0;
     // ghosts
     this.ghosts = [];
@@ -548,24 +549,75 @@ export class PlayerRig {
       b.quaternion.premultiply(_qTmp);
     };
     const moving = mode === 'menu' ? 0 : this.moving;
-    const breathe = Math.sin(time * 2.1);
-    let bob = (mode === 'menu' ? 0 : 1) * breathe * 0.014;
-    let rootLean = 0, rootRoll = 0;
-    add('spine', 'x', breathe * 0.010);
-    add('chest', 'x', breathe * 0.008);
-    add('head', 'y', mode === 'menu' ? Math.sin(time * 0.35) * 0.2 : Math.sin(time * 0.8) * 0.05);
+    const act = p.act | 0;
+    // the combat guard stance fades out while a key-posed action plays so swings/casts stay clean
+    const busy = act !== 0 || this.castFollow > 0.001;
+    this.guard += ((busy ? 0 : 1) - this.guard) * (1 - Math.exp(-30 * Math.max(dt, 0.001)));
+    const gw = this.guard * (mode === 'menu' ? 0.8 : 1);
+    const breathe = Math.sin(time * 1.9);
+    const shift = Math.sin(time * 0.52);      // slow weight shift between the feet
+    const scan = Math.sin(time * 0.37);       // even slower head scan
+    let bob = breathe * 0.009 + shift * 0.007;
+    let rootLean = 0, rootRoll = shift * 0.014;
+    add('spine', 'x', breathe * 0.014);
+    add('chest', 'x', breathe * 0.011);
+    add('chest', 'y', shift * 0.045 + scan * 0.02);
+    add('hips', 'y', shift * 0.032);
+    add('head', 'x', breathe * 0.012);
+    add('head', 'y', mode === 'menu' ? Math.sin(time * 0.35) * 0.2 : scan * 0.10 + Math.sin(time * 0.23) * 0.04);
+    add('head', 'z', scan * 0.025);
+    // low ready guard: sword angled down-forward, off hand braced at the hip
+    if (gw > 0.001) {
+      add('upper_arm.R', 'x', (-0.78 + breathe * 0.018) * gw);
+      add('upper_arm.R', 'y', 0.20 * gw);
+      add('upper_arm.R', 'z', (0.24 + breathe * 0.028) * gw);
+      add('forearm.R', 'x', -0.22 * gw);
+      add('hand.R', 'z', (1.08 + shift * 0.045) * gw);
+      add('hand.R', 'x', breathe * 0.02 * gw);
+      add('upper_arm.L', 'x', 0.15 * gw);
+      add('upper_arm.L', 'z', -0.45 * gw);
+      add('forearm.L', 'x', -0.80 * gw);
+      add('thigh.L', 'y', 0.09 * gw); add('thigh.R', 'y', -0.09 * gw);
+    }
+    if (moving > 0.02 && act === 0) {
+      // run cycle: two footfalls per stride, bob lowest at contact and highest at passing
+      this.runPhase += dt * (6.6 + this.speed * 0.6);
+      const s = Math.sin(this.runPhase), c = Math.cos(this.runPhase), mv = moving;
+      bob += ((0.5 - s * s) * 0.055 + 0.015) * mv;
+      rootLean += (0.12 + 0.02 * c) * mv;
+      rootRoll += -s * 0.03 * mv;
+      add('spine', 'y', -s * 0.06 * mv);
+      add('chest', 'y', -s * 0.11 * mv);
+      add('head', 'y', s * 0.05 * mv);
+      add('thigh.L', 'x', -s * 0.78 * mv); add('thigh.R', 'x', s * 0.78 * mv);
+      add('shin.L', 'x', Math.max(0, s) * 1.05 * mv); add('shin.R', 'x', Math.max(0, -s) * 1.05 * mv);
+      add('foot.L', 'x', Math.max(0, s) * 0.25 * mv); add('foot.R', 'x', Math.max(0, -s) * 0.25 * mv);
+      add('upper_arm.L', 'x', s * 0.50 * mv); add('forearm.L', 'x', (-0.30 - Math.max(0, -s) * 0.25) * mv);
+      // tuck the blade close while running instead of carrying it out front
+      add('upper_arm.R', 'x', (0.42 + c * 0.06) * mv); add('forearm.R', 'x', -0.62 * mv); add('hand.R', 'z', (-0.50 + c * 0.05) * mv);
+    }
+    // bank into turns
+    const bank = clamp(-(this.turnVel || 0) * 0.045, -0.10, 0.10);
+    rootRoll += bank * (0.35 + 0.65 * moving);
+    // turn-in-place step: a short pivot read when the hero spins on the spot
+    const turnStep = act === 0 ? clamp(Math.abs(this.turnVel || 0) * 0.05, 0, 0.30) * (1 - moving) : 0;
+    if (turnStep > 0.01) {
+      add('thigh.L', 'x', -0.24 * turnStep); add('shin.L', 'x', 0.34 * turnStep); add('foot.L', 'x', 0.16 * turnStep);
+      add('thigh.R', 'x', 0.17 * turnStep); add('shin.R', 'x', 0.24 * turnStep);
+      add('chest', 'y', -0.10 * turnStep);
+      bob -= 0.02 * turnStep;
+    }
+    // start/stop settle: a brief crouch that keeps the run from snapping back to idle
+    const settle = act === 0 ? this.movingPeak * (1 - moving) : 0;
+    if (settle > 0.02) {
+      rootLean += 0.22 * settle;
+      bob -= 0.035 * settle;
+      add('thigh.L', 'x', -0.30 * settle); add('shin.L', 'x', 0.45 * settle);
+      add('thigh.R', 'x', 0.15 * settle); add('shin.R', 'x', 0.25 * settle);
+      add('upper_arm.L', 'x', -0.20 * settle);
+    }
     const wind = Math.sin(time * 1.6) * 0.05 + 0.03;
     let c1 = 0.03 + wind * 0.6 + moving * 0.10, c2 = wind + moving * 0.16, c3 = wind * 1.4 + moving * 0.20;
-    if (moving > 0.02 && p.act === 0) {
-      this.runPhase += dt * (5.4 + this.speed * 0.85);
-      const s = Math.sin(this.runPhase), c = Math.cos(this.runPhase), mv = moving;
-      bob += Math.abs(c) * 0.07 * mv;
-      rootLean += 0.10 * mv;
-      add('spine', 'x', 0.05 * mv); add('spine', 'y', s * 0.06 * mv);
-      add('thigh.L', 'x', -s * 0.55 * mv); add('thigh.R', 'x', s * 0.55 * mv);
-      add('shin.L', 'x', Math.max(0, s) * 0.7 * mv); add('shin.R', 'x', Math.max(0, -s) * 0.7 * mv);
-      add('upper_arm.L', 'x', s * 0.30 * mv); add('forearm.L', 'x', -0.15 * mv);
-    }
     let swingYaw = 0, swingFwd = 0;
     if (p.act === 1) {
       const c = clamp(p.combo | 0, 0, 2);
@@ -620,7 +672,7 @@ export class PlayerRig {
   }
   reset(x = 0, z = 0) {
     this.body.root.position.set(x, 0, z); this.lastX = x; this.lastZ = z; this.yaw = this.body.root.rotation.y;
-    this.cape.reset(); this.trail.clear(); this.castFollow = 0; this._prevAct = 0; this._prevActT = 0;
+    this.cape.reset(); this.trail.clear(); this.castFollow = 0; this._prevAct = 0; this._prevActT = 0; this.guard = 1; this.turnVel = 0; this.movingPeak = 0;
     for (const g of this.ghosts) { g.life = 0; g.body.root.visible = false; }
     if (this.authored) for (const g of this.authored.pool) { g.life = 0; g.holder.visible = false; }
   }
@@ -653,11 +705,15 @@ export class PlayerRig {
     this.speed += (speedTarget - this.speed) * (1 - Math.exp(-10 * Math.max(dt, 0.001)));
     const walkTarget = mode !== 'menu' && this.speed > 1.2 && p.act === 0;
     this.moving = lerp(this.moving, walkTarget ? 1 : 0, 1 - Math.exp(-12 * Math.max(dt, 0.001)));
+    this.movingPeak = Math.max(this.moving, this.movingPeak * Math.exp(-7 * Math.max(dt, 0.001)));
 
     // facing
     let targetYaw = mode === 'menu' ? 0.64 + Math.sin(time * 0.18) * 0.08 : yawOf(p.faceX, p.faceZ);
     if (p.act === 3) targetYaw = yawOf(p.swingX, p.swingZ) || targetYaw;
+    const prevYaw = this.yaw;
     this.yaw = angleLerp(this.yaw, targetYaw, 1 - Math.exp(-(p.act === 1 ? 20 : 14) * Math.max(dt, 0.001)));
+    const yawDelta = ((this.yaw - prevYaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+    this.turnVel = dt > 0 ? yawDelta / dt : 0;
     root.rotation.y = this.yaw;
 
     // choose blend pose
@@ -1448,6 +1504,8 @@ export class EnemyRig {
           if (ENEMY_ENV) { cm.envMap = ENEMY_ENV; cm.envMapIntensity = 0.9; }
           if (cm.name === 'Veil') { cm.transparent = true; cm.opacity = 0.24; cm.depthWrite = false; cm.side = THREE.DoubleSide; }
           if (['Gold', 'GoldDark', 'Blade', 'Steel', 'Teal', 'Iron', 'IronEdge', 'ArmorDark', 'Hide', 'Bone'].includes(cm.name)) cm.envMapIntensity = 1.08;
+          // large boss glow surfaces bloom into white blobs at gameplay distance; keep the accents, tame the body
+          if (k >= 5 && (cm.name === 'Glow' || cm.name === 'GlowHot' || cm.name === 'Star')) cm.emissiveIntensity *= 0.55;
           cm.needsUpdate = true;
         }
         if (!RIM_EXCLUDE.has(cm.name)) addRim(cm, 0.66, 2.3);

@@ -82,6 +82,7 @@ Hits build a combo multiplier (up to ×3.0 at 20 hits, 3 s decay). Clearing a ch
   - `hero.glb` — Emberwake Spellblade, 32k tris, 23 bones: broad heavy sword with glowing fuller, wide swept guard and ember pommel, layered pauldrons, ember-sigil cape
   - bosses: Vowless Warden (closed great-helm, fur mantle, 1.4× tower shield), Pale Chorister (constellation robe, veils, halo rings, focus orb), Ember Regent (ember crown, furnace jewel, ragged cloak, greatsword) — 36k tris each
   - enemies: Brute 22k, Vowguard 20k (knee-length eye-crest shield), Hexer 16k, Cinderhound 16k, Thrall 14k (cowl + slate shield)
+- **Locomotion (v0.4.1).** The hero idles in a low ready guard (sword angled down-forward, off hand braced) with a slow weight shift, breathing through spine/chest/shoulders, a head scan and a cape drape. The run is a real cycle: two footfalls per stride with the bob lowest at contact, knee lift, pelvis/chest counter-rotation, opposite arm swing, the sword arm tucked in, turn banking from yaw velocity, and a start/stop settle crouch instead of a snap back to idle. The guard blends out while swings, casts and dashes play so key-posed actions stay clean.
 - **Heavy sword combat (v0.4).** The hero's three-hit combo is key-posed in `actors.js` (`SWING_AUTH`) and sampled against the Blood core's swing clock, with anticipation coils, snapping strikes and follow-through overshoot on root yaw/pitch, torso twist, both arms, hands, legs and cape:
   1. **Sever** — coils high over the right shoulder, then snaps a diagonal cut down across the body (0.09 s contact).
   2. **Rising backhand** — starts low across the left and tears upward to the right (0.10 s contact).
@@ -89,9 +90,9 @@ Hits build a combo multiplier (up to ×3.0 at 20 hits, 3 s decay). Clearing a ch
   The sword trail is sub-sampled 5× per frame into a continuous age-faded crescent ribbon (aspect-coloured, heavier for the cleave); contact fires `fx.heroSlash` (edge sparks on fast cuts; dust ring, shock pulse, sparks, light flash and a brief camera/FOV kick on the cleave).
 - **Runtime.** `GLTFLoader` + `SkeletonUtils` load and clone the skinned GLBs; `actors.js` drives procedural bone animation (idle, run, authored swings/casts, death, dash afterimages, cape sway), per-instance material tinting for flash/freeze/chill/shock, aspect recolours, ice bursts and the sword trail. The old procedural rigs stay as an automatic fallback if a GLB fails to load.
 - **Look.** A small PMREM environment map gives metals reflections; a custom warm fresnel rim (`onBeforeCompile`) lifts characters off the floor; fonts, HUD pills and ability labels were enlarged; reaction callouts clear and overlay ordinary damage numbers.
-- **Boss presentation.** Boss chambers use a tighter FOV, shifted focus and lifted camera target, fade pillars that block the boss, scale the bosses up and draw a floating nameplate above the active boss.
+- **Boss presentation.** Boss chambers use a wider angled lens, focus shifted toward the boss with a lifted target so the whole silhouette (weapon included) stays in frame, fade pillars that block the boss, scale the bosses up and keep large emissive surfaces below bloom white-out. The boss identity lives in the top-center bar and phase pill (no duplicate floating nameplate).
 - **Story art.** In-engine act renders (`assets/plates/act1..3.jpg`) feed the story-card art panel and the three hub chronicle tiles.
-- Three act palettes reskin sky, fog, lights, sigil, runes, braziers, mist and floor tint through `Arena.setTheme(0..2)`; the sky fades to a dark abyss below the horizon and the court sits on a dark terrace ring.
+- Three act palettes reskin sky, fog, lights, sigil, runes, braziers, mist and floor tint through `Arena.setTheme(0..2)`, and each act now has its own rim dressing: drowned pools and broken slabs, rime ice shard clusters, foundry vents; the sky fades to a dark abyss below the horizon and the court sits on a dark terrace ring.
 
 ## Performance
 
@@ -103,7 +104,7 @@ The frame loop is built to stay pinned at the display's refresh rate:
 - **Light budget.** Three brazier point lights, pooled spell/projectile lights, one hero fill, one 1024² shadow map.
 - **FPS badge.** Top-right telemetry shows the live average; green at 56+, amber below, red below 40.
 
-Measured on Apple M1 / Chrome (ANGLE Metal), 1280×800 @2× (1920×1200 internal buffer, full scale) with the Blender-authored skinned cast, continuous movement, heavy combo swings, contact FX and every spell on cooldown: **60 fps, p50 16.7 ms, p95/p99 16.8 ms** in Act I, the Warden, the Chorister, the Regent and mixed Act III packs — no adaptive resolution step-down.
+Measured on Apple M1 / Chrome (ANGLE Metal), 1280×800 @2× (1920×1200 internal buffer, full scale) with the Blender-authored skinned cast, continuous movement, heavy combo swings, contact FX and every spell on cooldown: **60 fps median, p50 16.7 ms** in Act I, the Warden, the Chorister, the Regent and mixed Act III packs. On a quiet machine every scene holds full scale (p95/p99 16.8 ms); under background load the adaptive resolution steps in so the median stays 60.
 
 ## Layout
 
