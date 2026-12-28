@@ -19,15 +19,14 @@ import * as THREE from "../vendor/three.module.js";
 import { makeRockTexture, makeSnowTexture, normalFromTexture, photoTextureSource, rockPhoto } from "./textures.js";
 import { TERRAIN_CFG, TERRAIN_DEFAULTS } from "./maps.js";
 import {
-  makeRotorBladeGeometry, makeRotorHubGeometry, makeRotorShroudGeometry, makeFanDiscMaterial,
-  makeAirshipGeometry, makeAirshipLightsGeometry,
-  makeGondolaCabinGeometry, makeGondolaLightsGeometry, makePylonGeometry,
+  makeFanDiscMaterial, makePylonGeometry,
   makeAvalancheFenceGeometry, makeCairnGeometry,
-  makeVehicleGeometry, makeVehicleLightsGeometry, makeBargeGeometry, makeBargeLightsGeometry, makeWakeTexture,
+  makeWakeTexture,
   makeHoloMaterial, makeHoloBeamMaterial,
   makeSnowDevilGeometry, makeSnowDevilMaterial, makeShardGeometry, makeSeracGeometry, makeIceArchGeometry,
   makeRibcageGeometry, makeSpindriftMaterial,
 } from "./world-fx.js";
+import { createBlenderKit } from "./assets/kit.js";
 
 export const COURSE = {
   startZ: 60,
@@ -150,12 +149,15 @@ const _m1 = new THREE.Matrix4();
 const _m2 = new THREE.Matrix4();
 const _q2 = new THREE.Quaternion();
 const _v3 = new THREE.Vector3();
-// Local beacon anchors on the airship (nose, top, tail, gondola) — reused.
-const _AIRSHIP_LIGHTS = [[15.8, 0.6, 0], [4, 4.9, 0], [-16.2, 1.4, 0], [3.4, -6.4, 0]];
+// Local beacon anchors on the Blender airship (nose, top, tail, gondola cabin;
+// metres, nose −Z, origin at the envelope centre) — reused every frame.
+const _AIRSHIP_LIGHTS = [[0, 0.5, -20.2], [0, 6.5, 0], [0, 0.9, 20.3], [0, -5.15, -2.4]];
+const _AIRSHIP_SCALE = 1.0; // model is ~41.4 m long
+// Two z-axis fan meshes face +Z (the chase camera) via a baked X rotation.
+const _FAN_FACE_FLIP = Math.PI;
 const _one = new THREE.Vector3(1, 1, 1);
 const _ringRel = new THREE.Vector3();
 const _rotorZ = new THREE.Vector3(0, 0, 1);
-const _rotorHubQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
 const _yAxis = new THREE.Vector3(0, 1, 0);
 
 let cloudTexCache = null;
@@ -880,34 +882,6 @@ function makePillarGeometry(palette = {}) {
   return geo;
 }
 
-// Faceted ice-spire obstacle body: tall crystal prism with pointed tip,
-// vertex-coloured blue gradient. Base radius 1, height 1 (scaled per Blood
-// spire radius / top height in sync).
-function makeObstacleIceGeometry(palette = {}) {
-  const ice = liftColor(palette.ice ?? 0xcfe9f4, 1.2);
-  const rock = liftColor(palette.rock ?? 0x7ea9c4, 1.35);
-  const white = new THREE.Color(palette.snow ?? 0xf4f8ff);
-  const base = rock.clone().lerp(ice, 0.5);
-  const geo = makeCrystalGeometry(1.0, 1.0, 6, base.getHex(), ice.getHex(), white.getHex(), 0.28);
-  // tiny secondary satellite crystal fused at the base for a natural spire
-  const side = makeCrystalGeometry(0.42, 0.55, 5, base.getHex(), ice.getHex(), white.getHex(), 0.36);
-  side.rotateZ(-0.35);
-  side.translate(0.78, 0.0, 0.25);
-  const a = geo.attributes.position.array, ac = geo.attributes.color.array;
-  const bp = side.attributes.position.array, bc = side.attributes.color.array;
-  const pos = new Float32Array(a.length + bp.length);
-  pos.set(a, 0); pos.set(bp, a.length);
-  const col = new Float32Array(ac.length + bc.length);
-  col.set(ac, 0); col.set(bc, ac.length);
-  const out = new THREE.BufferGeometry();
-  out.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  out.setAttribute("color", new THREE.BufferAttribute(col, 3));
-  out.computeVertexNormals();
-  geo.dispose();
-  side.dispose();
-  return out;
-}
-
 // Glass curtain wall material drawn in metres (3.8 m floors, 2.3 m bays) for
 // both Blood city towers and decorative Glassfall skyline blocks.
 function makeCurtainWallMaterial() {
@@ -1118,6 +1092,8 @@ export class World {
     this.climate = { ...TERRAIN_DEFAULTS, ...climate };
     this.terrainCfg = { ...TERRAIN_CFG, ...(visual.terrain || {}) };
     this.skyPalette = options.sky?.palette || null;
+    // Blender-authored hero-asset kit (geometries/materials owned per World).
+    this.blender = createBlenderKit();
     this.snowline = climate.snowline ?? 1120;
     this.treeline = climate.treeline ?? 1100;
     this.snowfall = climate.snowfall ?? 0.4;
@@ -1199,6 +1175,7 @@ export class World {
     this._obsCache = null;
     // Environment v4 living-map systems (all instanced/merged).
     this.cityTowerSpots = [];
+    this.iceClusters = null;
     this.airships = null;
     this.gondolas = null;
     this.traffic = null;
@@ -1305,6 +1282,8 @@ export class World {
       for (const m of mats) m.dispose();
     });
     this.root.clear();
+    this.blender?.dispose();
+    this.blender = null;
     this.colliders = [];
     this.colliderBuckets.clear();
     this._ringBatch = null;
@@ -1331,6 +1310,7 @@ export class World {
     this._withdrawMats = [];
     this._withdrawSource = null;
     this._lake = null;
+    this.iceClusters = null;
     this.airships = null;
     this.gondolas = null;
     this.traffic = null;
@@ -1894,24 +1874,28 @@ export class World {
   }
   // -------------------------------------------------------- glacier
 
-  // Faceted blue crystal prisms clustered along the slopes - the signature
-  // of the glacier. Each instance is a multi-prism cluster (not a flat cone).
+  // Blender-modelled blue ice crystal clusters along the slopes - the
+  // signature of the glacier. Instanced per slot (ice + inner cyan glow),
+  // base pivot, slope-leaning seat, yaw/scale jitter and per-instance hue.
   #buildIceShards() {
     const rand = mulberry32((this.seed ^ 0x2f6e1a3d) >>> 0);
     const spanZ = COURSE.terrainFromZ - COURSE.terrainToZ;
-    const geo = makeIceClusterGeometry(this.palette);
-    const mat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.16,
-      metalness: 0.08,
-      emissive: 0x1b5a80,
-      emissiveIntensity: 0.28,
-      flatShading: true,
+    // 690 tris per Blender cluster (vs ~72 procedural): use fewer, larger
+    // clusters so the silhouette stays dense inside the triangle budget.
+    const count = 60 + this.difficulty * 12;
+    const parts = this.#modelInstances({
+      model: "ice_crystal",
+      base: "glacier-ice-clusters",
+      count,
+      variant: "cluster",
+      nameOf: (slot) => (slot === "ice" ? "glacier-ice-clusters" : `glacier-ice-clusters:${slot}`),
+      extra: (slot) => (slot === "cyan" ? { emissiveIntensity: 1.0 } : {}),
+      frustumCulled: false,
+      dynamic: false,
     });
-    const count = 170 + this.difficulty * 34;
-    const mesh = new THREE.InstancedMesh(geo, mat, count);
-    mesh.name = "glacier-ice-clusters";
-    mesh.frustumCulled = false;
+    const mesh = parts.find((m) => m.userData.slot === "ice");
+    const glow = parts.find((m) => m.userData.slot === "cyan");
+    for (const m of parts) this.root.add(m);
 
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
@@ -1932,7 +1916,7 @@ export class World {
       const h = heightAt(x, z);
       const slope = slopeAt(x, z);
       if (slope < 0.09 || slope > 1.15 || h > 2050) continue;
-      const size = 2.2 + rand() * 5.6 + (off > 520 ? rand() * 3.2 : 0);
+      const size = 3.2 + rand() * 7.0 + (off > 520 ? rand() * 3.6 : 0);
       let clash = false;
       for (const o of spots) {
         const dx = o.x - x, dz = o.z - z;
@@ -1942,7 +1926,7 @@ export class World {
       if (clash) continue;
 
       // Footprint-aware seat: sample a few surrounding terrain points and sink
-      // the cluster below the lowest so no prism base floats on the slope.
+      // the cluster below the lowest so no crystal base floats on the slope.
       const foot = size * 1.3;
       let minH = h;
       for (let k = 0; k < 4; k++) {
@@ -1958,10 +1942,11 @@ export class World {
       q.setFromUnitVectors(UP_AXIS, _v1);
       const yawQ = new THREE.Quaternion().setFromAxisAngle(UP_AXIS, rand() * Math.PI * 2);
       q.multiply(yawQ);
-      p.set(x, minH - size * 0.45, z);
-      s.set(size * (0.72 + rand() * 0.5), size * (0.82 + rand() * 0.5), size * (0.72 + rand() * 0.5));
+      p.set(x, minH - size * 0.22, z);
+      s.set(size * (0.68 + rand() * 0.36), size * (0.8 + rand() * 0.42), size * (0.68 + rand() * 0.36));
       m.compose(p, q, s);
       mesh.setMatrixAt(placed, m);
+      glow.setMatrixAt(placed, m);
       const v = 0.86 + rand() * 0.26;
       color.setRGB(v * 0.96, v * 0.99, v);
       mesh.setColorAt(placed, color);
@@ -1970,8 +1955,12 @@ export class World {
       placed++;
     }
     mesh.count = placed;
-    this.root.add(mesh);
+    glow.count = placed;
+    mesh.instanceMatrix.needsUpdate = true;
+    glow.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     this.iceClusters = mesh;
+    this.iceClusterGlow = glow;
   }
   // ---------------------------------------------------------- city
   // Decorative Glassfall skyline: background megatowers flank the corridor
@@ -2703,20 +2692,24 @@ export class World {
       this._pillars = { body, bands, beacons, idx: parts.pillars };
     }
 
-    // Ice spires: faceted blue spikes with satellite shards + beacons.
+    // Ice spires: Blender icicle_pillar monoliths (rock column, snow cap,
+    // icicles, warning band + beacon tip), instanced per material slot.
     this._spires = null;
     if (parts.spires.length) {
       const n = parts.spires.length;
-      const iceMat = this.#iceMaterial({ vertexColors: true, color: 0xffffff, roughness: 0.16, metalness: 0.12, emissive: 0x1d5f86, emissiveIntensity: 0.35 });
-      const body = new THREE.InstancedMesh(makeObstacleIceGeometry(this.palette), iceMat, n);
-      const shards = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1, 0), iceMat, n * 3);
-      const beacons = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1, 0), warnMat, n);
-      for (const mesh of [body, shards, beacons]) {
-        mesh.frustumCulled = false;
-        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        this.root.add(mesh);
-      }
-      this._spires = { body, shards, beacons, idx: parts.spires };
+      const meshes = this.#modelInstances({
+        model: "icicle_pillar",
+        base: "ice-spires",
+        count: n,
+        variant: "spire",
+        nameOf: (slot) => (slot === "ice" ? "ice-spires" : `ice-spires:${slot}`),
+        frustumCulled: false,
+      });
+      const rock = meshes.find((m) => m.userData.slot === "stone");
+      const ice = meshes.find((m) => m.userData.slot === "ice");
+      const beacon = meshes.find((m) => m.userData.slot === "warning");
+      for (const mesh of meshes) this.root.add(mesh);
+      this._spires = { rock, ice, beacon, body: ice, meshes, idx: parts.spires };
     }
 
     // City towers: curtain-wall glass boxes with crown, roof, antenna, neon.
@@ -2754,54 +2747,81 @@ export class World {
       this._towers = { tower, crown, roof, antenna, beacon, neon, idx: parts.towers };
     }
 
-    // Rotors: engineered turbine fans — sculpted swept blades with warning
-    // bands, detailed spinner hub, shroud ring + struts, counter-rotating
-    // inner blades, tip beacons and an additive swept-arc danger disc. Blade
-    // angle and drifting center mirror the Blood collision test exactly.
+    // Rotors: Blender-modelled turbine fans (swept airfoil blades with warning
+    // bands + ice caps, lathe shroud with struts/collar/light ring, spinner hub
+    // with beacon) + the additive swept-arc danger disc. Rotor angle and live
+    // drifting centre mirror the Blood collision test exactly. Rotors are
+    // grouped into small z-buckets with individual culling spheres so far
+    // groups are frustum-culled instead of drawing ~94k tris every frame.
     this._rotors = null;
     if (parts.rotors.length) {
       const n = parts.rotors.length;
       const fan = this.#fanTheme();
-      const bladeGeo = makeRotorBladeGeometry(fan);
-      const bladeMat = new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        roughness: fan.roughness,
-        metalness: fan.metalness,
-        emissive: new THREE.Color(fan.emissive || 0x000000),
-        emissiveIntensity: fan.emissiveIntensity || 0,
-      });
-      const hubMat = new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        roughness: Math.min(0.6, fan.roughness + 0.08),
-        metalness: Math.min(0.88, fan.metalness + 0.1),
-        emissive: new THREE.Color(fan.emissive || 0x000000),
-        emissiveIntensity: (fan.emissiveIntensity || 0) * 0.5,
-      });
-      const tipMat = new THREE.MeshBasicMaterial({ color: warningColor, toneMapped: false });
-      const coreMat = new THREE.MeshBasicMaterial({ color: fan.accent2, toneMapped: false });
-      const arms = new THREE.InstancedMesh(bladeGeo, bladeMat, n * 3);
-      const inner = new THREE.InstancedMesh(bladeGeo, bladeMat, n * 3);
-      const hubs = new THREE.InstancedMesh(makeRotorHubGeometry(fan), hubMat, n);
-      const shroud = new THREE.InstancedMesh(makeRotorShroudGeometry(fan), hubMat, n);
-      const tips = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1, 0), tipMat, n * 3);
-      const cores = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), coreMat, n);
-      const discGeo = new THREE.CircleGeometry(1.0, 40);
+      const width = this.header.width || 1;
       const discMat = makeFanDiscMaterial(fan);
-      const disc = new THREE.InstancedMesh(discGeo, discMat, n);
-      disc.renderOrder = 4;
-      arms.name = "rotor-blades";
-      inner.name = "rotor-inner-blades";
-      hubs.name = "rotor-hubs";
-      shroud.name = "rotor-shrouds";
-      tips.name = "rotor-tip-beacons";
-      cores.name = "rotor-cores";
-      disc.name = "rotor-danger-discs";
-      for (const mesh of [arms, inner, hubs, shroud, tips, cores, disc]) {
-        mesh.frustumCulled = false;
-        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        this.root.add(mesh);
+      const discGeo = new THREE.CircleGeometry(1.0, 40);
+      const order = parts.rotors.slice().sort((a, b) => this.blood.obstacles[a].z - this.blood.obstacles[b].z);
+      const BUCKET = 5;
+      const buckets = [];
+      const meshes = [];
+      let primaryDisc = null;
+      for (let start = 0, b = 0; start < n; start += BUCKET, b++) {
+        const idx = order.slice(start, start + BUCKET);
+        const m = idx.length;
+        const tag = b === 0 ? "" : `-b${b}`;
+        const bladeBase = `rotor-blades${tag}`;
+        const shroudBase = `rotor-shrouds${tag}`;
+        const hubBase = `rotor-hubs${tag}`;
+        // Triangle budget: the small dark bolt/collar slots and the blade ice
+        // cap (plus the thin shroud light ring) are omitted from the instanced
+        // fan set (keeps the modelled silhouette, warning bands, struts, hub
+        // boss and hub cyan beacon while holding the 20-rotor cost at
+        // ~2.8k tris/rotor). See qa-shots/blender-v4 perf tables.
+        const blades = this.#modelInstances({
+          model: "fan_blade", base: bladeBase, count: m * 3, variant: "fan", slots: ["metal", "warning"],
+          nameOf: (slot, i) => (i === 0 ? bladeBase : `${bladeBase}:${slot}`),
+          frustumCulled: true,
+        });
+        const shrouds = this.#modelInstances({
+          model: "fan_shroud", base: shroudBase, count: m, variant: "fan", slots: ["metal", "warning"],
+          rotateX: _FAN_FACE_FLIP,
+          nameOf: (slot, i) => (i === 0 ? shroudBase : `${shroudBase}:${slot}`),
+          frustumCulled: true,
+        });
+        const hubs = this.#modelInstances({
+          model: "fan_hub", base: hubBase, count: m, variant: "fan", slots: ["metal", "warning", "cyan"],
+          rotateX: _FAN_FACE_FLIP,
+          nameOf: (slot, i) => (i === 0 ? hubBase : `${hubBase}:${slot}`),
+          frustumCulled: true,
+        });
+        const disc = new THREE.InstancedMesh(discGeo, discMat, m);
+        disc.name = b === 0 ? "rotor-danger-discs" : `rotor-danger-discs-b${b}`;
+        disc.userData = { asset: "shader", role: "rotor-danger-disc" };
+        disc.renderOrder = 4;
+        disc.frustumCulled = true;
+        disc.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        if (!primaryDisc) primaryDisc = disc;
+        // One padded bounding sphere for the bucket (covers live drift + r).
+        let cx = 0, cy = 0, cz = 0, maxR = 0;
+        for (const i of idx) {
+          const o = this.blood.obstacles[i];
+          cx += o.x; cy += o.y; cz += o.z;
+        }
+        cx /= m; cy /= m; cz /= m;
+        for (const i of idx) {
+          const o = this.blood.obstacles[i];
+          const dx = o.x - cx + 22 * width, dy = o.y - cy + 13, dz = o.z - cz;
+          maxR = Math.max(maxR, Math.hypot(dx, dy, dz) + o.r * 1.22);
+        }
+        const sphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), maxR + 28);
+        for (const im of [...blades, ...shrouds, ...hubs, disc]) {
+          im.boundingSphere = sphere;
+          this.root.add(im);
+          meshes.push(im);
+        }
+        buckets.push({ idx, blades, shrouds, hubs, disc, sphere });
       }
-      this._rotors = { arms, inner, hubs, shroud, tips, cores, disc, discMat, idx: parts.rotors };
+      this._rotors = { buckets, discMat, disc: primaryDisc, meshes, idx: order };
     }
     // Grounding contact shadows for the static Blood obstacles.
     for (const i of parts.pillars) {
@@ -2824,6 +2844,9 @@ export class World {
   setObstaclesVisible(visible) {
     const set = (o) => {
       if (!o) return;
+      if (o.meshes) {
+        for (const m of o.meshes) m.visible = visible;
+      }
       for (const k of ["body", "bands", "beacons", "shards", "tower", "crown", "roof", "antenna", "beacon", "neon", "arms", "inner", "hubs", "shroud", "tips", "cores", "disc"]) {
         if (o[k]) o[k].visible = visible;
       }
@@ -2876,7 +2899,7 @@ export class World {
       if (pl.body.instanceColor) pl.body.instanceColor.needsUpdate = true;
     }
 
-    // Ice spires
+    // Ice spires (Blender icicle_pillar)
     const sp = this._spires;
     if (sp) {
       for (let k = 0; k < sp.idx.length; k++) {
@@ -2885,35 +2908,19 @@ export class World {
         const x = snap[o], y = snap[o + 1], z = snap[o + 2], r = snap[o + 3], top = snap[o + 4], phase = snap[o + 5];
         const baseY = y - 4;
         const h = Math.max(10, top + 4);
+        // icicle_pillar: 7.06 m tall, ~1.5 m base radius; scale to Blood r/h.
         e.set(0, phase, 0);
         _q1.setFromEuler(e);
         _v1.set(x, baseY, z);
-        _v2.set(r * 1.02, h, r * 1.04);
+        _v2.set(r * 0.72, h / 7.06, r * 0.72);
         _m1.compose(_v1, _q1, _v2);
-        sp.body.setMatrixAt(k, _m1);
-        for (let s = 0; s < 3; s++) {
-          const a = phase * 2.1 + s * 2.0;
-          const dd = r * (1.0 + s * 0.2);
-          _v1.set(x + Math.cos(a) * dd, baseY + h * (0.12 + 0.15 * s), z + Math.sin(a) * dd);
-          _q1.setFromEuler(e.set(0.25 + s * 0.2, a, 0.18 * Math.sin(a)));
-          _v2.set(r * 0.36, h * (0.17 + 0.05 * s), r * 0.36);
-          _m1.compose(_v1, _q1, _v2);
-          sp.shards.setMatrixAt(k * 3 + s, _m1);
-        }
-        e.set(0.2, phase + 2.0, 0.15);
-        _q1.setFromEuler(e);
-        _v1.set(x, baseY + h + r * 0.34, z);
-        _v2.set(r * 0.3, r * 0.72, r * 0.3);
-        _m1.compose(_v1, _q1, _v2);
-        sp.beacons.setMatrixAt(k, _m1);
+        for (const m of sp.meshes) m.setMatrixAt(k, _m1);
         const sv = 0.9 + 0.1 * Math.sin(i * 2.1);
         color.setRGB(sv * 0.94, sv * 0.99, sv);
-        sp.body.setColorAt(k, color);
+        sp.ice.setColorAt(k, color);
       }
-      sp.body.instanceMatrix.needsUpdate = true;
-      sp.shards.instanceMatrix.needsUpdate = true;
-      sp.beacons.instanceMatrix.needsUpdate = true;
-      if (sp.body.instanceColor) sp.body.instanceColor.needsUpdate = true;
+      for (const m of sp.meshes) m.instanceMatrix.needsUpdate = true;
+      if (sp.ice.instanceColor) sp.ice.instanceColor.needsUpdate = true;
     }
 
     // City towers
@@ -2969,88 +2976,120 @@ export class World {
     }
   }
 
-  // Theme kit for the engineered fan turbines.
-  #fanTheme() {
+  // Theme overrides for the shared Blender model material slots. `tint`
+  // multiplies the palette base colour; `color` replaces it (accent slots such
+  // as the red-orange warning paint are re-hued directly per theme).
+  #modelTheme() {
     if (this.theme === "city") {
-      return { metal: 0x8ea2ba, dark: 0x232c38, accent: 0xff4fae, accent2: 0x9feeff, roughness: 0.28, metalness: 0.74 };
+      return {
+        metal: { tint: 0xb6c4d8, roughness: 0.32, metalness: 0.68 },
+        dark: { tint: 0xc2ccda, roughness: 0.44, metalness: 0.6 },
+        warning: { color: 0xff58b4, emissive: 0xff38a4, emissiveIntensity: 0.34 },
+        cyan: { color: 0x93efff, emissive: 0x35dcff, emissiveIntensity: 1.05 },
+        ice: { tint: 0xd8e8f8, roughness: 0.18, metalness: 0.12 },
+        emissive: { emissiveIntensity: 1.12 },
+        canvas: { tint: 0xb9a8e0, roughness: 0.5, metalness: 0.24 },
+        lamp: { emissiveIntensity: 2.1 },
+        tail: { emissiveIntensity: 1.6 },
+      };
     }
     if (this.theme === "glacier") {
-      return { metal: 0x9ed2e8, dark: 0x223f59, accent: 0x5fe0ff, accent2: 0xf2fbff, roughness: 0.2, metalness: 0.34, emissive: 0x1a5878, emissiveIntensity: 0.35 };
+      return {
+        metal: { tint: 0xe4f5ff, roughness: 0.26, metalness: 0.42, emissive: 0x0d3046, emissiveIntensity: 0.28 },
+        dark: { tint: 0xcfe3f2, roughness: 0.46, metalness: 0.42 },
+        warning: { color: 0x63e6ff, emissive: 0x35c9ff, emissiveIntensity: 0.5 },
+        cyan: { color: 0xc2f5ff, emissive: 0x6fe6ff, emissiveIntensity: 1.15 },
+        ice: { tint: 0xf0faff, roughness: 0.14, metalness: 0.06, emissive: 0x0f3d58, emissiveIntensity: 0.22 },
+        emissive: { emissiveIntensity: 1.18 },
+        canvas: { tint: 0xdff4ff, roughness: 0.64, metalness: 0.06, emissive: 0x0a2230, emissiveIntensity: 0.22 },
+      };
     }
-    return { metal: 0xa89a84, dark: 0x2f2822, accent: 0xff6a22, accent2: 0xffd9a0, roughness: 0.52, metalness: 0.36 };
+    return {
+      metal: { tint: 0xfff2e0, roughness: 0.5, metalness: 0.35 },
+      dark: { tint: 0xddd2c2, roughness: 0.55, metalness: 0.38 },
+      warning: { emissiveIntensity: 0.26 },
+      cyan: { color: 0xffcf8e, emissive: 0xffa64a, emissiveIntensity: 0.95 },
+      ice: { tint: 0xf2f8ff, roughness: 0.2, metalness: 0.08 },
+      emissive: { emissiveIntensity: 1.2 },
+      canvas: { tint: 0xfff0d8, roughness: 0.7, metalness: 0.04 },
+      enamel: { tint: 0xfff7ee },
+    };
+  }
+
+  #slotMat(slot, variant = "", extra = {}) {
+    const cfg = this.#modelTheme()[slot] || {};
+    return this.blender.getMat(`${this.theme}:${slot}:${variant}`, slot, { ...cfg, ...extra });
+  }
+
+  // One InstancedMesh per material slot for a Blender model, themed material
+  // factory + optional custom names. Fastest path for all instanced systems.
+  #modelInstances({ model, base, count, variant = model, extra = null, nameOf = null, ...rest }) {
+    return this.blender.slotInstances({
+      model,
+      base,
+      count,
+      material: (slot) => this.#slotMat(slot, variant, extra ? extra(slot) : {}),
+      nameOf: nameOf || ((slot, i) => (i === 0 ? base : `${base}:${slot}`)),
+      ...rest,
+    });
+  }
+
+  // Theme kit for the engineered fan turbines (danger-disc shader palette).
+  #fanTheme() {
+    if (this.theme === "city") {
+      return { metal: 0x8ea2ba, dark: 0x232c38, accent: 0xff58b4, accent2: 0x9feeff, roughness: 0.28, metalness: 0.74 };
+    }
+    if (this.theme === "glacier") {
+      return { metal: 0x9ed2e8, dark: 0x223f59, accent: 0x8fe8ff, accent2: 0xc2f5ff, roughness: 0.2, metalness: 0.34, emissive: 0x1a5878, emissiveIntensity: 0.35 };
+    }
+    return { metal: 0xa89a84, dark: 0x2f2822, accent: 0xff7a36, accent2: 0xffcf8e, roughness: 0.52, metalness: 0.36 };
   }
 
   #syncRotors(snap, runTime) {
     const rt = this._rotors;
     if (!rt) return;
     const width = this.header.width || 1;
-    for (let k = 0; k < rt.idx.length; k++) {
-      const o = 256 + rt.idx[k] * 8;
-      const ox = snap[o], oy = snap[o + 1], oz = snap[o + 2], r = snap[o + 3];
-      const phase = snap[o + 5], spin = snap[o + 6];
-      // Mirrors the Blood core's live drifting rotor center exactly.
-      const x = ox + Math.sin(runTime * 0.52 + phase * 1.9) * 22 * width;
-      const y = oy + Math.cos(runTime * 0.43 + phase * 1.3) * 13;
-      const z = oz;
-      const angle = phase + runTime * spin;
-      const chord = r * 0.27;
-      // Outer 3 sculpted blades + tip beacons.
-      for (let a = 0; a < 3; a++) {
-        const ang = angle + (a / 3) * Math.PI * 2;
-        _q1.setFromAxisAngle(_rotorZ, ang);
-        _v1.set(x, y, z);
-        _v2.set(r, chord, chord);
-        _m1.compose(_v1, _q1, _v2);
-        rt.arms.setMatrixAt(k * 3 + a, _m1);
-        _v1.set(x + Math.cos(ang) * r * 0.992, y + Math.sin(ang) * r * 0.992, z + 0.7);
+    for (let bi = 0; bi < rt.buckets.length; bi++) {
+      const bk = rt.buckets[bi];
+      for (let k = 0; k < bk.idx.length; k++) {
+        const o = 256 + bk.idx[k] * 8;
+        const ox = snap[o], oy = snap[o + 1], oz = snap[o + 2], r = snap[o + 3];
+        const phase = snap[o + 5], spin = snap[o + 6];
+        // Mirrors the Blood core's live drifting rotor center exactly.
+        const x = ox + Math.sin(runTime * 0.52 + phase * 1.9) * 22 * width;
+        const y = oy + Math.cos(runTime * 0.43 + phase * 1.3) * 13;
+        const z = oz;
+        const angle = phase + runTime * spin;
+        // 3 Blender fan_blade instances per rotor (+X radial, uniform scale r).
+        for (let a = 0; a < 3; a++) {
+          _q1.setFromAxisAngle(_rotorZ, angle + a * 2.0943951023931953);
+          _v1.set(x, y, z);
+          _v2.set(r, r, r);
+          _m1.compose(_v1, _q1, _v2);
+          for (const im of bk.blades) im.setMatrixAt(k * 3 + a, _m1);
+        }
+        // fan_shroud: static orientation, scaled by r (geometry pre-flipped +Z).
         _q1.identity();
-        _v2.set(r * 0.05, r * 0.075, r * 0.05);
+        _v1.set(x, y, z);
+        _v2.set(r, r, r);
         _m1.compose(_v1, _q1, _v2);
-        rt.tips.setMatrixAt(k * 3 + a, _m1);
-      }
-      // Counter-rotating inner 3-blade set.
-      const innerR = r * 0.4;
-      const innerChord = chord * 0.74;
-      const innerAngle = -angle * 1.45 + phase * 0.7;
-      for (let a = 0; a < 3; a++) {
-        const ang = innerAngle + (a / 3) * Math.PI * 2;
-        _q1.setFromAxisAngle(_rotorZ, ang);
-        _v1.set(x, y, z + r * 0.035);
-        _v2.set(innerR, innerChord, innerChord);
+        for (const im of bk.shrouds) im.setMatrixAt(k, _m1);
+        // fan_hub: spinner + beacon spins with the blades (old 1.25x hub spin).
+        _q1.setFromAxisAngle(_rotorZ, angle * 1.25);
         _m1.compose(_v1, _q1, _v2);
-        rt.inner.setMatrixAt(k * 3 + a, _m1);
+        for (const im of bk.hubs) im.setMatrixAt(k, _m1);
+        // Additive swept-arc danger disc rotates with the blade root angle.
+        _q1.setFromAxisAngle(_rotorZ, angle);
+        _v1.set(x, y, z + r * 0.045);
+        _v2.set(r * 1.04, r * 1.04, 1);
+        _m1.compose(_v1, _q1, _v2);
+        bk.disc.setMatrixAt(k, _m1);
       }
-      // Spinner hub rotates with the blades.
-      _q1.setFromAxisAngle(_rotorZ, angle * 1.25);
-      _v1.set(x, y, z);
-      _v2.set(r * 0.2, r * 0.2, r * 0.17);
-      _m1.compose(_v1, _q1, _v2);
-      rt.hubs.setMatrixAt(k, _m1);
-      // Shroud ring + pylon struts stay aligned with the fan plane.
-      _q1.identity();
-      _v1.set(x, y, z);
-      _v2.set(r * 1.035, r * 1.035, r * 1.035);
-      _m1.compose(_v1, _q1, _v2);
-      rt.shroud.setMatrixAt(k, _m1);
-      // Glowing spinner core at the front boss.
-      _v1.set(x, y, z + r * 0.325);
-      _v2.set(r * 0.075, r * 0.075, r * 0.1);
-      _m1.compose(_v1, _q1, _v2);
-      rt.cores.setMatrixAt(k, _m1);
-      // Additive swept-arc danger disc rotates with the blade root angle.
-      _q1.setFromAxisAngle(_rotorZ, angle);
-      _v1.set(x, y, z + r * 0.045);
-      _v2.set(r * 1.04, r * 1.04, 1);
-      _m1.compose(_v1, _q1, _v2);
-      rt.disc.setMatrixAt(k, _m1);
+      for (const im of bk.blades) im.instanceMatrix.needsUpdate = true;
+      for (const im of bk.shrouds) im.instanceMatrix.needsUpdate = true;
+      for (const im of bk.hubs) im.instanceMatrix.needsUpdate = true;
+      bk.disc.instanceMatrix.needsUpdate = true;
     }
-    rt.arms.instanceMatrix.needsUpdate = true;
-    rt.inner.instanceMatrix.needsUpdate = true;
-    rt.hubs.instanceMatrix.needsUpdate = true;
-    rt.shroud.instanceMatrix.needsUpdate = true;
-    rt.tips.instanceMatrix.needsUpdate = true;
-    rt.cores.instanceMatrix.needsUpdate = true;
-    rt.disc.instanceMatrix.needsUpdate = true;
   }
 
   // ---- hazard zones ------------------------------------------------------
@@ -5452,34 +5491,34 @@ export class World {
     makeLayer(0.2, 2.1);
   }
   // ============================================== environment v4 systems
-  // Slow airships drifting high over the valley flanks (all maps).
+  // Slow airships drifting high over the valley flanks (all maps). Uses the
+  // Blender airship model (~41 m, nose −Z) instanced per material slot.
   #buildAirships() {
-    const theme = this.theme === "city"
-      ? { shipHull: 0x77879d, shipBelly: 0x2b323d, shipAccent: 0xff5cb0 }
-      : this.theme === "glacier"
-      ? { shipHull: 0xf2fafd, shipBelly: 0x9dc0d4, shipAccent: 0x5fd0ff }
-      : { shipHull: 0xf6e8cb, shipBelly: 0xa5623f, shipAccent: 0xe2502f };
-    const mesh = new THREE.InstancedMesh(
-      makeAirshipGeometry(theme),
-      new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        roughness: this.theme === "city" ? 0.45 : 0.72,
-        metalness: this.theme === "city" ? 0.42 : 0.05,
-      }),
-      2,
-    );
-    mesh.frustumCulled = false;
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mesh.name = "airships";
+    const parts = this.#modelInstances({
+      model: "airship",
+      base: "airships",
+      count: 2,
+      variant: "airship",
+      frustumCulled: false,
+      dynamic: true,
+    });
     const lights = new THREE.InstancedMesh(
-      makeAirshipLightsGeometry(),
-      new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
+      new THREE.OctahedronGeometry(1, 0),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
       8,
     );
+    lights.name = "airship-lights";
+    lights.userData = { asset: "lights", base: "airships" };
     lights.frustumCulled = false;
     lights.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    lights.name = "airship-lights";
-    this.root.add(mesh, lights);
+    const lc = new THREE.Color();
+    const lightCols = [0xff4a4a, 0xfff0c8, 0xff4a4a, 0xffd28a];
+    for (let i = 0; i < 8; i++) {
+      lc.setHex(lightCols[i % 4]);
+      lights.setColorAt(i, lc);
+    }
+    if (lights.instanceColor) lights.instanceColor.needsUpdate = true;
+    for (const m of [...parts, lights]) this.root.add(m);
     const ships = [];
     const defs = [
       { f: 0.3, side: -1, off: 340, alt: 320, phase: 0.4, dir: 1 },
@@ -5494,37 +5533,43 @@ export class World {
         drift: 80 + this.rand() * 60, sway: 24 + this.rand() * 26,
       });
     }
-    this.airships = { mesh, lights, ships };
+    this.airships = { parts, mesh: parts[0], lights, ships, meshes: [...parts, lights] };
   }
 
   #animateAirships() {
     const a = this.airships;
     if (!a) return;
     const t = this.time;
+    const S = _AIRSHIP_SCALE;
     let li = 0;
     for (let i = 0; i < a.ships.length; i++) {
       const s = a.ships[i];
-      const z = s.z0 + Math.sin(t * 0.022 + s.phase) * s.drift * s.dir;
+      const w = t * 0.022 + s.phase;
+      const z = s.z0 + Math.sin(w) * s.drift * s.dir;
       const x = centerX(z) + (s.x - s.cx0) + Math.sin(t * 0.03 + s.phase * 1.7) * s.sway;
       const y = s.y + Math.sin(t * 0.14 + s.phase) * 11 + Math.sin(t * 0.05 + s.phase * 0.6) * 7;
-      const yaw = Math.PI / 2 + Math.sin(t * 0.06 + s.phase) * 0.16;
-      _e1.set(0, yaw, Math.sin(t * 0.19 + s.phase) * 0.035);
+      // Nose −Z faces the path velocity (drift + cross-sway + corridor curve).
+      const vz = Math.cos(w) * s.drift * s.dir * 0.022;
+      const vx = Math.cos(t * 0.03 + s.phase * 1.7) * s.sway * 0.03 + (centerX(z + 0.5) - centerX(z - 0.5)) * vz;
+      const yaw = Math.atan2(-vx, -vz);
+      _e1.set(Math.sin(t * 0.12 + s.phase) * 0.012, yaw, Math.sin(t * 0.19 + s.phase) * 0.035);
       _q1.setFromEuler(_e1);
       _v1.set(x, y, z);
-      _v2.set(1.18, 1.18, 1.18);
+      _v2.set(S, S, S);
       _m1.compose(_v1, _q1, _v2);
-      a.mesh.setMatrixAt(i, _m1);
+      for (const im of a.parts) im.setMatrixAt(i, _m1);
       for (let j = 0; j < 4; j++) {
-        _v3.set(_AIRSHIP_LIGHTS[j][0] * 1.18, _AIRSHIP_LIGHTS[j][1] * 1.18, _AIRSHIP_LIGHTS[j][2] * 1.18).applyQuaternion(_q1).add(_v1);
-        const blink = j === 0 || j === 2 ? 0.35 + 0.95 * (0.5 + 0.5 * Math.sin(t * 2.8 + s.phase * 3 + j * 1.7)) : 0.8;
-        const sz = (j === 1 ? 0.85 : 0.58) * blink;
+        const la = _AIRSHIP_LIGHTS[j];
+        _v3.set(la[0] * S, la[1] * S, la[2] * S).applyQuaternion(_q1).add(_v1);
+        const blink = j === 0 || j === 2 ? 0.35 + 0.95 * (0.5 + 0.5 * Math.sin(t * 2.8 + s.phase * 3 + j * 1.7)) : 0.85;
+        const sz = (j === 1 ? 0.95 : 0.68) * blink;
         _q2.copy(_q1);
         _v2.set(sz, sz, sz);
         _m1.compose(_v3, _q2, _v2);
         a.lights.setMatrixAt(li++, _m1);
       }
     }
-    a.mesh.instanceMatrix.needsUpdate = true;
+    for (const im of a.parts) im.instanceMatrix.needsUpdate = true;
     a.lights.instanceMatrix.needsUpdate = true;
   }
 
@@ -5646,23 +5691,28 @@ export class World {
     cables.name = "gondola-cables";
     this.root.add(cables);
 
-    // 10 slowly gliding cabins (5 per line), instanced body + window glow.
+    // 10 slowly gliding Blender gondola cabins (5 per line), instanced per
+    // material slot; the roof grip sits on the cable anchor and the cabin
+    // hangs below with warm emissive windows.
     const cabinCount = 10;
-    const cabins = new THREE.InstancedMesh(
-      makeGondolaCabinGeometry(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.28 }),
-      cabinCount,
-    );
-    const lights = new THREE.InstancedMesh(
-      makeGondolaLightsGeometry(),
-      new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
-      cabinCount,
-    );
-    cabins.name = "gondola-cabins";
-    lights.name = "gondola-lights";
-    for (const m of [cabins, lights]) {
-      m.frustumCulled = false;
-      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const names = {
+      enamel: "gondola-cabins",
+      emissive: "gondola-lights",
+      metal: "gondola-cabins:metal",
+      dark: "gondola-cabins:dark",
+      warning: "gondola-cabins:warning",
+    };
+    const cabinParts = this.#modelInstances({
+      model: "gondola",
+      base: "gondola-cabins",
+      count: cabinCount,
+      variant: "gondola",
+      nameOf: (slot) => names[slot] || `gondola-cabins:${slot}`,
+      frustumCulled: false,
+    });
+    const cabins = cabinParts.find((m) => m.userData.slot === "enamel");
+    const lights = cabinParts.find((m) => m.userData.slot === "emissive");
+    for (const m of cabinParts) {
       this.root.add(m);
     }
     const cabinCols = [0xc93b34, 0xe0a832, 0x2f78b8, 0x3c9a6c];
@@ -5679,12 +5729,12 @@ export class World {
         lineIdx,
         t0: (def.t0 + slot / perLine + rand() * 0.02) % 1,
         speed: def.speed * (0.86 + rand() * 0.28),
-        scale: 1.85 + rand() * 0.16,
+        scale: 1.62 + rand() * 0.16,
         phase: rand() * Math.PI * 2,
       });
     }
     if (cabins.instanceColor) cabins.instanceColor.needsUpdate = true;
-    this.gondolas = { pylons, cables, cabins, lights, lines, cabinList };
+    this.gondolas = { pylons, cables, cabins, lights, parts: cabinParts, lines, cabinList };
 
     // Avalanche fences on steep flank benches.
     const fenceCount = 30;
@@ -5772,18 +5822,18 @@ export class World {
       const sag = 6 + spanLen * 0.022;
       const cx = THREE.MathUtils.lerp(a.x, b.x, lt);
       const cz = THREE.MathUtils.lerp(a.z, b.z, lt);
-      const cy = THREE.MathUtils.lerp(a.top, b.top, lt) + 0.4 - sag * Math.sin(Math.PI * lt);
+      // Cable height at lt; the model pivot is the roof grip / cable clamp.
+      const cy = THREE.MathUtils.lerp(a.top, b.top, lt) + 1.2 - sag * Math.sin(Math.PI * lt);
       const sc = c.scale;
-      _e1.set(0, 0, Math.sin(t * 0.9 + c.phase) * 0.035);
+      // Swing about the grip (no pivot offset needed).
+      _e1.set(Math.sin(t * 0.7 + c.phase * 1.3) * 0.022, 0, Math.sin(t * 0.9 + c.phase) * 0.05);
       _q1.setFromEuler(_e1);
-      _v1.set(cx, cy - 3.5 * sc, cz);
+      _v1.set(cx, cy - 0.08, cz);
       _v2.set(sc, sc, sc);
       _m1.compose(_v1, _q1, _v2);
-      g.cabins.setMatrixAt(i, _m1);
-      g.lights.setMatrixAt(i, _m1);
+      for (const im of g.parts) im.setMatrixAt(i, _m1);
     }
-    g.cabins.instanceMatrix.needsUpdate = true;
-    g.lights.instanceMatrix.needsUpdate = true;
+    for (const im of g.parts) im.instanceMatrix.needsUpdate = true;
   }
 
   // Glassfall city life: traffic, barges, holo billboards, skybridges, neon.
@@ -5803,23 +5853,26 @@ export class World {
       { road: 40, lane: 4.4, dz: -1 },
     ];
     const vehCount = 60;
-    const vehMesh = new THREE.InstancedMesh(
-      makeVehicleGeometry(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.42 }),
-      vehCount,
-    );
-    const vehLights = new THREE.InstancedMesh(
-      makeVehicleLightsGeometry(),
-      new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false }),
-      vehCount,
-    );
-    vehMesh.name = "city-traffic";
-    vehLights.name = "city-traffic-lights";
-    for (const m of [vehMesh, vehLights]) {
-      m.frustumCulled = false;
-      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      this.root.add(m);
-    }
+    const carNames = {
+      enamel: "city-traffic",
+      glass: "city-traffic:glass",
+      rubber: "city-traffic:rubber",
+      dark: "city-traffic:dark",
+      metal: "city-traffic:metal",
+      lamp: "city-traffic-lights",
+      tail: "city-traffic-lights:tail",
+    };
+    const vehParts = this.#modelInstances({
+      model: "city_car",
+      base: "city-traffic",
+      count: vehCount,
+      variant: "car",
+      nameOf: (slot) => carNames[slot] || `city-traffic:${slot}`,
+      frustumCulled: false,
+    });
+    const vehMesh = vehParts.find((m) => m.userData.slot === "enamel");
+    const vehLights = vehParts.find((m) => m.userData.slot === "lamp");
+    for (const m of vehParts) this.root.add(m);
     const paint = [0xe8e8e8, 0xc93a34, 0x2f5f9e, 0x3b8f8a, 0xd8a932, 0x3a414c, 0x9aa6b4, 0x8a4bb0];
     const vehicles = [];
     for (let i = 0; i < vehCount; i++) {
@@ -5830,29 +5883,36 @@ export class World {
         road: lane.road, lane: lane.lane, dz: lane.dz,
         s0: ((slot + rand() * 0.7) / 15) * spanZ,
         speed: 19 + rand() * 15 - (truck ? 3 : 0),
-        sx: truck ? 1.4 : 1.16 + rand() * 0.08,
-        sy: truck ? 1.78 : 1.08 + rand() * 0.08,
-        sz: truck ? 2.5 : 1.14 + rand() * 0.2,
+        sx: truck ? 1.3 : 1.15 + rand() * 0.07,
+        sy: truck ? 1.3 : 1.04 + rand() * 0.06,
+        sz: truck ? 1.72 : 1.12 + rand() * 0.11,
       };
       vehicles.push(v);
       col.setHex(paint[Math.floor(rand() * paint.length)]);
       vehMesh.setColorAt(i, col);
     }
     if (vehMesh.instanceColor) vehMesh.instanceColor.needsUpdate = true;
-    this.traffic = { mesh: vehMesh, lights: vehLights, vehicles, zTop, zBot, spanZ };
+    this.traffic = { parts: vehParts, mesh: vehMesh, lights: vehLights, vehicles, zTop, zBot, spanZ };
 
-    // ---- River barges with wakes + lights.
+    // ---- River boats with wakes + lights (Blender river_boat model).
     const bargeCount = 8;
-    const barges = new THREE.InstancedMesh(
-      makeBargeGeometry(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25 }),
-      bargeCount,
-    );
-    const bLights = new THREE.InstancedMesh(
-      makeBargeLightsGeometry(),
-      new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false }),
-      bargeCount,
-    );
+    const boatNames = {
+      enamel: "city-barges",
+      wood: "city-barges:wood",
+      dark: "city-barges:dark",
+      emissive: "city-barge-lights",
+      warning: "city-barges:warning",
+    };
+    const boatParts = this.#modelInstances({
+      model: "river_boat",
+      base: "city-barges",
+      count: bargeCount,
+      variant: "boat",
+      nameOf: (slot) => boatNames[slot] || `city-barges:${slot}`,
+      frustumCulled: false,
+    });
+    const barges = boatParts.find((m) => m.userData.slot === "enamel");
+    const bLights = boatParts.find((m) => m.userData.slot === "emissive");
     const bTop = zTop - 300, bBot = zBot + 700;
     const bSpan = bTop - bBot;
     const wakeTex = makeWakeTexture();
@@ -5864,26 +5924,30 @@ export class World {
       blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false, fog: false,
     });
     const wakes = new THREE.InstancedMesh(wakeGeo, wakeMat, bargeCount);
-    barges.name = "city-barges";
-    bLights.name = "city-barge-lights";
     wakes.name = "city-barge-wakes";
-    for (const m of [barges, bLights, wakes]) {
+    wakes.userData = { asset: "fx", base: "city-barges" };
+    for (const m of [...boatParts, wakes]) {
       m.frustumCulled = false;
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.root.add(m);
     }
     wakes.renderOrder = 2;
+    // Subtle per-boat hull livery variation (instanceColor on enamel only).
+    const boatTints = [0xffffff, 0xfff1dc, 0xe4f0ff, 0xffe6dd, 0xf0fff2];
     const bargeList = [];
     for (let i = 0; i < bargeCount; i++) {
+      col.setHex(boatTints[i % boatTints.length]);
+      barges.setColorAt(i, col);
       bargeList.push({
         s0: ((i + 0.2 + rand() * 0.5) / bargeCount) * bSpan,
         speed: 5.5 + rand() * 3.2,
         lateral: (rand() - 0.5) * 13,
-        len: 1.32 + rand() * 0.28,
+        len: 1.14 + rand() * 0.24,
         phase: rand() * Math.PI * 2,
       });
     }
-    this.barges = { mesh: barges, lights: bLights, wakes, list: bargeList, top: bTop, bot: bBot, span: bSpan };
+    if (barges.instanceColor) barges.instanceColor.needsUpdate = true;
+    this.barges = { parts: boatParts, mesh: barges, lights: bLights, wakes, list: bargeList, top: bTop, bot: bBot, span: bSpan };
 
     // ---- Holographic billboards + projector beams on tower clusters.
     const tall = spots.slice().sort((a, b) => b.h - a.h);
@@ -6041,16 +6105,15 @@ export class World {
       const z = v.dz < 0 ? tr.zTop - s : tr.zBot + s;
       const slope = (this.#cityRiverX(z + 12) - this.#cityRiverX(z - 12)) / 24;
       const x = this.#cityRiverX(z) + v.road + v.lane;
-      _e1.set(0, Math.atan2(slope * v.dz, v.dz), 0);
+      // city_car nose is −Z: face the velocity vector (slope·dz, dz).
+      _e1.set(0, Math.atan2(-slope * v.dz, -v.dz), 0);
       _q1.setFromEuler(_e1);
       _v1.set(x, heightAt(x, z) + 1.45, z);
       _v2.set(v.sx, v.sy, v.sz);
       _m1.compose(_v1, _q1, _v2);
-      tr.mesh.setMatrixAt(i, _m1);
-      tr.lights.setMatrixAt(i, _m1);
+      for (const im of tr.parts) im.setMatrixAt(i, _m1);
     }
-    tr.mesh.instanceMatrix.needsUpdate = true;
-    tr.lights.instanceMatrix.needsUpdate = true;
+    for (const im of tr.parts) im.instanceMatrix.needsUpdate = true;
   }
 
   #animateBarges() {
@@ -6063,24 +6126,29 @@ export class World {
       if (s < 0) s += b.span;
       const z = b.top - s;
       const slope = (this.#cityRiverX(z + 12) - this.#cityRiverX(z - 12)) / 24;
-      const x = this.#cityRiverX(z) + q.lateral + Math.sin(t * 0.08 + q.phase) * 1.5;
-      const y = heightAt(this.#cityRiverX(z), z) + 0.86;
-      const yaw = Math.atan2(-slope, -1) + Math.sin(t * 0.06 + q.phase) * 0.015;
-      _e1.set(0, yaw, 0);
+      const rx = this.#cityRiverX(z);
+      const x = rx + q.lateral + Math.sin(t * 0.08 + q.phase) * 1.5;
+      const y = heightAt(rx, z) + 1.03 + Math.sin(t * 0.9 + q.phase) * 0.06;
+      // river_boat bow is −Z; yaw faces the down-river velocity (−slope, −1).
+      const yaw = Math.atan2(slope, 1) + Math.sin(t * 0.06 + q.phase) * 0.015;
+      const roll = Math.sin(t * 0.7 + q.phase) * 0.025;
+      const pitch = Math.sin(t * 0.5 + q.phase * 1.4) * 0.012;
+      _e1.set(pitch, yaw, roll);
       _q1.setFromEuler(_e1);
       _v1.set(x, y, z);
       _v2.set(q.len, q.len, q.len);
       _m1.compose(_v1, _q1, _v2);
-      b.mesh.setMatrixAt(i, _m1);
-      b.lights.setMatrixAt(i, _m1);
-      const wl = 36 + q.len * 11;
-      _v3.set(0, 0.35, -8.5 * q.len - wl * 0.5).applyQuaternion(_q1).add(_v1);
-      _v2.set(14 * q.len, 1, wl);
+      for (const im of b.parts) im.setMatrixAt(i, _m1);
+      // Soft V-wake trails behind the transom (+Z local): yaw-only frame.
+      _e1.set(0, yaw, 0);
+      _q1.setFromEuler(_e1);
+      const wl = 30 + q.len * 10;
+      _v3.set(0, 0.32, 7.0 * q.len + wl * 0.5).applyQuaternion(_q1).add(_v1);
+      _v2.set(12 * q.len, 1, wl);
       _m1.compose(_v3, _q1, _v2);
       b.wakes.setMatrixAt(i, _m1);
     }
-    b.mesh.instanceMatrix.needsUpdate = true;
-    b.lights.instanceMatrix.needsUpdate = true;
+    for (const im of b.parts) im.instanceMatrix.needsUpdate = true;
     b.wakes.instanceMatrix.needsUpdate = true;
   }
 

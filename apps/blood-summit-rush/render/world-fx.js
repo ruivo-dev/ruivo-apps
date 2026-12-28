@@ -56,125 +56,12 @@ function xf(px = 0, py = 0, pz = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz =
 // Sculpted swept/airfoil blade: local x 0..1 (hub -> tip), chord in y,
 // thickness in z, baked vertex colours for metal/stone body + painted warning
 // bands near the tip. 11 span stations x 6-point closed airfoil ring.
-export function makeRotorBladeGeometry(theme) {
-  const cDark = new THREE.Color(theme.dark);
-  const cMetal = new THREE.Color(theme.metal);
-  const cLight = cMetal.clone().lerp(new THREE.Color(0xffffff), 0.4);
-  const cBand = new THREE.Color(theme.accent);
-  const cBand2 = new THREE.Color(theme.accent2);
-  const stations = [0, 0.07, 0.17, 0.3, 0.44, 0.58, 0.71, 0.81, 0.89, 0.95, 1.0];
-  const ring = [
-    [0.5, 0.0], [0.27, 0.42], [-0.15, 0.34], [-0.5, 0.0], [-0.15, -0.3], [0.27, -0.4],
-  ];
-  const pos = [];
-  const col = [];
-  const idx = [];
-  const tmp = new THREE.Color();
-  const R = ring.length;
-  for (let s = 0; s < stations.length; s++) {
-    const x = stations[s];
-    const chord = (0.24 + 0.86 * Math.sin(Math.min(1, x * 3.0) * Math.PI * 0.5)) * (1 - 0.76 * Math.pow(x, 2.3));
-    const thick = chord * 0.5 * (1 - 0.32 * x);
-    const twist = 0.52 * (1 - x) - 0.22 * x;
-    const sweep = -0.13 * x * x;
-    const ct = Math.cos(twist), st = Math.sin(twist);
-    if (x < 0.12) tmp.copy(cDark).lerp(cMetal, (x / 0.12) * 0.65);
-    else if (x < 0.62) tmp.copy(cMetal);
-    else if (x < 0.70) tmp.copy(cMetal).lerp(cLight, (x - 0.62) / 0.08);
-    else if (x < 0.86) tmp.copy(cBand);
-    else if (x < 0.92) tmp.copy(cBand2);
-    else tmp.copy(cBand).lerp(cLight, 0.2);
-    for (let j = 0; j < R; j++) {
-      const u = ring[j][0], v = ring[j][1];
-      const cu = u * chord;
-      const cv = v * thick;
-      const y = cu * ct - cv * st + sweep;
-      const z = cu * st + cv * ct;
-      pos.push(x, y, z);
-      const shade = 0.8 + 0.26 * (v + 0.4);
-      col.push(tmp.r * shade, tmp.g * shade, tmp.b * shade);
-    }
-  }
-  for (let s = 0; s < stations.length - 1; s++) {
-    for (let j = 0; j < R; j++) {
-      const a = s * R + j;
-      const b = s * R + ((j + 1) % R);
-      const c = a + R;
-      const d = b + R;
-      idx.push(a, b, c, b, d, c);
-    }
-  }
-  const addCap = (stationIdx, x, front) => {
-    const base = stationIdx * R;
-    const ci = pos.length / 3;
-    pos.push(x, -0.13 * x * x, 0);
-    const cc = front ? cBand : cDark;
-    col.push(cc.r, cc.g, cc.b);
-    for (let j = 0; j < R; j++) {
-      const a = base + j;
-      const b = base + ((j + 1) % R);
-      if (front) idx.push(ci, a, b);
-      else idx.push(ci, b, a);
-    }
-  };
-  addCap(0, 0, false);
-  addCap(stations.length - 1, 1, true);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-  geo.setIndex(idx);
-  geo.computeVertexNormals();
-  return geo;
-}
 
 // Detailed turbine hub / spinner nacelle. Unit radius ~1 (scaled r*0.2),
 // axis along +z, with blade-root sockets, trim ring and glowing spinner boss.
-export function makeRotorHubGeometry(theme) {
-  const dark = new THREE.Color(theme.dark);
-  const metal = new THREE.Color(theme.metal);
-  const accent = new THREE.Color(theme.accent);
-  const parts = [];
-  const add = (geo, color, matrix) => parts.push({ geo, color, matrix });
-  const back = new THREE.CylinderGeometry(0.9, 1.0, 1.5, 12, 1);
-  add(back, dark.clone().lerp(metal, 0.5).getHex(), xf(0, 0, -0.2, Math.PI / 2, 0, 0));
-  const mid = new THREE.CylinderGeometry(1.0, 0.9, 0.55, 12, 1);
-  add(mid, metal.getHex(), xf(0, 0, 0.6, Math.PI / 2, 0, 0));
-  const spinner = new THREE.ConeGeometry(0.9, 1.0, 12, 1);
-  add(spinner, dark.clone().lerp(metal, 0.72).getHex(), xf(0, 0, 1.38, Math.PI / 2, 0, 0));
-  add(new THREE.TorusGeometry(1.02, 0.09, 4, 12), accent.getHex(), xf(0, 0, 0.78));
-  const boss = new THREE.SphereGeometry(0.3, 6, 4);
-  add(boss, accent.getHex(), xf(0, 0, 1.9));
-  for (let k = 0; k < 6; k++) {
-    const a = (k / 6) * TAU;
-    add(new THREE.BoxGeometry(0.34, 0.28, 0.42), dark.getHex(), xf(Math.cos(a) * 0.94, Math.sin(a) * 0.94, 0.42, 0, 0, a));
-  }
-  const geo = mergeParts(parts);
-  geo.computeVertexNormals();
-  return geo;
-}
 
 // Engineered turbine shroud: thin outer ring + 4 radial pylon struts + rim
 // mounts, lying in the XY plane (same plane as the blades).
-export function makeRotorShroudGeometry(theme) {
-  const dark = new THREE.Color(theme.dark);
-  const metal = new THREE.Color(theme.metal);
-  const accent = new THREE.Color(theme.accent);
-  const parts = [];
-  parts.push({ geo: new THREE.TorusGeometry(1.03, 0.032, 4, 30), color: metal.getHex() });
-  parts.push({ geo: new THREE.TorusGeometry(1.03, 0.018, 3, 30), color: accent.getHex(), matrix: xf(0, 0, 0.055) });
-  for (let k = 0; k < 4; k++) {
-    const a = Math.PI / 4 + (k / 4) * TAU;
-    parts.push({
-      geo: new THREE.BoxGeometry(0.72, 0.05, 0.06),
-      color: dark.clone().lerp(metal, 0.45).getHex(),
-      matrix: xf(Math.cos(a) * 0.6, Math.sin(a) * 0.6, 0, 0, 0, a),
-    });
-    parts.push({ geo: new THREE.BoxGeometry(0.14, 0.13, 0.11), color: accent.getHex(), matrix: xf(Math.cos(a) * 1.0, Math.sin(a) * 1.0, 0, 0, 0, a) });
-  }
-  const geo = mergeParts(parts);
-  geo.computeVertexNormals();
-  return geo;
-}
 
 // Additive danger disc: outer rim glow + 3 swept trailing arc sectors aligned
 // to the blade roots + faint inner swirl. Unit radius 1, XY plane; the
@@ -240,106 +127,13 @@ export function makeFanDiscMaterial(theme) {
 }
 
 // ================================================================== AIRSHIPS
-export function makeAirshipGeometry(theme) {
-  const hull = new THREE.Color(theme.shipHull);
-  const belly = new THREE.Color(theme.shipBelly);
-  const accent = new THREE.Color(theme.shipAccent);
-  const dark = new THREE.Color(0x2b303a);
-  const parts = [];
-  // Envelope ellipsoid, vertex-gradient hull → belly with an equator stripe.
-  const env = new THREE.SphereGeometry(1, 16, 9);
-  env.scale(15, 4.6, 4.6);
-  const p = env.attributes.position;
-  const colors = new Float32Array(p.count * 3);
-  const c = new THREE.Color();
-  for (let i = 0; i < p.count; i++) {
-    const y = p.getY(i), x = p.getX(i);
-    const ny = y / 4.6;
-    c.copy(hull).lerp(belly, THREE.MathUtils.clamp(-ny, 0, 1) * 0.9);
-    if (Math.abs(ny) < 0.1 && x > -11 && x < 11) c.lerp(accent, 0.75);
-    colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
-  }
-  env.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  parts.push({ geo: env, color: 0xffffff, keepColor: true });
-  // Tail fins (4) + nose cap + gondola + engine pods.
-  for (let k = 0; k < 4; k++) {
-    const a = Math.PI / 4 + (k / 4) * TAU;
-    parts.push({
-      geo: new THREE.BoxGeometry(4.0, 3.2, 0.22),
-      color: accent.getHex(),
-      matrix: xf(-13.2, Math.sin(a) * 2.6, Math.cos(a) * 2.6, a, 0, 0, 1, 1, 1),
-    });
-  }
-  const nose = new THREE.ConeGeometry(1.6, 2.2, 10, 1);
-  parts.push({ geo: nose, color: accent.getHex(), matrix: xf(15.6, 0, 0, 0, 0, -Math.PI / 2) });
-  const g = new THREE.BoxGeometry(5.4, 1.5, 2.0);
-  parts.push({ geo: g, color: dark.getHex(), matrix: xf(0.8, -5.5, 0) });
-  parts.push({ geo: new THREE.BoxGeometry(2.2, 0.9, 1.6), color: hull.clone().lerp(accent, 0.35).getHex(), matrix: xf(2.8, -6.5, 0) });
-  for (const sz of [-3.1, 3.1]) {
-    const pod = new THREE.CylinderGeometry(0.62, 0.62, 2.4, 8, 1);
-    parts.push({ geo: pod, color: dark.getHex(), matrix: xf(-1.5, -2.1, sz, 0, 0, Math.PI / 2) });
-  }
-  // Small strut between envelope and gondola.
-  for (const sx of [-1.4, 1.8]) {
-    parts.push({ geo: new THREE.BoxGeometry(0.3, 1.2, 0.3), color: dark.getHex(), matrix: xf(sx, -4.5, 0) });
-  }
-  // mergeParts ignores baked vertex colours, so blend env separately below.
-  const rest = mergeParts(parts.slice(1));
-  return mergeTwoColored(env, rest);
-}
 
-function mergeTwoColored(a, b) {
-  const pa = a.index ? a.toNonIndexed() : a;
-  const pos = new Float32Array((pa.attributes.position.array.length + b.attributes.position.array.length));
-  pos.set(pa.attributes.position.array, 0);
-  pos.set(b.attributes.position.array, pa.attributes.position.array.length);
-  const col = new Float32Array(pos.length);
-  col.set(pa.attributes.color.array, 0);
-  col.set(b.attributes.color.array, pa.attributes.position.array.length);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
-  geo.computeVertexNormals();
-  if (pa !== a) pa.dispose();
-  a.dispose();
-  b.dispose();
-  return geo;
-}
 
 // 4 beacon lights per airship: nose, top, tail, gondola.
-export function makeAirshipLightsGeometry() {
-  return mergeParts([
-    { geo: new THREE.OctahedronGeometry(1, 0), color: 0xff4a4a, matrix: xf(15.8, 0.6, 0) },
-    { geo: new THREE.OctahedronGeometry(1, 0), color: 0xfff0c8, matrix: xf(4, 4.9, 0) },
-    { geo: new THREE.OctahedronGeometry(1, 0), color: 0xff4a4a, matrix: xf(-16.2, 1.4, 0) },
-    { geo: new THREE.OctahedronGeometry(1, 0), color: 0xffd28a, matrix: xf(3.4, -6.4, 0) },
-  ]);
-}
 
 // ================================================================ ALPINE KIT
 // Gondola cabin: body (tinted per instance), roof, hanger arm, window band.
-export function makeGondolaCabinGeometry() {
-  const body = 0xf2f2f2;
-  const dark = 0x2a313b;
-  const parts = [
-    { geo: new THREE.BoxGeometry(2.6, 2.2, 3.2), color: body, matrix: xf(0, 0, 0) },
-    { geo: new THREE.BoxGeometry(2.9, 0.36, 3.5), color: dark, matrix: xf(0, 1.24, 0) },
-    { geo: new THREE.BoxGeometry(2.3, 1.05, 3.34), color: 0x5b6b7c, matrix: xf(0, 0.32, 0) },
-    { geo: new THREE.BoxGeometry(0.32, 2.2, 0.32), color: dark, matrix: xf(0, 2.45, 0) },
-    { geo: new THREE.BoxGeometry(0.5, 0.42, 1.2), color: dark, matrix: xf(0, 3.5, 0) },
-    { geo: new THREE.BoxGeometry(1.6, 0.24, 1.6), color: dark, matrix: xf(0, -1.24, 0) },
-  ];
-  const geo = mergeParts(parts);
-  geo.computeVertexNormals();
-  return geo;
-}
 
-export function makeGondolaLightsGeometry() {
-  return mergeParts([
-    { geo: new THREE.BoxGeometry(0.08, 0.6, 2.7), color: 0xfff2c4, matrix: xf(1.33, 0.32, 0) },
-    { geo: new THREE.BoxGeometry(0.08, 0.6, 2.7), color: 0xfff2c4, matrix: xf(-1.33, 0.32, 0) },
-  ]);
-}
 
 // Lift pylon: unit-height steel tower with a cross-arm spanning x, braces,
 // two pulley blocks and a warning beacon cap. Scaled per placement.
@@ -399,69 +193,11 @@ export function makeCairnGeometry(palette) {
   return geo;
 }
 
-// ================================================================== CITY KIT
 // Low-poly car/van (forward +z, ground at y=0), vertex-coloured white body
 // so per-instance colours tint the paint while glass/roof stay dark.
-export function makeVehicleGeometry() {
-  const glass = 0x1b2430;
-  const trim = 0x2c333d;
-  const body = 0xffffff;
-  const parts = [
-    { geo: new THREE.BoxGeometry(2.25, 0.95, 4.6), color: body, matrix: xf(0, 0.9, 0) },
-    { geo: new THREE.BoxGeometry(1.95, 0.78, 2.25), color: glass, matrix: xf(0, 1.74, -0.25) },
-    { geo: new THREE.BoxGeometry(2.02, 0.16, 2.45), color: body, matrix: xf(0, 2.12, -0.25) },
-    { geo: new THREE.BoxGeometry(2.0, 0.32, 0.22), color: trim, matrix: xf(0, 0.62, 2.24) },
-    { geo: new THREE.BoxGeometry(2.0, 0.32, 0.22), color: trim, matrix: xf(0, 0.62, -2.24) },
-  ];
-  // Wheels as dark blocks keep the silhouette readable at street distance.
-  for (const sx of [-1.02, 1.02]) for (const sz of [-1.45, 1.45]) {
-    parts.push({ geo: new THREE.BoxGeometry(0.28, 0.62, 0.88), color: trim, matrix: xf(sx, 0.31, sz) });
-  }
-  return mergeParts(parts);
-}
 
-export function makeVehicleLightsGeometry() {
-  const parts = [];
-  for (const sx of [-0.68, 0.68]) {
-    parts.push({ geo: new THREE.PlaneGeometry(0.68, 0.36), color: 0xfff4d6, matrix: xf(sx, 0.98, 2.335) });
-    parts.push({ geo: new THREE.PlaneGeometry(0.68, 0.34), color: 0xff2f3c, matrix: xf(sx, 0.98, -2.335, 0, Math.PI, 0) });
-  }
-  const geo = mergeParts(parts);
-  return geo;
-}
 
-export function makeBargeGeometry() {
-  const hull = 0x38414e;
-  const deck = 0x5d6875;
-  const cabin = 0xd7d9dc;
-  const boxes = [0x9c5c3a, 0x3f7c86, 0xc79a3c, 0x6b4f7c, 0x477a52];
-  const parts = [
-    { geo: new THREE.BoxGeometry(5.4, 1.5, 17), color: hull, matrix: xf(0, 0.75, 0) },
-    { geo: new THREE.BoxGeometry(4.9, 0.3, 16), color: deck, matrix: xf(0, 1.62, 0) },
-    { geo: new THREE.BoxGeometry(3.0, 2.0, 3.4), color: cabin, matrix: xf(0, 2.75, -5.6) },
-    { geo: new THREE.BoxGeometry(2.6, 0.28, 3.8), color: hull, matrix: xf(0, 3.88, -5.6) },
-    { geo: new THREE.BoxGeometry(0.28, 2.2, 0.28), color: hull, matrix: xf(0, 5.0, -6.2) },
-  ];
-  for (let i = 0; i < 5; i++) {
-    const col = boxes[i % boxes.length];
-    const z = -2.8 + i * 2.25;
-    parts.push({ geo: new THREE.BoxGeometry(2.2, 1.15, 2.0), color: col, matrix: xf(i % 2 ? 0.8 : -0.8, 2.35, z) });
-  }
-  const geo = mergeParts(parts);
-  geo.computeVertexNormals();
-  return geo;
-}
 
-export function makeBargeLightsGeometry() {
-  const parts = [];
-  // Cabin window bands both sides + warm deck lamps + red/green nav lights.
-  parts.push({ geo: new THREE.PlaneGeometry(2.8, 0.5), color: 0xffe6a8, matrix: xf(1.52, 2.9, -5.6, 0, Math.PI / 2, 0) });
-  parts.push({ geo: new THREE.PlaneGeometry(2.8, 0.5), color: 0xffe6a8, matrix: xf(-1.52, 2.9, -5.6, 0, -Math.PI / 2, 0) });
-  parts.push({ geo: new THREE.OctahedronGeometry(0.22, 0), color: 0xff3b3b, matrix: xf(2.5, 2.4, 7.6) });
-  parts.push({ geo: new THREE.OctahedronGeometry(0.22, 0), color: 0x3bff8a, matrix: xf(-2.5, 2.4, 7.6) });
-  parts.push({ geo: new THREE.OctahedronGeometry(0.24, 0), color: 0xfff0c0, matrix: xf(0, 6.2, -6.2) });
-  return mergeParts(parts);
-}
 
 // Soft V-wake foam decal behind a barge.
 export function makeWakeTexture() {
