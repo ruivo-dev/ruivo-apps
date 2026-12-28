@@ -1,0 +1,6 @@
+Package {
+    name: "emberwake"
+    version: "0.1.0"
+    entry: "emberwake.boot"
+    ffi: Ffi { symbols: ["reset", "to_menu", "tick"] }
+}
