@@ -304,6 +304,16 @@ Verification: QA 73/73 (0 errors/warnings), Blood 18/18, core-check 29/29.
   QA 73/73.
 - **Docs**: `docs/kagami/9.0-overhaul.md` §3.4 updated.
 
+
+### Demo video
+
+`qa-shots/kagami-9.0-demo.mp4` (47.7 s, 1280×720, H.264/AAC; music-only track
+muxed from the in-game loops) — recorded live in real-time via
+`apps/kagami/dev/demo-video.mjs` (Playwright WebM capture + ffmpeg): title →
+cold-open dialogue → scripted bot combat (petal cast/skill/cast/dash/cleave)
+→ gates → boon draft cycling patrons → Bell Widow intro/P1/P2 → Mirror Thief
+P1 → nine-tailed fox P2 → ending. Poster: `qa-shots/kagami-9.0-demo-poster.png`.
+
 ## 3. Judge loop
 
 Round 1 reports are recorded under `docs/kagami/judging/` (see the
