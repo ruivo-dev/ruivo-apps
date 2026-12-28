@@ -19,7 +19,7 @@ export const REGIONS = [
   },
 ];
 
-export const ENEMY_NAMES = ['INK RAT', 'LANTERN IMP', 'UMBRELLA YOKAI', 'KOI SPIRIT', 'ONI BRUTE', 'NEKOMATA', 'TENGU GALE'];
+export const ENEMY_NAMES = ['KAMAITACHI', 'LANTERN IMP', 'UMBRELLA YOKAI', 'KITSUNE', 'ONI BRUTE', 'BAKENEKO', 'TENGU GALE'];
 
 export const BOSSES = [
   {
@@ -27,7 +27,7 @@ export const BOSSES = [
     moves: ['BELL SWING', 'HOLLOW TOLL', 'RINGING CHARGE', 'BELL BARRAGE', 'DOUBLE TOLL', 'TWIN SWING'],
   },
   {
-    id: 'ink_crane', name: 'THE INK CRANE', sub: 'A STROKE THAT NEVER LANDED', music: 'boss',
+    id: 'ink_crane', name: 'THE INK TENGU', sub: 'A STROKE THAT NEVER LANDED', music: 'boss',
     moves: ['DIVING STROKE', 'WING WAVES', 'FEATHER RAIN', 'INK SWEEP', 'STORM WINGS'],
   },
   {

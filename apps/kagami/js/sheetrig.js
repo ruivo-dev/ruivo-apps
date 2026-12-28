@@ -1,0 +1,385 @@
+// KAGAMI 9.0 actor renderer — CC0 Sengoku Pixel Pack sprite sheets.
+//
+// Drop-in replacement for rig.js: exports the same drawActor(ctx, kind, x, y,
+// pose) contract used by render.js (title banner, hub, run actors, dev tests).
+// If a sheet is still loading (or missing) it falls back to the procedural rig
+// so the game never draws nothing.
+//
+// Sheet provenance: assets/sengoku/ (willYEE, CC0 1.0 Universal; author
+// discloses AI-assisted base images cut/cleaned/aligned into sheets).
+
+import { drawActor as drawFallbackRig } from './rig.js';
+import { SENGOKU_SHEETS } from './art/sengoku-manifest.js';
+
+export const RIG_KINDS = ['hina', 'thief', 'sumi', 'chochin', 'kasa', 'koi', 'oni', 'nekomata', 'tengu', 'bell_widow', 'ink_crane'];
+export const RIG_CLIPS = {
+  hina: ['idle', 'run', 'light1', 'light2', 'light3', 'heavy', 'cleave', 'dashatk', 'cast', 'parry', 'dash', 'hurt', 'flip', 'dead', 'charge'],
+  thief: ['idle', 'run', 'light1', 'light2', 'light3', 'heavy', 'cleave', 'dashatk', 'cast', 'parry', 'dash', 'hurt', 'flip', 'dead', 'charge', 'counter', 'intro', 'tell', 'phaseShift', 'break'],
+  yokai: ['rise', 'chase', 'windup', 'strike', 'recover', 'stun', 'dead'],
+  kasa: ['rise', 'chase', 'windup', 'strike', 'recover', 'stun', 'dead', 'shield', 'guard'],
+  boss: ['intro', 'idle', 'tell', 'strike', 'recover', 'phaseShift', 'break', 'dead'],
+};
+
+// ---------------------------------------------------------------------------
+// Asset registry
+// ---------------------------------------------------------------------------
+const IMGS = {};
+const loaded = {};
+for (const [key, def] of Object.entries(SENGOKU_SHEETS)) {
+  IMGS[key] = { ...def, key, img: null, ready: false, ax: null, ay: null, err: false };
+}
+for (const sh of Object.values(IMGS)) {
+  const img = new Image();
+  img.decoding = 'sync';
+  sh.img = img;
+  img.onload = () => {
+    if (img.naturalWidth <= 0) return;
+    sh.ready = true;
+    if (sh.bx != null) { sh.ax = sh.bx; sh.ay = sh.fy; }
+    loaded[sh.key] = true;
+  };
+  img.onerror = () => { sh.err = true; };
+  img.src = sh.src;
+}
+
+export function preloadSprites(timeout = 9000) {
+  const waits = Object.values(IMGS).map((sh) => new Promise((resolve) => {
+    if (sh.ready || sh.err) return resolve();
+    let done = false;
+    const fin = () => { if (!done) { done = true; resolve(); } };
+    const t = setTimeout(fin, timeout);
+    sh.img.addEventListener('load', () => { clearTimeout(t); fin(); }, { once: true });
+    sh.img.addEventListener('error', () => { clearTimeout(t); fin(); }, { once: true });
+  }));
+  return Promise.all(waits);
+}
+
+export function sheetsReady() {
+  return Object.keys(SENGOKU_SHEETS).every((k) => IMGS[k] && IMGS[k].ready);
+}
+
+// ---------------------------------------------------------------------------
+// Actors
+// ---------------------------------------------------------------------------
+// face: which way the source sheet faces (+1 right, -1 left).
+// scale: integer pixel scale applied to the sheet.
+const ACTORS = {
+  hina: { set: 'miko', face: 1, scale: 1, shadow: 11 },
+  sumi: { set: 'kamaitachi', face: -1, scale: 1, shadow: 13, eliteHue: 238 },
+  chochin: { set: 'chochin', face: -1, scale: 1, shadow: 11, eliteSet: 'chochin_e' },
+  kasa: { set: 'kasa', face: -1, scale: 1, shadow: 9, eliteHue: 246 },
+  koi: { set: 'kitsune', face: -1, scale: 1, shadow: 11, eliteSet: 'kitsune_e' },
+  oni: { set: 'oni', face: -1, scale: 1, shadow: 13, eliteSet: 'oni_e' },
+  nekomata: { set: 'bakeneko', face: -1, scale: 1, shadow: 13, eliteHue: 250 },
+  tengu: { set: 'tengu', face: -1, scale: 1, shadow: 13, eliteHue: 205 },
+  bell_widow: { set: 'jorogumo', face: -1, scale: 2, shadow: 34, boss: true },
+  ink_crane: { set: 'daitengu', face: -1, scale: 1, shadow: 22, boss: true },
+  thief: { set: 'tamamo_h', setP2: 'tamamo_f', face: -1, scale: 1, shadow: 18, boss: true },
+  kiku: { set: 'kitsune_e', face: -1, scale: 1, shadow: 11 },
+};
+
+// Boss moveId -> which attack sheet carries the wind-up (tell) and strike.
+const BOSS_MOVES = {
+  bell_widow: { 0: 'attack', 1: 'attack', 2: 'attack', 3: 'attack', 4: 'attack', 5: 'attack' },
+  ink_crane: { 0: 'attack_a', 1: 'attack_b', 2: 'special', 3: 'attack_a', 4: 'special', 5: 'special' },
+  thief: { 0: 'attack_a', 1: 'attack_a', 2: 'attack_b', 3: 'idle', 4: 'attack_a', 5: 'special' },
+};
+
+const OFFHAND = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+
+// Per-frame white silhouette cache (hit flash) and transformed sheet caches.
+const _flashCache = new Map();
+const _tintCache = new Map();
+const _inkCache = new Map();
+
+function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+
+function loopFrame(sh, t) {
+  const f = Math.floor((t || 0) * sh.fps) % sh.frames;
+  return f < 0 ? 0 : f;
+}
+function progressFrame(sh, t, dur, from = 0) {
+  const u = dur > 0 ? clamp01(t / dur) : 0;
+  const n = Math.max(1, sh.frames - from);
+  return Math.min(sh.frames - 1, from + Math.min(n - 1, Math.floor(u * n)));
+}
+
+// Anchor (feet / body column) of a mob or boss sheet, derived from its idle
+// sheet's first frame: bottom-most opaque pixels define the ground contact.
+function charAnchor(setName) {
+  const idle = IMGS[`${setName}_idle`];
+  if (!idle) return { ax: 0, ay: 0 };
+  if (idle.ax != null) return idle;
+  if (!idle.ready) return null;
+  const c = OFFHAND(idle.cw, idle.ch);
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingEnabled = false;
+  g.drawImage(idle.img, 0, 0, idle.cw, idle.ch, 0, 0, idle.cw, idle.ch);
+  let data;
+  try { data = g.getImageData(0, 0, idle.cw, idle.ch).data; } catch { idle.ax = idle.cw / 2; idle.ay = idle.ch - 2; return idle; }
+  const w = idle.cw, h = idle.ch;
+  const rowOpaque = new Array(h).fill(0);
+  let bottom = -1;
+  for (let y = h - 1; y >= 0 && bottom < 0; y--) {
+    let cnt = 0;
+    for (let x = 0; x < w; x++) if (data[(y * w + x) * 4 + 3] > 24) cnt++;
+    if (cnt >= 2) bottom = y;
+  }
+  if (bottom < 0) { idle.ax = w / 2; idle.ay = h - 2; return idle; }
+  const top = Math.max(0, bottom - 4);
+  let sx = 0, n = 0;
+  for (let y = top; y <= bottom; y++) {
+    for (let x = 0; x < w; x++) {
+      if (data[(y * w + x) * 4 + 3] > 24) { sx += x; n++; }
+    }
+  }
+  idle.ax = n ? Math.round(sx / n) + 0.5 : w / 2;
+  idle.ay = bottom + 1;
+  return idle;
+}
+
+// Cached full-sheet transform (elite hue shift / ink form).
+function transformedSheet(sh, kind, mode) {
+  const cache = mode === 'ink' ? _inkCache : _tintCache;
+  const ck = `${kind}:${mode}:${sh.key}`;
+  let hit = cache.get(ck);
+  if (hit) return hit;
+  const c = OFFHAND(sh.img.naturalWidth || sh.cw * sh.frames, sh.img.naturalHeight || sh.ch);
+  const g = c.getContext('2d', { willReadFrequently: mode === 'ink' });
+  g.imageSmoothingEnabled = false;
+  if (mode === 'ink') {
+    g.drawImage(sh.img, 0, 0);
+    try {
+      const id = g.getImageData(0, 0, c.width, c.height);
+      const d = id.data;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] < 8) continue;
+        const r = d[i], gg = d[i + 1], b = d[i + 2];
+        if (r > 62 && r > gg * 1.34 && r > b * 1.28) {
+          // vermilion / maroon cloth -> deep indigo-violet, keeping shading
+          d[i] = Math.min(255, r * 0.42 + 24);
+          d[i + 1] = Math.min(255, gg * 0.55 + 16);
+          d[i + 2] = Math.min(255, r * 0.58 + 46);
+        } else if (r > 130 && r > b * 1.62 && gg > b * 1.38) {
+          // gold / warm trim -> jade / moon-teal
+          d[i] = Math.min(255, r * 0.34);
+          d[i + 1] = Math.min(255, gg * 0.92);
+          d[i + 2] = Math.min(255, b * 0.75 + 70);
+        }
+      }
+      g.putImageData(id, 0, 0);
+    } catch { /* tainted canvas: plain sheet */ }
+  } else {
+    // elite hue shift (cursed violet / jade variants for kinds without a pack colourway)
+    const hue = mode === 'elite' ? (ACTORS[kind].eliteHue || 230) : 230;
+    try {
+      g.filter = `hue-rotate(${hue}deg) saturate(1.18) brightness(0.96)`;
+      g.drawImage(sh.img, 0, 0);
+      g.filter = 'none';
+    } catch { g.drawImage(sh.img, 0, 0); }
+  }
+  cache.set(ck, c);
+  return c;
+}
+
+function flashFrame(sh, frame) {
+  const key = `${sh.key}:${frame}`;
+  let hit = _flashCache.get(key);
+  if (hit) return hit;
+  const c = OFFHAND(sh.cw, sh.ch);
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.drawImage(sh.img, frame * sh.cw, 0, sh.cw, sh.ch, 0, 0, sh.cw, sh.ch);
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = '#fff4e2';
+  g.fillRect(0, 0, sh.cw, sh.ch);
+  _flashCache.set(key, c);
+  return c;
+}
+
+// ---------------------------------------------------------------------------
+// Clip -> sheet + frame
+// ---------------------------------------------------------------------------
+function pick(kind, pose) {
+  const def = ACTORS[kind];
+  if (!def) return null;
+  const clip = pose.clip || 'idle';
+  const t = pose.t || 0;
+  const dur = pose.dur || 0;
+  const time = pose.time || 0;
+  const shOf = (set, anim) => IMGS[`${set}_${anim}`] || IMGS[`${set}_idle`];
+
+  if (kind === 'hina') {
+    switch (clip) {
+      case 'run': return { sh: IMGS.miko_walk, f: loopFrame(IMGS.miko_walk, t) };
+      case 'light1': case 'light2': case 'light3': case 'heavy': case 'cleave':
+        return { sh: IMGS.miko_attack, f: progressFrame(IMGS.miko_attack, t, dur || 0.28) };
+      case 'dashatk': case 'dash': case 'flip':
+        return { sh: IMGS.miko_dash, f: progressFrame(IMGS.miko_dash, t, dur || 0.16) };
+      case 'cast':
+        return { sh: IMGS.miko_cast, f: progressFrame(IMGS.miko_cast, t, dur || 0.24) };
+      case 'parry':
+        return { sh: IMGS.miko_block, f: progressFrame(IMGS.miko_block, t, dur || 0.28) };
+      case 'hurt':
+        return { sh: IMGS.miko_hurt, f: Math.min(IMGS.miko_hurt.frames - 1, Math.floor(clamp01(t / (dur || 0.3)) * IMGS.miko_hurt.frames)) };
+      case 'dead':
+        return { sh: IMGS.miko_death, f: progressFrame(IMGS.miko_death, t, dur || 0.8) };
+      case 'charge':
+        return { sh: IMGS.miko_attack, f: 0 };
+      default:
+        return { sh: IMGS.miko_idle, f: loopFrame(IMGS.miko_idle, t || time) };
+    }
+  }
+
+  // Yokai share the pack's mob layout: idle / move / attack / hurt / death.
+  if (!def.boss) {
+    const set = (pose.elite && def.eliteSet) ? def.eliteSet : def.set;
+    switch (clip) {
+      case 'rise':
+        return { sh: shOf(set, 'idle'), f: loopFrame(shOf(set, 'idle'), t || time) };
+      case 'chase': {
+        const mv = shOf(set, 'move') || shOf(set, 'idle');
+        return { sh: mv, f: loopFrame(mv, t || time) };
+      }
+      case 'windup': {
+        const at = shOf(set, 'attack');
+        return { sh: at, f: 0 };
+      }
+      case 'strike': {
+        const at = shOf(set, 'attack');
+        return { sh: at, f: progressFrame(at, t, dur || 0.22, 1) };
+      }
+      case 'recover': {
+        const at = shOf(set, 'attack');
+        return { sh: at, f: at.frames - 1 };
+      }
+      case 'stun': {
+        const id = shOf(set, 'idle');
+        return { sh: id, f: 0 };
+      }
+      case 'dead': {
+        const dt = shOf(set, 'death');
+        return { sh: dt, f: progressFrame(dt, t, dur || 0.5) };
+      }
+      default: {
+        const id = shOf(set, 'idle');
+        return { sh: id, f: loopFrame(id, t || time) };
+      }
+    }
+  }
+
+  // Bosses: idle / move / attack_a / attack_b / special / hurt / death.
+  const isThief = kind === 'thief';
+  const p2 = (def.setP2 && ((pose.phase | 0) >= 1 || pose.enraged)) ? def.setP2 : null;
+  // Tamamo fox form only has the fox sheets; human form when not enraged.
+  const set = isThief ? (p2 || def.set) : def.set;
+  const mvMap = BOSS_MOVES[kind] || {};
+  const atk = shOf(set, mvMap[pose.moveId | 0] || 'attack_a');
+  switch (clip) {
+    case 'tell':
+      return { sh: atk, f: 0 };
+    case 'strike':
+      return { sh: atk, f: progressFrame(atk, t, dur || 0.28, 1) };
+    case 'recover':
+      return { sh: atk, f: atk.frames - 1 };
+    case 'phaseShift': {
+      const sp = shOf(set, 'special');
+      return { sh: sp, f: progressFrame(sp, t, dur || 0.5) };
+    }
+    case 'break':
+      return { sh: shOf(set, 'idle'), f: 0 };
+    case 'dead': {
+      const dt = shOf(set, 'death');
+      return { sh: dt, f: progressFrame(dt, t, dur || 1.0) };
+    }
+    case 'counter':
+      return { sh: shOf(set, 'idle'), f: 0 };
+    case 'intro':
+    case 'idle':
+    default: {
+      const id = shOf(set, 'idle');
+      return { sh: id, f: loopFrame(id, t || time) };
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Public draw
+// ---------------------------------------------------------------------------
+export function drawActor(ctx, kind, x, y, pose = {}) {
+  const def = ACTORS[kind];
+  if (!def) { drawFallbackRig(ctx, kind, x, y, pose); return; }
+  // Elite bosses don't use the elite flag; the run passes it only for yokai.
+  const chosen = pick(kind, pose);
+  if (!chosen || !chosen.sh || !chosen.sh.ready) {
+    if (kind !== 'kiku') drawFallbackRig(ctx, kind, x, y, pose);
+    return;
+  }
+
+  // Resolve per-character anchor (mobs/bosses auto-derived from idle frame).
+  let ax = chosen.sh.ax, ay = chosen.sh.ay;
+  if (ax == null) {
+    const a = charAnchor(kind === 'thief' && chosen.sh.key.startsWith('tamamo_f') ? 'tamamo_f' : def.set);
+    if (!a) { drawFallbackRig(ctx, kind, x, y, pose); return; }
+    ax = a.ax != null ? a.ax : chosen.sh.cw / 2;
+    ay = a.ay != null ? a.ay : chosen.sh.ch - 2;
+  }
+
+  const alpha = pose.alpha == null ? 1 : pose.alpha;
+  if (alpha <= 0.01) return;
+  const ps = pose.scale == null ? 1 : pose.scale;
+  const s = def.scale * (ps >= 1.35 ? 2 : 1);
+  const dirX = pose.dirX || 0;
+  const want = Math.abs(dirX) > 0.08 ? Math.sign(dirX) : (pose.face ? Math.sign(pose.face) : (pose.dirY || 0));
+  // facing: use explicit horizontal aim when present, else stored face, else flip by dy (small bias)
+  let facing = Math.abs(dirX) > 0.08 ? Math.sign(dirX) : (pose.face ? Math.sign(pose.face) : 1);
+  if (!want && pose.dirY) facing = 1;
+  const flip = (def.face * facing) < 0;
+
+  // Elite / ink form transforms
+  let sheetCanvas = null;
+  if (kind === 'hina' && (pose.form | 0) === 1) sheetCanvas = transformedSheet(chosen.sh, kind, 'ink');
+  else if (!def.boss && pose.elite && !def.eliteSet && def.eliteHue) sheetCanvas = transformedSheet(chosen.sh, kind, 'elite');
+
+  const rx = Math.round(x), ry = Math.round(y);
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.imageSmoothingEnabled = false;
+
+  // soft ground contact shadow
+  if (def.shadow && pose.clip !== 'dead') {
+    ctx.fillStyle = 'rgba(4,6,14,0.42)';
+    ctx.beginPath();
+    ctx.ellipse(rx, ry - 1, def.shadow * (s >= 2 ? 1.0 : 1.0), Math.max(2, def.shadow * 0.32), 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.translate(rx, ry);
+  if (s !== 1) ctx.scale(flip ? -s : s, s);
+  else if (flip) ctx.scale(-1, 1);
+  const sx = chosen.f * chosen.sh.cw;
+  if (sheetCanvas) {
+    // transformed sheet: same cell layout as the source strip
+    ctx.drawImage(sheetCanvas, sx, 0, chosen.sh.cw, chosen.sh.ch, -ax, -ay, chosen.sh.cw, chosen.sh.ch);
+  } else {
+    ctx.drawImage(chosen.sh.img, sx, 0, chosen.sh.cw, chosen.sh.ch, -ax, -ay, chosen.sh.cw, chosen.sh.ch);
+  }
+  const hf = clamp01(pose.hitFlash || 0);
+  if (hf > 0.02) {
+    const fc = flashFrame(chosen.sh, chosen.f);
+    ctx.globalAlpha = alpha * Math.min(1, hf);
+    ctx.drawImage(fc, 0, 0, chosen.sh.cw, chosen.sh.ch, -ax, -ay, chosen.sh.cw, chosen.sh.ch);
+  }
+  ctx.restore();
+}
+
+export function drawActorPreview(ctx, kind, x, y, pose) { drawActor(ctx, kind, x, y, pose); }
+
+export function sheetActorInfo() {
+  const out = {};
+  for (const k of Object.keys(ACTORS)) out[k] = { ready: Object.keys(SENGOKU_SHEETS).some((s) => s.startsWith(ACTORS[k].set + '_') && IMGS[s].ready) };
+  return out;
+}
+
+export default { drawActor, drawActorPreview, preloadSprites, sheetsReady, RIG_KINDS, RIG_CLIPS };

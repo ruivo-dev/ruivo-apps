@@ -9,6 +9,8 @@ import { createHost, SETTINGS_KEY } from './host.js';
 import { drawFrame, shopRowsOf } from './render.js';
 import { createVfx } from './vfx.js';
 import { loadArt } from './art/backdrops.js';
+import { preloadSprites } from './sheetrig.js';
+import { preloadFx, createSheetFx } from './art/sheetfx.js';
 
 const params = new URLSearchParams(location.search);
 // Deterministic test mode: ?step fixes the run seed (override with &seed=N).
@@ -122,7 +124,10 @@ async function boot() {
   // --- load Blood core + plates + VFX in parallel ---
   const artPromise = loadArt({ noart: params.has('noart') });
   const corePromise = loadCore({ url: './kagami.wasm?v=90' });
-  const [art, core] = await Promise.all([artPromise, corePromise]);
+  const spritePromise = preloadSprites();
+  const fxPromise = preloadFx();
+  const [art, core] = await Promise.all([artPromise, corePromise, spritePromise, fxPromise]);
+  window.__SPRITES_READY = true;
   if (!core || core.version !== 900) throw new Error(`kagami.wasm version mismatch (${core && core.version})`);
   window.__ART_LOADED = true;
   window.__ART_APPLIED = Boolean(art.ok);
@@ -134,6 +139,7 @@ async function boot() {
   }
 
   const vfx = createVfx();
+  vfx.packFx = createSheetFx();
   const host = createHost({ core, audio, input, settings, onSettingsChange });
   host.vfx = vfx;
   host.art = art;

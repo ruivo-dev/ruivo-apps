@@ -131,6 +131,67 @@ Verification (round 3): Blood 18/18 tests + check + lint, wasm **181,302
 bytes** zero imports `k_version()==900`; core-check **29/29**; QA **73/73**,
 0 console errors, 0 warnings; real-time keyboard smoke 0 errors.
 
+## 2c. Round 4 — sourced pixel-art sprite sheets + pack FX (user art pivot)
+
+Trigger: the user rejected the procedural Art Direction v2 rig as "AI slop
+full of artifacts" and asked for real sheets found online; round-3 judges
+(7.8 game-dev / 6.9 art) agreed the procedural rig/illustration density still
+read cheap. The procedural rig pass was stopped and replaced with a vendored
+CC0 sheet pack.
+
+- **Asset source**: *Sengoku Pixel Pack* (willYEE, CC0 1.0, itch.io). The
+  pack's README discloses AI-generated base images (Gemini) that were then
+  cut, cleaned, aligned and assembled by hand/script; the vendored subset is
+  86 character strips + 13 FX strips (see `apps/kagami/assets/sengoku/CREDITS.md`
+  for the full provenance/license note). Fallback non-AI candidate evaluated:
+  *Ninja Adventure* (Pixel-boy & AAA, CC0, 16 px chibi top-down) — rejected
+  for the main cast because it is 16 px chibi and stylistically far from the
+  dark Blood Moon tone.
+- **New actor renderer** `js/sheetrig.js` (same `drawActor(ctx, kind, x, y,
+  pose)` contract as `rig.js`, which stays as the load/`?noart` fallback):
+  - Hina = shrine-maiden strip (idle/walk/attack/cast/block/dash/hurt/death).
+    Ink form (`F`) palette-swaps vermilion/gold to indigo/jade; hit flash is
+    a cached white silhouette; anchoring uses per-sheet foot/body columns.
+  - Sumi = kamaitachi weasel; Chochin = lantern ghost (+ purple elite);
+    Kasa = kasa-obake umbrella; Koi = **Kitsune** fox spirit (+ silver
+    elite; renamed KOI SPIRIT → KITSUNE); Oni = red oni (+ blue elite);
+    Nekomata = **Bakeneko** (+ hue-shift elite; renamed); Tengu = crow tengu
+    (+ hue-shift elite).
+  - Bell Widow = Jorogumo spider-woman at 2× (idle/move/attack/hurt/death).
+  - Ink Crane → **The Ink Tengu** = Daitengu (red crow-tengu with black
+    wings, leaf fan, wind vortex special).
+  - Mirror Thief = Tamamo court lady with nine tails (phase 1) and the
+    nine-tailed fox (phase 2 transformation).
+  - Hub Kiku = silver kitsune sprite.
+  - Enemy/attack poses map wind-up → attack frame 0, strike → frames 1..n,
+    recover → last attack frame, dead → death strip.
+- **Pixel FX layer** `js/art/sheetfx.js` + optional `vfx.packFx` hook in
+  `vfx.js` (procedural fallback if a strip is missing): pack strips replace
+  the procedural over/under rendering for slash arc (`iai_slash`),
+  slash ring (`spin_slash`), parry flash (`ward_barrier`), petal storm
+  (`petal_storm` orbiting four clear-eye copies + `seal_circle` ground seal),
+  chain beam (`chain_bind`), thunder (`raikiri`), foxfire (`kitsunebi`),
+  mirror burst (`cross_slash`), bell toll (`drum_wave`), death pop
+  (`ink_splatter`, kind-tinted), blink (`smoke_escape`). Strips are
+  runtime-tinted and cached; a stray opaque black bar in `jp_petal_storm`
+  frames 5–11 is masked before tinting. Hit sparks, cast rings, ground
+  telegraphs and particles stay procedural.
+- **Hub/labels**: station props and labels split; plaques now draw above all
+  actors so Hina can never bury Moonfall/Mirror/Arsenal/Descent/Kiku text.
+- **Combat economy (game-dev R3 P1 #1)**: a chained heavy now waits out the
+  full 0.38 s recovery instead of re-chaining at act1 0.28 s; hold-cleave
+  (≈177 DPS) beats heavy-mash (≈168 DPS) and light (≈110). Blood tests still
+  18/18.
+- **Display copy**: ENEMY_NAMES → KAMAITACHI / LANTERN IMP / UMBRELLA YOKAI /
+  KITSUNE / ONI BRUTE / BAKENEKO / TENGU GALE; boss 1 name → THE INK TENGU
+  (ids unchanged; Blood core untouched except the heavy-chain gate).
+- **Audio**: final 44.1 kHz stereo WAVs + `scripts/README-music.md` from the
+  music pass committed.
+
+Verification (round 4): Blood 18/18 + check + 0 lint; wasm zero imports
+`k_version()==900`; core-check **29/29**; QA **73/73** with 0 console
+errors/warnings, Petal Storm near-white share 0.96%; noart fallback intact.
+
 ## 3. Judge loop
 
 Round 1 reports are recorded under `docs/kagami/judging/` (see the

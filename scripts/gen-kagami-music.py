@@ -1,32 +1,55 @@
 #!/usr/bin/env python3
 """
-KAGAMI 9.0 — soundtrack generator (pure Python standard library).
+KAGAMI 9.0 — soundtrack generator (pure Python standard library, deterministic).
 
-Reproduces the seven looping music tracks in apps/kagami/assets/music/:
+Writes the seven looping music tracks used by apps/kagami/js/core.js (class Audio):
+  fetch('./assets/music/<name>.wav') -> decodeAudioData -> BufferSource(loop = true)
 
-  title    "The Mirror Hall / Blood Moon"   80 BPM  D hirajoshi / D minor   14 bars = 42.00 s
-  shrine   "Vermilion Shrine"              108 BPM  E hirajoshi            20 bars = 44.44 s
-  bamboo   "Bamboo Sea of Clouds"           96 BPM  D major pentatonic    18 bars = 45.00 s
-  sanctum  "Moonmirror Sanctum"             92 BPM  C# minor              16 bars = 41.74 s
-  boss     "Guardian"                      138 BPM  D harmonic minor      24 bars = 41.74 s
-  boss_p2  "Enraged"                       156 BPM  C# harmonic minor     26 bars = 40.00 s
-  ending   "The Moon Remembers"             75 BPM  D major               14 bars = 44.80 s
+  file      title                      BPM   key / mode               bars  length
+  --------  -------------------------  ----  -----------------------  ----  --------
+  title     "The Mirror Hall / Blood Moon" 80   D hirajoshi / D minor    14   42.00 s
+  shrine    "Vermilion Shrine"            108  E hirajoshi (Em / Cmaj7) 20   44.44 s
+  bamboo    "Bamboo Sea of Clouds"         96  D major pentatonic       18   45.00 s
+  sanctum   "Moonmirror Sanctum"           92  C# minor                 16   41.74 s
+  boss      "Guardian"                    138  D harmonic minor         24   41.74 s
+  boss_p2   "Enraged"                     156  C# harmonic minor        26   40.00 s
+  ending    "The Moon Remembers"           75  D major                  14   44.80 s
 
-Every track is 44.1 kHz, 16-bit PCM, stereo, peak -1.0 dBFS, loudness-matched
-to its own RMS target. Notes are synthesised offline (Karplus-Strong koto /
-biwa, wavetable string / choir / brass pads, breath-noise flutes, additive
-bells, pitched-sweep taiko / shime / rim / woodblock) and mixed with wrap-around
-playback so ring-outs and reverb tails that pass the end of the loop reappear
-at its start: the last sample flows into the first with no click.
+Every file is 44.1 kHz, 16-bit PCM, stereo, peak -1.0 dBFS, RMS matched per track
+(-16..-14 dBFS; boss / boss_p2 hotter). See scripts/README-music.md for the full
+arrangement notes and verification table.
 
-Usage:
-  python3 scripts/gen-kagami-music.py                 # render all 7 tracks
-  python3 scripts/gen-kagami-music.py title boss      # render selected tracks
-  python3 scripts/gen-kagami-music.py --jobs 4        # limit worker processes
+How the loops are made seamless
+  * The whole track is rendered into a circular buffer of exactly bars*bar samples;
+    every note, bell tail, riser and reverb return that passes the end is folded
+    back onto the start (wrap-around mixing), so sample L-1 flows into sample 0.
+  * Reverb is a stereo Schroeder network (4 damped comb filters + 2 all-pass per
+    channel) that is warmed up on the end of the send bus before running the loop.
+  * Mastering is memoryless: static gain, then a soft-knee tanh ceiling that is
+    solved by bisection over an amplitude histogram. Peak sits at -1.0 dBFS and no
+    int16 sample clips.
+
+Synthesis (all stdlib: math, random, wave, array)
+  koto / shamisen / biwa : Karplus-Strong plucks, fractional delay, lowpass loop,
+                           pick-position comb, noise pick click, per-note seed
+  strings / pads / choir : band-limited wavetables (saw, choir "ah"/"oh" formants),
+                           2-3 detuned voices per note, slow pad envelopes, LFOs
+  brass stabs            : bright saw wavetable stacks with fast attack/decay
+  flutes                 : sine + harmonics + band-limited breath noise + delayed
+                           vibrato + pitch scoop + grace notes
+  bells                  : inharmonic additive partials with beating twins + strike
+  taiko / shime / rim    : pitched sine sweeps + membrane modes + band-limited skin
+                           noise, soft-saturated; woodblock, shaker, noise risers
+  bass / sub             : sine + harmonics with pluck decay and optional drive
+
+Usage
+  python3 scripts/gen-kagami-music.py                  # render all 7 tracks (parallel)
+  python3 scripts/gen-kagami-music.py title boss_p2    # render selected tracks
+  python3 scripts/gen-kagami-music.py --jobs 4         # cap worker processes
   python3 scripts/gen-kagami-music.py --report out.json
 
-No third-party packages (no numpy/scipy) are required; everything is stdlib.
-All random sources are seeded, so the output is bit-for-bit deterministic.
+No third-party packages (no numpy/scipy/ffmpeg) are needed. All random sources are
+seeded, so identical source always produces bit-identical WAV files.
 """
 import array
 import json
@@ -780,6 +803,11 @@ def noise_riser(dur, seed=0, power=2.4):
         lp += a * (wv - lp)
         hp = wv - lp
         out[i] = (lp * 0.6 + hp * (0.15 + 0.85 * x)) * (x ** power)
+    fn = min(n, int(0.012 * SR))
+    base = n - fn
+    for i in range(fn):
+        t = 1.0 - i / fn
+        out[base + i] *= t * t * (3.0 - 2.0 * t)
     pk = max(abs(v) for v in out) or 1.0
     sc = 0.72 / pk
     return [v * sc for v in out]
@@ -862,7 +890,6 @@ def _reverb_channel(inp, warm, rt60, damp, combs, aps):
     abufs = [[0.0] * d for d in aps]
     apos = [0] * nap
     out = [0.0] * L
-    sink = 0.0
     for n in range(n_ext):
         x = ext[n]
         acc = 0.0
@@ -887,8 +914,6 @@ def _reverb_channel(inp, warm, rt60, damp, combs, aps):
             acc = y
         if n >= w:
             out[n - w] = acc
-        else:
-            sink += acc
     return out
 
 
@@ -1060,8 +1085,50 @@ def write_wav(path, left, right):
     return data
 
 
+def _fft_power(seg, win):
+    """Power spectrum of a windowed real segment (in-place radix-2 FFT)."""
+    W = len(seg)
+    re = [seg[i] * win[i] for i in range(W)]
+    im = [0.0] * W
+    j = 0
+    for i in range(1, W):
+        bit = W >> 1
+        while j & bit:
+            j ^= bit
+            bit >>= 1
+        j ^= bit
+        if i < j:
+            re[i], re[j] = re[j], re[i]
+            im[i], im[j] = im[j], im[i]
+    length = 2
+    while length <= W:
+        ang = -TAU / length
+        wr = math.cos(ang)
+        wi_ = math.sin(ang)
+        half = length >> 1
+        for i in range(0, W, length):
+            cr = 1.0
+            ci = 0.0
+            for k in range(i, i + half):
+                ur = re[k]
+                ui = im[k]
+                vr = re[k + half] * cr - im[k + half] * ci
+                vi = re[k + half] * ci + im[k + half] * cr
+                re[k] = ur + vr
+                im[k] = ui + vi
+                re[k + half] = ur - vr
+                im[k + half] = ui - vi
+                cr, ci = cr * wr - ci * wi_, cr * wi_ + ci * wr
+        length <<= 1
+    return [re[k] * re[k] + im[k] * im[k] for k in range(W // 2)]
+
+
 def analyze_wav(path):
-    """Read back a written WAV and compute verification metrics."""
+    """Read back a written WAV and compute verification metrics.
+
+    Spectral balance uses 32 evenly spaced 16384-point windows summed by energy
+    (long-term average spectrum) so quiet passages do not over-weight the mix.
+    """
     with wave.open(path, "rb") as w:
         ch = w.getnchannels()
         sw = w.getsampwidth()
@@ -1077,85 +1144,64 @@ def analyze_wav(path):
     right = data[1::2]
     peak = max(max(left), -min(left), max(right), -min(right))
     ss = float(_sumsq(left) + _sumsq(right))
-    # Note: int16 values are relative to 32768 full scale
     rms = math.sqrt(ss / (2.0 * n)) / 32768.0
     peak_fs = peak / 32768.0
-    # loop seam continuity: jump across the seam vs typical adjacent-sample jump
-    def seam_jump(a):
-        diffs = [abs(a[i] - a[i - 1]) for i in range(1, n)]
-        diffs_sorted = sorted(diffs)
-        med = diffs_sorted[n // 2]
-        p99 = diffs_sorted[int(n * 0.99)]
-        return abs(a[0] - a[-1]) / 32768.0, med / 32768.0, p99 / 32768.0
 
-    jl, ml, pl = seam_jump(left)
-    jr, mr, pr = seam_jump(right)
-    # band energy via a few STFT windows (radix-2 FFT, pure Python)
-    bands = [(0, 60), (60, 250), (250, 800), (800, 2500), (2500, 8000), (8000, 22050)]
-    band_e = [0.0] * len(bands)
+    # loop seam continuity: the step across the seam vs the local step size
+    def seam_stats(a):
+        jump = abs(a[0] - a[-1])
+        m = min(2205, n // 4)
+        loc = [abs(a[i] - a[i - 1]) for i in range(1, m)]
+        loc += [abs(a[-i] - a[-i - 1]) for i in range(1, m)]
+        loc.sort()
+        med = loc[len(loc) // 2]
+        p95 = loc[int(len(loc) * 0.95)]
+        extrap = abs(a[0] - (2 * a[-1] - a[-2]))
+        return jump, med, p95, extrap
+
+    jl, ml, pl, el = seam_stats(left)
+    jr, mr, pr, er = seam_stats(right)
+
+    # long-term average spectrum
+    coarse_edges = [0, 60, 250, 800, 2500, 8000, 22050]
+    fine_edges = [0, 60, 120, 250, 500, 1000, 2000, 4000, 8000, 12000, 16000, 22050]
     W = 1 << 14
-    mono = [(left[i] + right[i]) * 0.5 for i in range(n)]
-    # 6 windows spread across the loop
-    for wi in range(6):
-        st = int((wi + 0.5) / 6.0 * n) - W // 2
-        seg = mono[st:st + W]
-        if len(seg) < W:
-            continue
-        # Hann window
-        re = [seg[i] * (0.5 - 0.5 * math.cos(TAU * i / (W - 1))) for i in range(W)]
-        im = [0.0] * W
-        # iterative FFT
-        j = 0
-        for i in range(1, W):
-            bit = W >> 1
-            while j & bit:
-                j ^= bit
-                bit >>= 1
-            j ^= bit
-            if i < j:
-                re[i], re[j] = re[j], re[i]
-                im[i], im[j] = im[j], im[i]
-        length = 2
-        while length <= W:
-            ang = -TAU / length
-            wr = math.cos(ang)
-            wi_ = math.sin(ang)
-            half = length >> 1
-            for i in range(0, W, length):
-                cr = 1.0
-                ci = 0.0
-                for k in range(i, i + half):
-                    ur = re[k]
-                    ui = im[k]
-                    vr = re[k + half] * cr - im[k + half] * ci
-                    vi = re[k + half] * ci + im[k + half] * cr
-                    re[k] = ur + vr
-                    im[k] = ui + vi
-                    re[k + half] = ur - vr
-                    im[k + half] = ui - vi
-                    cr, ci = cr * wr - ci * wi_, cr * wi_ + ci * wr
-            length <<= 1
-        for b, (lo, hi) in enumerate(bands):
-            k0 = max(1, int(lo * W / SR))
-            k1 = min(W // 2, int(hi * W / SR))
-            e = 0.0
-            for k in range(k0, k1):
-                e += re[k] * re[k] + im[k] * im[k]
-            band_e[b] += e
-    tot = sum(band_e) or 1.0
-    band_pct = [round(100.0 * e / tot, 1) for e in band_e]
+    coarse_e = [0.0] * (len(coarse_edges) - 1)
+    fine_e = [0.0] * (len(fine_edges) - 1)
+    if n >= W:
+        win = [0.5 - 0.5 * math.cos(TAU * i / (W - 1)) for i in range(W)]
+        mono = [(left[i] + right[i]) * 0.5 for i in range(n)]
+        nwin = 32
+        for wi in range(nwin):
+            st = int(round((wi + 0.5) / nwin * (n - W)))
+            p = _fft_power(mono[st:st + W], win)
+            for edges, acc in ((coarse_edges, coarse_e), (fine_edges, fine_e)):
+                for b in range(len(edges) - 1):
+                    k0 = max(1, int(edges[b] * W / SR))
+                    k1 = min(W // 2, int(edges[b + 1] * W / SR))
+                    acc[b] += sum(p[k0:k1])
+    ct = sum(coarse_e) or 1.0
+    ft = sum(fine_e) or 1.0
+    band_pct = [round(100.0 * e / ct, 1) for e in coarse_e]
+    fine_pct = [round(100.0 * e / ft, 1) for e in fine_e]
     return {
         "channels": ch, "sampwidth": sw, "framerate": fr, "frames": nf,
-        "duration": nf / fr,
+        "duration": round(nf / fr, 4),
         "peak_dbfs": round(db(peak_fs), 3),
         "rms_dbfs": round(db(rms), 3),
         "clipped_samples": sum(1 for v in left if v >= 32767 or v <= -32767)
         + sum(1 for v in right if v >= 32767 or v <= -32767),
-        "seam_jump_l": round(jl, 6), "seam_jump_r": round(jr, 6),
-        "median_step": round(max(ml, mr), 6), "p99_step": round(max(pl, pr), 6),
-        "seam_ratio_vs_p99": round(max(jl / max(pl, 1e-9), jr / max(pr, 1e-9)), 4),
+        "seam_jump": round(max(jl, jr) / 32768.0, 6),
+        "seam_jump_l": round(jl / 32768.0, 6), "seam_jump_r": round(jr / 32768.0, 6),
+        "seam_local_median": round(max(ml, mr) / 32768.0, 6),
+        "seam_local_p95": round(max(pl, pr) / 32768.0, 6),
+        "seam_jump_vs_local_median": round(max(jl / max(ml, 1), jr / max(mr, 1)), 3),
+        "seam_extrap_err": round(max(el, er) / 32768.0, 6),
         "band_pct": dict(zip(["sub<60", "bass60-250", "lowmid250-800",
                               "mid800-2.5k", "high2.5-8k", "air>8k"], band_pct)),
+        "band_fine_pct": dict(zip(["0-60", "60-120", "120-250", "250-500", "500-1k",
+                                   "1-2k", "2-4k", "4-8k", "8-12k", "12-16k", "16-22k"],
+                                  fine_pct)),
         "bytes": os.path.getsize(path),
     }
 
@@ -1502,7 +1548,7 @@ def build_shrine():
         fl_rows.append((nb, r[1], r[2], r[3], r[4], r[5]))
     fl_rows.sort(key=lambda r: (r[0], r[1]))
     flute_events = [(r[0] * 4 + r[1], r[2], r[3], r[4], r[5]) for r in fl_rows]
-    schedule_flute(mix, 0.0, beat, flute_events, gain=0.302, pan=0.04, send=0.36,
+    schedule_flute(mix, 0.0, beat, flute_events, gain=0.34, pan=0.04, send=0.36,
                    stem="flute", seed_base=2, legato=0.95, vib=0.22, breath=0.30,
                    atk=0.05, rel=0.085, scoop=-0.5, bright=0.58, swell=0.14)
 
@@ -1521,8 +1567,8 @@ def build_shrine():
                 stem="pad", rng=rng)
 
     # --- koto ostinato (16th notes, two alternating patterns per chord) ---
-    E4, Fs4, B3, E3 = P("E4"), P("F#4"), P("B3"), P("E3")
-    C4, G4, C5, E4_, G5 = P("C4"), P("G4"), P("C5"), P("E4"), P("G5")
+    E4, Fs4 = P("E4"), P("F#4")
+    C4, G4, C5 = P("C4"), P("G4"), P("C5")
     emA = [E4, B4, E5, B4, Fs5, E5, B4, E5, G5, E5, B4, E5, Fs5, E5, B4, E5]
     emB = [E4, B4, Fs5, B4, G5, Fs5, B4, E5, G5, Fs5, B4, Fs5, E5, B4, Fs4, B4]
     cA = [C4, G4, C5, G4, E5, C5, G4, C5, B4, G4, E5, C5, B4, G4, E4, G4]
@@ -1540,22 +1586,21 @@ def build_shrine():
         if b == 1:
             g, acc = 0.75, ost_acc
         elif b < 10:
-            g, acc = 1.22, ost_acc
+            g, acc = 1.32, ost_acc
         elif b < 16:
-            g, acc = 1.22, ost_acc
+            g, acc = 1.32, ost_acc
         else:
-            g, acc = 1.28, ost_acc
+            g, acc = 1.38, ost_acc
         schedule_arp(mix, rng, b * bar, six, pat, ks_ost, gain=g, pan=-0.18,
                      pan_alt=0.24, send=0.26, stem="koto", accents=acc, ring=0.55)
 
     # --- bass ---
     roots = [P("E2") if b % 2 == 0 else P("C2") for b in range(bars)]
-    bass_gain = 0.245
+    bass_gain = 0.175
     for b in range(bars):
         if b == 0:
             continue
         r = roots[b]
-        g = bass_gain * (0.65 if b == 1 else 1.0)
         steps = [(0, r, 1.8, 1.0), (2, r, 1.6, 0.8), (4, r + 12, 1.5, 0.9),
                  (6, r, 1.8, 0.82), (8, r, 1.9, 0.96), (10, r, 1.6, 0.82),
                  (11, r + 12, 1.2, 0.7), (12, r + 7, 1.6, 0.86),
@@ -1602,7 +1647,7 @@ def build_shrine():
             for st in range(16):
                 v = sh_pat[st]
                 if v > 0:
-                    play_bank(mix, 0, shime, t_bar + st * six, 0.57 * sh_gain, v,
+                    play_bank(mix, 0, shime, t_bar + st * six, 0.62 * sh_gain, v,
                               pan=-0.12, send=0.16, stem="shime", idx=st + b)
         # big taiko
         if b == 0:
@@ -1625,7 +1670,7 @@ def build_shrine():
             play_bank(mix, 0, big, t_bar + st * six, 0.388, v, pan=0.0, send=0.2,
                       stem="taiko", idx=k + b)
             if v >= 0.82:
-                play_bank(mix, 0, low, t_bar + st * six, 0.279, v, pan=0.0, send=0.22,
+                play_bank(mix, 0, low, t_bar + st * six, 0.21, v, pan=0.0, send=0.22,
                           stem="taiko_low", idx=k + b)
         # rim / woodblock accents
         if sec == "B":
@@ -1699,19 +1744,19 @@ def build_bamboo():
         sec = ("intro" if b < 2 else "A" if b < 6 else "A2" if b < 10 else
                "B" if b < 14 else "A2")
         if sec == "intro":
-            g, kind = 0.0137, "saw"
+            g, kind = 0.0151, "saw"
         elif sec == "A":
-            g, kind = 0.0164, "saw"
+            g, kind = 0.0180, "saw"
         elif sec == "A2":
-            g, kind = 0.0185, "saw"
+            g, kind = 0.0204, "saw"
         else:
-            g, kind = 0.0205, "saw_rich"
+            g, kind = 0.0226, "saw_rich"
         add_pad(mix, S(b * bar), bar + 0.15, chords_pad[cn], kind=kind, gain=g,
                 send=0.48, atk=0.35, rel=0.9, detunes=(-7.0, 0.0, 7.0),
                 pans=(-0.65, 0.0, 0.65), stem="pad", rng=rng)
         if sec in ("B", "A2") and b >= 6:
             add_pad(mix, S(b * bar), bar + 0.2, chords_pad[cn][-3:], kind="choir",
-                    gain=g * 1.25, send=0.55, atk=0.5, rel=1.0,
+                    gain=g * 1.5, send=0.55, atk=0.5, rel=1.0,
                     detunes=(-8.0, 8.0), pans=(-0.55, 0.55), stem="choir_pad", rng=rng)
 
     # --- biwa / shamisen pluck patterns ---
@@ -1738,23 +1783,23 @@ def build_bamboo():
             intro = [(0.0, D4), (2.0, A4), (3.0, Fs5), (3.5, E5)]
             schedule_melody_pluck(mix, rng, bar, beat, [(s, 1.0, m, 0.8 if i else 0.95)
                                   for i, (s, m) in enumerate(intro)], ks_biwa_A,
-                                  gain=1.82, pan=-0.25, send=0.38, stem="biwa",
+                                  gain=2.05, pan=-0.25, send=0.38, stem="biwa",
                                   max_ring=1.4, tail_beats=1.0)
             continue
         if b < 6:
-            g = 1.42
+            g = 1.60
             pat = PAT[cn]["A"]
             kw, ring = ks_biwa_A, 0.72
         elif b < 10:
-            g = 1.53
+            g = 1.72
             pat = PAT[cn]["A"]
             kw, ring = ks_biwa_A, 0.72
         elif b < 14:
-            g = 1.78
+            g = 2.00
             pat = PAT[cn]["B"]
             kw, ring = ks_biwa_B, 0.5
         else:
-            g = 1.64
+            g = 1.85
             pat = PAT[cn]["A"]
             kw, ring = ks_biwa_A, 0.72
         schedule_arp(mix, rng, b * bar, six, pat, kw, gain=g, pan=-0.26,
@@ -1807,7 +1852,7 @@ def build_bamboo():
              (17, 14, 1.5, D5, .9, None)]
     rows.sort(key=lambda r: (r[0], r[1]))
     flute_events = [(r[0] * 4 + r[1], r[2], r[3], r[4], r[5]) for r in rows]
-    schedule_flute(mix, 0.0, beat, flute_events, gain=0.43, pan=0.05, send=0.40,
+    schedule_flute(mix, 0.0, beat, flute_events, gain=0.36, pan=0.05, send=0.40,
                    stem="flute", seed_base=3, legato=0.95, vib=0.20, breath=0.25,
                    atk=0.05, rel=0.10, scoop=-0.32, bright=0.62, swell=0.18)
 
@@ -1826,7 +1871,7 @@ def build_bamboo():
         for (bt, db_, m, v) in ev:
             buf = sine_bass(hz(m), db_ * beat * 0.96, atk=0.025, rel=0.09, h2=0.24,
                             h3=0.07, sustain=0.68, decay=0.8)
-            mix.add(S(t_bar + bt * beat), buf, gain=0.23 * v, pan=0.0, send=0.08,
+            mix.add(S(t_bar + bt * beat), buf, gain=0.27 * v, pan=0.0, send=0.08,
                     stem="bass")
 
     # --- light percussion ---
@@ -1875,15 +1920,15 @@ def build_bamboo():
 
     # --- wind chimes ---
     chime_p = [P("D6"), P("E6"), P("F#6"), P("A6"), P("B6"), P("D7")]
-    add_chimes(mix, rng, 0.15, 2 * bar - 0.3, 10, chime_p, gain=0.54, send=0.6,
+    add_chimes(mix, rng, 0.15, 2 * bar - 0.3, 10, chime_p, gain=0.675, send=0.6,
                stem="chimes", t60=(0.6, 1.15))
-    add_chimes(mix, rng, 5 * bar + 1.5, 1.2, 3, chime_p, gain=0.36, send=0.6,
+    add_chimes(mix, rng, 5 * bar + 1.5, 1.2, 3, chime_p, gain=0.45, send=0.6,
                stem="chimes", t60=(0.6, 1.1))
-    add_chimes(mix, rng, 9 * bar + 1.4, 1.4, 4, chime_p, gain=0.40, send=0.6,
+    add_chimes(mix, rng, 9 * bar + 1.4, 1.4, 4, chime_p, gain=0.50, send=0.6,
                stem="chimes", t60=(0.6, 1.1))
-    add_chimes(mix, rng, 13 * bar + 1.2, 1.6, 5, chime_p, gain=0.43, send=0.6,
+    add_chimes(mix, rng, 13 * bar + 1.2, 1.6, 5, chime_p, gain=0.54, send=0.6,
                stem="chimes", t60=(0.6, 1.1))
-    add_chimes(mix, rng, 17 * bar + 1.6, 1.6, 4, chime_p, gain=0.40, send=0.6,
+    add_chimes(mix, rng, 17 * bar + 1.6, 1.6, 4, chime_p, gain=0.50, send=0.6,
                stem="chimes", t60=(0.6, 1.1))
 
     return mix, dict(bpm=BPM, bars=bars, key="D major pentatonic", beat=beat, bar=bar,
@@ -2110,13 +2155,13 @@ def build_boss():
         else:
             g = 1.04
         add_pad(mix, S(b * bar), bar + 0.06, CH[cn]["choir"], kind="choir",
-                gain=0.0194 * g, send=0.42, atk=0.10, rel=0.48,
+                gain=0.021 * g, send=0.42, atk=0.10, rel=0.48,
                 detunes=(-8.0, 0.0, 8.0), pans=(-0.7, 0.0, 0.7),
                 vib=(4.8, 0.07), stem="choir", rng=rng)
 
     # --- shredded koto ostinato (16ths) ---
     D4, E4, F4, G4, A4, Bb4 = (P(x) for x in ("D4", "E4", "F4", "G4", "A4", "Bb4"))
-    D5, G3, A3, Bb3, C4s, D4_ = (P(x) for x in ("D5", "G3", "A3", "Bb3", "C#4", "D4"))
+    D5, G3, A3, Bb3, C4s = (P(x) for x in ("D5", "G3", "A3", "Bb3", "C#4"))
     Fs4 = P("F#4")
     K16 = {
         "Dm": [D4, D4, A4, D4, F4, D4, A4, D4, D5, D4, A4, D4, F4, D4, A4, E4],
@@ -2131,13 +2176,13 @@ def build_boss():
     for b, cn in enumerate(seq_names):
         pat = K16[cn]
         if b < 2:
-            g, dbl, dg = 0.46, False, 0.0
+            g, dbl, dg = 0.49, False, 0.0
         elif b < 10:
-            g, dbl, dg = 0.676, False, 0.0
+            g, dbl, dg = 0.72, False, 0.0
         elif b < 18:
-            g, dbl, dg = 0.676, True, 0.53
+            g, dbl, dg = 0.72, True, 0.53
         else:
-            g, dbl, dg = 0.71, True, 0.65
+            g, dbl, dg = 0.755, True, 0.65
         schedule_arp(mix, rng, b * bar, six, pat, ks_ost, gain=g, pan=-0.16,
                      pan_alt=0.22, send=0.22, stem="koto", accents=acc_ost, ring=0.48)
         if dbl:
@@ -2168,10 +2213,10 @@ def build_boss():
     lead_A2 = ph1 + [(x[0] + 8, x[1], x[2], x[3]) for x in ph2] + \
         [(x[0] + 16, x[1], x[2], x[3]) for x in ph3]
     ks_lead = dict(t60=1.9, bright=0.66, pick=0.20, click=0.2, damp=0.25)
-    schedule_melody_pluck(mix, rng, 10 * bar, beat, lead_B, ks_lead, gain=0.676,
+    schedule_melody_pluck(mix, rng, 10 * bar, beat, lead_B, ks_lead, gain=0.72,
                           pan=0.16, send=0.32, stem="koto_lead", max_ring=1.6,
                           tail_beats=1.0)
-    schedule_melody_pluck(mix, rng, 18 * bar, beat, lead_A2, ks_lead, gain=0.70,
+    schedule_melody_pluck(mix, rng, 18 * bar, beat, lead_A2, ks_lead, gain=0.745,
                           pan=0.16, send=0.32, stem="koto_lead", max_ring=1.6,
                           tail_beats=1.0)
 
@@ -2187,11 +2232,11 @@ def build_boss():
             m = root + bass_off[k]
             v = bass_vel[k] * g_sec
             buf = wt_voice(hz(m), 0.165, 0.005, 0.035, kind="bass_saw", amp=1.0)
-            mix.add(S(t_bar + st * six), buf, gain=0.070 * v, pan=0.0, send=0.03,
+            mix.add(S(t_bar + st * six), buf, gain=0.062 * v, pan=0.0, send=0.03,
                     stem="bass")
             sb = sine_bass(hz(root if bass_off[k] >= 12 else m), 0.23, atk=0.006,
                            rel=0.04, h2=0.36, h3=0.12, sustain=0.78, drive=1.0)
-            mix.add(S(t_bar + st * six), sb, gain=0.050 * v, pan=0.0, send=0.03,
+            mix.add(S(t_bar + st * six), sb, gain=0.044 * v, pan=0.0, send=0.03,
                     stem="bass_sub")
 
     # --- low brass saw stabs ---
@@ -2213,7 +2258,7 @@ def build_boss():
                 v *= 0.75
             hold = max(0.03, ln * six * 0.78)
             add_pad(mix, S(t_bar + st * six), hold, c["brass"], kind="brass",
-                    gain=0.054 * v, send=0.2, atk=0.009, rel=0.16,
+                    gain=0.060 * v, send=0.2, atk=0.009, rel=0.16,
                     detunes=(-8.0, 8.0), pans=(-0.42, 0.42), stem="brass",
                     rng=rng_brass)
             sb = sine_bass(hz(c["root"]), hold + 0.13, atk=0.006, rel=0.08,
@@ -2260,7 +2305,7 @@ def build_boss():
             play_bank(mix, 0, big, t_bar + st * six, 0.177 * tg, v, pan=0.0, send=0.2,
                       stem="taiko", idx=k + b)
             if v >= 0.8:
-                play_bank(mix, 0, low, t_bar + st * six, 0.099 * tg, v, pan=0.0,
+                play_bank(mix, 0, low, t_bar + st * six, 0.090 * tg, v, pan=0.0,
                           send=0.22, stem="taiko_low", idx=k + b)
         if b in (9, 17, 23):
             for k in range(4):
@@ -2268,12 +2313,12 @@ def build_boss():
                 v = 0.55 + 0.13 * k
                 play_bank(mix, 0, big, t_bar + st * six, 0.177, v, pan=0.0, send=0.2,
                           stem="taiko", idx=k)
-                play_bank(mix, 0, low, t_bar + st * six, 0.098, v, pan=0.0, send=0.22,
+                play_bank(mix, 0, low, t_bar + st * six, 0.090, v, pan=0.0, send=0.22,
                           stem="taiko_low", idx=k)
             for k in range(8):
                 st = 12 + k * 0.5
                 v = 0.35 + 0.07 * k
-                play_bank(mix, 0, shime, t_bar + st * six, 0.315, v, pan=0.18, send=0.18,
+                play_bank(mix, 0, shime, t_bar + st * six, 0.28, v, pan=0.18, send=0.18,
                           stem="shime", idx=k)
             if b == 23:
                 # extra taiko 32nds at the very end into the loop
@@ -2293,7 +2338,7 @@ def build_boss():
                 if b in (9, 17, 23) and st >= 12:
                     continue
                 if v > 0:
-                    play_bank(mix, 0, shime, t_bar + st * six, 0.315 * shg, v,
+                    play_bank(mix, 0, shime, t_bar + st * six, 0.28 * shg, v,
                               pan=-0.14, send=0.16, stem="shime", idx=st + b)
         # rim / shaker
         if sec == "B":
@@ -2305,10 +2350,10 @@ def build_boss():
         else:
             rp = [] if b == 0 else [(4, 0.62), (12, 0.7)]
         for k, (st, v) in enumerate(rp):
-            play_bank(mix, 0, rim, t_bar + st * six, 0.45, v, pan=0.3, send=0.22,
+            play_bank(mix, 0, rim, t_bar + st * six, 0.42, v, pan=0.3, send=0.22,
                       stem="rim", idx=k + b)
         if sec in ("B", "A2") or (b == 1):
-            hg = 0.35 if sec in ("B", "A2") else 0.32
+            hg = 0.30 if sec in ("B", "A2") else 0.28
             for k in range(8):
                 v = 0.52 if k % 2 == 0 else 0.34
                 play_bank(mix, 0, shak, t_bar + k * 2 * six, hg, v,
@@ -2576,7 +2621,7 @@ def build_boss_p2():
         else:
             rp = [] if b == 0 else [(4, 0.66), (12, 0.74)]
         for k, (st, v) in enumerate(rp):
-            play_bank(mix, 0, rim, t_bar + st * six, 0.45, v, pan=0.3, send=0.22,
+            play_bank(mix, 0, rim, t_bar + st * six, 0.42, v, pan=0.3, send=0.22,
                       stem="rim", idx=k + b)
         # closed hat / shaker
         if sec in ("B", "A2") or b == 1:
@@ -2664,7 +2709,7 @@ def build_ending():
         else:
             g = 1.08
         add_pad(mix, S(b * bar), bar + 0.22, CH[cn]["pad"], kind="saw_rich",
-                gain=0.0279 * g, send=0.55, atk=0.72, rel=1.15,
+                gain=0.029 * g, send=0.55, atk=0.72, rel=1.15,
                 detunes=(-8.0, 0.0, 8.0), pans=(-0.7, 0.0, 0.7), stem="pad", rng=rng)
         if 6 <= b < 14:
             add_pad(mix, S(b * bar), bar + 0.25, CH[cn]["shim"], kind="pad_air",
@@ -2703,20 +2748,20 @@ def build_ending():
             schedule_arp(mix, rng, b * bar, six, p2, ks_koto, gain=0.66, pan=0.0,
                          pan_alt=0.28, send=0.42, stem="koto", accents=acc_k, ring=2.0)
         elif b < 6:
-            schedule_arp(mix, rng, b * bar, six, pat, ks_koto, gain=0.94, pan=0.0,
+            schedule_arp(mix, rng, b * bar, six, pat, ks_koto, gain=1.02, pan=0.0,
                          pan_alt=0.28, send=0.38, stem="koto", accents=acc_k, ring=1.8)
         elif b < 10:
-            schedule_arp(mix, rng, b * bar, six, pat, ks_koto, gain=0.9, pan=0.0,
+            schedule_arp(mix, rng, b * bar, six, pat, ks_koto, gain=0.96, pan=0.0,
                          pan_alt=0.28, send=0.4, stem="koto", accents=acc_k, ring=1.8)
         else:
-            schedule_arp(mix, rng, b * bar, six, pat, ks_koto, gain=0.98, pan=0.0,
+            schedule_arp(mix, rng, b * bar, six, pat, ks_koto, gain=1.05, pan=0.0,
                          pan_alt=0.3, send=0.38, stem="koto", accents=acc_k, ring=1.8)
             p_hi = [pat[i] + 12 if i in (4, 12) else None for i in range(16)]
             schedule_arp(mix, rng, b * bar, six, p_hi, ks_koto, gain=0.90, pan=0.3,
                          send=0.45, stem="koto_hi", accents=acc_k, ring=1.6)
 
     # --- bell melody (celesta + soft glass halo) ---
-    Fs5, D6 = Fs5, P("D6")
+    D6 = P("D6")
     mel = [
         # A (bars 2-5, beats 0..15)
         (0, 1.0, Fs5, .95), (1, 1.0, A5, .92), (2, 1.5, B5, 1.0), (3.5, 0.5, A5, .86),
@@ -2757,7 +2802,7 @@ def build_ending():
         for (bt, db_, m, v) in ev:
             buf = sine_bass(hz(m), db_ * beat * 0.97, atk=0.035, rel=0.14, h2=0.26,
                             h3=0.08, sustain=0.7, decay=0.9)
-            mix.add(S(t_bar + bt * beat), buf, gain=0.234 * v, pan=0.0, send=0.1,
+            mix.add(S(t_bar + bt * beat), buf, gain=0.195 * v, pan=0.0, send=0.1,
                     stem="bass")
 
     # --- very soft low drum ---
@@ -2882,11 +2927,11 @@ def _print_row(an):
     b = an["band_pct"]
     bands = " ".join("%s=%.0f" % (k.split("<")[0].split(">")[0][:5], b[k])
                      for k in b)
-    print("[%-7s] %6.2fs  peak %6.2f  rms %6.2f  seam/p99 %.2f  lim %4.1f%%  "
+    print("[%-7s] %6.2fs  peak %6.2f  rms %6.2f  seam/local %.2f  lim %4.1f%%  "
           "bands %s  (%.1fs)"
           % (an["name"], an["duration"], an["peak_dbfs"], an["rms_dbfs"],
-             an["seam_ratio_vs_p99"], an["master"].get("limited_pct", 0.0), bands,
-             an["render_s"]))
+             an["seam_jump_vs_local_median"], an["master"].get("limited_pct", 0.0),
+             bands, an["render_s"]))
 
 
 if __name__ == "__main__":

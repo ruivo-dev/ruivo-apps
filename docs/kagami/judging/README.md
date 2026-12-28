@@ -12,7 +12,8 @@ asks a fresh judge pass. No tracked file is edited by judges.
 | 7.9 Reliable | 5.8 | 3-arena vertical slice; AI/Pen art split; 2–3 PNG cutout puppets; shallow run/build; 16 kHz mono loops |
 | 9.0 Blood Moon — round 1 | 6.8 | VFX whiteouts (FX re-spawn bug), hold-cleave dominant, no weapon visuals, thin run breadth, 16 kHz audio |
 | 9.0 Blood Moon — round 2 | 6.8 → **7.4** | shop mislabel, gate auto-pick, hub hotspot, Thief lanes, dash-atk DPS, audio |
-| 9.0 Blood Moon — round 3 | *judging* | P0/P1 fixes + rig Art Direction v2 + 44.1k stereo soundtrack |
+| 9.0 Blood Moon — round 3 | 6.8 → **7.4** → **7.8** | art **6.1 → 6.7 → 6.9**; fixes verified; heavy-mash P1 open |
+| 9.0 Blood Moon — round 4 | *in progress* | procedurally-rigged cast replaced by CC0 Sengoku sprite sheets + pixel FX strips; hub labels above actors; Kiku sprite; heavy-chain fix; Koi→Kitsune / Ink Crane→Ink Tengu |
 
 ## Specialist history
 

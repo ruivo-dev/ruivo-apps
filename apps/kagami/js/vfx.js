@@ -4613,16 +4613,20 @@ function drawUnderVfx(v, ctx, state) {
   if (state) drawFloorCues(ctx, state, time);
   drawZones(ctx, state, time, v, dtz);
   const F = v._fx;
+  const pfx = v.packFx;
   for (let i = 0; i < F.length; i++) {
     const f = F[i], k = f.age / f.dur;
-    if (k >= 0 && k <= 1) fxGround(ctx, f, k, time);
+    if (k >= 0 && k <= 1) {
+      if (pfx && pfx.handles(f.kind, 'under')) { if (pfx.drawUnder) pfx.drawUnder(ctx, f, k, time); }
+      else fxGround(ctx, f, k, time);
+    }
   }
   let anyAdd = false;
-  for (let i = 0; i < F.length; i++) { const f = F[i]; if (GROUND_FX[f.kind] && f.age >= 0 && f.age <= f.dur) { anyAdd = true; break; } }
+  for (let i = 0; i < F.length; i++) { const f = F[i]; if (GROUND_FX[f.kind] && !(pfx && pfx.handles(f.kind, 'under')) && f.age >= 0 && f.age <= f.dur) { anyAdd = true; break; } }
   if (anyAdd) {
     ctx.globalCompositeOperation = 'lighter'; ctx.imageSmoothingEnabled = true; ctx.globalAlpha = 1;
     for (let i = 0; i < F.length; i++) {
-      const f = F[i]; if (!GROUND_FX[f.kind]) continue;
+      const f = F[i]; if (!GROUND_FX[f.kind] || (pfx && pfx.handles(f.kind, 'under'))) continue;
       const k = f.age / f.dur;
       if (k >= 0 && k <= 1) fxAdd(ctx, f, k, time, true);
     }
@@ -4646,14 +4650,20 @@ function drawOverVfx(v, ctx, state) {
     ctx.globalCompositeOperation = 'source-over'; ctx.imageSmoothingEnabled = false; ctx.globalAlpha = 1;
     drawProjectileSprites(ctx, v, state, time);
   }
+  const pfx = v.packFx;
   for (let i = 0; i < F.length; i++) {
     const f = F[i], k = f.age / f.dur;
-    if (k >= 0 && k <= 1) fxOverNormal(ctx, f, k, time);
+    if (k < 0 || k > 1) continue;
+    if (pfx && pfx.handles(f.kind, 'over')) { if (pfx.drawOver) pfx.drawOver(ctx, f, k, time); }
+    else fxOverNormal(ctx, f, k, time);
   }
-  if (F.length || (state && state.player && (+state.player.shield > 0 || +state.player.parrySuccessT > 0))) {
+  let anyAdd = false;
+  for (let i = 0; i < F.length; i++) { const f = F[i]; if (!(pfx && pfx.handles(f.kind, 'over')) && f.age >= 0 && f.age <= f.dur) { anyAdd = true; break; } }
+  if (anyAdd || (state && state.player && (+state.player.shield > 0 || +state.player.parrySuccessT > 0))) {
     ctx.globalCompositeOperation = 'lighter'; ctx.imageSmoothingEnabled = true; ctx.globalAlpha = 1;
     for (let i = 0; i < F.length; i++) {
-      const f = F[i], k = f.age / f.dur;
+      const f = F[i]; if (pfx && pfx.handles(f.kind, 'over')) continue;
+      const k = f.age / f.dur;
       if (k >= 0 && k <= 1) fxAdd(ctx, f, k, time, false);
     }
     if (state) drawPlayerGlows(ctx, state, time);

@@ -5,7 +5,7 @@
 import {
   W, H, clamp, TAU, drawText, drawDisplay, displayWidth, textWidth, PAL,
 } from './core.js';
-import { drawActor } from './rig.js';
+import { drawActor } from './sheetrig.js';
 import { drawBackdrop, drawAmbient, drawPostFx } from './art/backdrops.js';
 import {
   panel, bar, keycap, drawPetalPip, drawGlyph, fadeRect, wrapText, UI, mixHex,
@@ -305,45 +305,8 @@ function drawStationProp(ctx, s, host, time, near) {
     // rising motes
     for (let i = 0; i < 6; i++) { const p = ((time * 0.5 + i * 0.17) % 1); ctx.fillStyle = `rgba(255,233,168,${0.8 * (1 - p)})`; ctx.fillRect(Math.round(x - 16 + i * 6 + Math.sin(time * 2 + i) * 3), Math.round(by + 2 - p * 46), 2, 2); }
   } else if (s.id === 'kiku') {
-    // Kiku the lantern fox: shaded white fur, red bib, swaying tail, floating charm
-    const fy = y - 8 + bob;
-    const sway = Math.sin(time * 1.8) * 3;
-    // shadow + tail behind
-    ctx.fillStyle = 'rgba(6,10,22,0.45)'; ctx.beginPath(); ctx.ellipse(x, fy + 16, 15, 5, 0, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#e6dde0'; ctx.beginPath(); ctx.ellipse(x + 14 + sway * 0.4, fy + 2, 8, 13, 0.55, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#fff8ec'; ctx.beginPath(); ctx.ellipse(x + 15 + sway * 0.4, fy, 6, 11, 0.55, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#ffe3ea'; ctx.beginPath(); ctx.ellipse(x + 18 + sway * 0.6, fy - 8, 5, 7, 0.55, 0, TAU); ctx.fill();
-    // ears (behind head)
-    for (const sgn of [-1, 1]) {
-      ctx.fillStyle = '#fff8ec'; ctx.beginPath(); ctx.moveTo(x + sgn * 11, fy - 22); ctx.lineTo(x + sgn * 9, fy - 37); ctx.lineTo(x + sgn * 1, fy - 25); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#e84a3c'; ctx.beginPath(); ctx.moveTo(x + sgn * 8, fy - 24); ctx.lineTo(x + sgn * 7, fy - 32); ctx.lineTo(x + sgn * 3, fy - 25); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#c9b8c4'; ctx.fillRect(x + sgn * 11 - (sgn < 0 ? 2 : 0), fy - 22, 2, 8);
-    }
-    // body + head
-    ctx.fillStyle = '#e9e2e6'; ctx.beginPath(); ctx.ellipse(x, fy + 1, 13, 15, 0, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#fff8ec'; ctx.beginPath(); ctx.ellipse(x - 1, fy, 11, 13, 0, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#f1e9ec'; ctx.beginPath(); ctx.arc(x, fy - 15, 11, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#fff8ec'; ctx.beginPath(); ctx.arc(x - 1, fy - 16, 10, 0, TAU); ctx.fill();
-    // red forehead markings
-    ctx.fillStyle = '#d63a3f'; ctx.fillRect(x - 7, fy - 25, 3, 6); ctx.fillRect(x + 4, fy - 25, 3, 6); ctx.fillRect(x - 2, fy - 28, 4, 3);
-    // eyes (blink occasionally) + nose
-    const blink = (time % 4.2) > 4.05;
-    ctx.fillStyle = '#10142a';
-    if (blink) { ctx.fillRect(x - 6, fy - 18, 3, 1); ctx.fillRect(x + 3, fy - 18, 3, 1); }
-    else { ctx.fillRect(x - 6, fy - 19, 3, 4); ctx.fillRect(x + 3, fy - 19, 3, 4); ctx.fillStyle = '#fff8ec'; ctx.fillRect(x - 6, fy - 19, 1, 1); ctx.fillRect(x + 3, fy - 19, 1, 1); }
-    ctx.fillStyle = '#d63a3f'; ctx.fillRect(x - 1, fy - 15, 3, 2);
-    ctx.fillStyle = 'rgba(232,74,60,0.35)'; ctx.fillRect(x - 9, fy - 13, 3, 2); ctx.fillRect(x + 7, fy - 13, 3, 2);
-    // red bib with gold bell
-    ctx.fillStyle = '#d63a3f'; ctx.beginPath(); ctx.moveTo(x - 12, fy - 5); ctx.lineTo(x + 12, fy - 5); ctx.lineTo(x, fy + 5); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#ff6a5a'; ctx.fillRect(x - 9, fy - 4, 18, 2);
-    ctx.fillStyle = '#f6c453'; ctx.fillRect(x - 2, fy - 1, 5, 5); ctx.fillStyle = '#fff8ec'; ctx.fillRect(x - 1, fy, 2, 1); ctx.fillStyle = '#7a4e1e'; ctx.fillRect(x, fy + 4, 1, 2);
-    // front paws
-    ctx.fillStyle = '#fff8ec'; ctx.fillRect(x - 9, fy + 11, 5, 6); ctx.fillRect(x + 4, fy + 11, 5, 6);
-    ctx.fillStyle = '#e6dde0'; ctx.fillRect(x - 9, fy + 15, 5, 2); ctx.fillRect(x + 4, fy + 15, 5, 2);
-    // floating ofuda charm
-    const cy = fy - 38 + Math.sin(time * 2.3) * 2;
-    ctx.fillStyle = '#fff8ec'; ctx.fillRect(x + 24, cy, 7, 13); ctx.fillStyle = '#d63a3f'; ctx.fillRect(x + 26, cy + 3, 3, 7); ctx.fillRect(x + 26, cy + 1, 3, 1);
-    ctx.fillStyle = 'rgba(255,233,168,0.5)'; ctx.fillRect(x + 22, cy - 2, 11, 1);
+    // Kiku the lantern fox — silver kitsune sprite sheet (same pack as the cast)
+    drawActor(ctx, 'kiku', x, y + 14, { clip: 'idle', t: time + 1.2, dur: 0, dirX: -1, dirY: 0.2, face: -1, alpha: 1, time, seed: 3, scale: 1 });
   } else if (s.id === 'moonfall') {
     // Moonfall pact dial: bronze armillary ring, crescent, crimson gem when ON
     const locked = host.meta.clears < 1, on = host.meta.moonfall && !locked;
@@ -373,8 +336,11 @@ function drawStationProp(ctx, s, host, time, near) {
       ctx.fillRect(Math.round(x + Math.cos(a) * 20), Math.round(y - 24 + Math.sin(a) * 20), 2, 2);
     }
   }
-  // label on an opaque mini plate (readable over the bright mirror / props)
-  const ly = y - (s.id === 'descent' ? 98 : s.id === 'moonfall' ? 62 : 60);
+}
+
+function drawStationLabel(ctx, s, host, time, near) {
+  const { x, y } = s;
+  const ly = y - (s.id === 'descent' ? 98 : s.id === 'moonfall' ? 62 : s.id === 'kiku' ? 74 : 60);
   let sub = s.sub;
   if (s.id === 'arsenal') sub = WEAPONS[host.meta.weapon | 0].name;
   if (s.id === 'descent') sub = host.runSave ? `CONTINUE · STAGE ${(host.runSave.stage | 0) + 1}` : 'BEGIN RUN';
@@ -402,6 +368,8 @@ function drawHub(ctx, host, art, time) {
     dirX: h.dirX || 0, dirY: h.dirY || 1, form: 0, alpha: 1, time, seed: 1, scale: 1.05,
   });
   drawAmbient(ctx, 'hub', time, true);
+  // station plaques sit above the actors so no sprite can bury a label
+  for (const s of HUB_STATIONS) drawStationLabel(ctx, s, host, time, h.near && h.near.id === s.id);
   // HUD chips
   panel(ctx, 10, 8, 172, 30, { fill: 'rgba(7,11,24,0.82)' });
   drawText(ctx, `MOON ${host.meta.moon}`, 18, 13, { size: 1, color: UI.goldHi });
@@ -621,6 +589,7 @@ function playerPose(p, time) {
   if (Math.hypot(dx, dy) < 0.01) { dx = p.face || 1; dy = 0; }
   return {
     clip, t, dur, dirX: dx, dirY: dy, form: p.form | 0, weapon: p.weapon | 0,
+    face: p.face || 1,
     hitFlash: clamp((p.hitFlash || 0) * 5, 0, 1), alpha: 1, time, seed: 0, scale: 1,
     inv: p.inv, parryT: p.parryT, atkActive: p.atkActive, parrySuccessT: p.parrySuccessT,
   };
@@ -639,7 +608,7 @@ function enemyPose(e, time) {
   if (!dx && !dy) { dx = e.face || 1; dy = 0.35; }
   const l = Math.hypot(dx, dy) || 1;
   return {
-    clip, t, dur, dirX: dx / l, dirY: dy / l, elite: e.elite,
+    clip, t, dur, dirX: dx / l, dirY: dy / l, elite: e.elite, face: e.face || 1,
     hitFlash: clamp((e.hitFlash || 0) * 6, 0, 1), flags: e.flags | 0, state: st, stateT: e.stateT, stateDur: e.stateDur,
     attackType: e.attackType | 0, moveId: e.attackType | 0, seed: e.idx, time, alpha: 1, scale: 1,
   };
@@ -660,7 +629,7 @@ function bossPose(b, h, time) {
   if (!dx && !dy) { dx = b.face || 1; dy = 0.4; }
   const l = Math.hypot(dx, dy) || 1;
   return {
-    clip, t, dur, dirX: dx / l, dirY: dy / l, phase: b.phase | 0, enraged: (b.phase | 0) >= 1,
+    clip, t, dur, dirX: dx / l, dirY: dy / l, phase: b.phase | 0, enraged: (b.phase | 0) >= 1, face: b.face || 1,
     hitFlash: clamp((b.hitFlash || 0) * 5, 0, 1), moveId: b.moveId | 0, state: st, stateT: b.stateT, stateDur: b.stateDur,
     seed: 7, time, alpha: 1, scale: h.region === 2 ? 1.12 : 1, counter: b.counterStance,
   };

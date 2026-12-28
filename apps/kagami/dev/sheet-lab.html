@@ -1,0 +1,70 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><base href="/"><title>KAGAMI 9.0 · sourced cast roster</title>
+<style>
+  html,body{margin:0;background:#0d0e1c;color:#e8e2d0;font:13px ui-monospace,Menlo,monospace}
+  #wrap{display:inline-block;padding:14px 16px}
+  canvas{display:block;image-rendering:pixelated;width:2480px;height:1216px;background:#15162b;border:1px solid #2d2b4c}
+  h1{font:700 20px ui-monospace,Menlo,monospace;margin:0 0 4px;color:#ffe9a8;letter-spacing:.5px}
+  .sub{color:#9aa7c2;margin:0 0 10px}
+</style></head>
+<body><div id="wrap">
+<h1>KAGAMI 9.0 · BLOOD MOON — SOURCED CAST (Sengoku Pixel Pack, CC0)</h1>
+<p class="sub">in-game 1× pixels on a 1240×604 plate, shown at 2× · drawn by js/sheetrig.js · 2× boss scale, anchor = foot line · procedural rig remains only as load fallback</p>
+<canvas id="c" width="1240" height="604"></canvas>
+</div>
+<script type="module">
+import { drawActor, preloadSprites } from '/js/sheetrig.js';
+await preloadSprites();
+const c = document.getElementById('c'), g = c.getContext('2d');
+g.imageSmoothingEnabled = false;
+const bg = g.createLinearGradient(0, 0, 0, 604);
+bg.addColorStop(0, '#1b1a34'); bg.addColorStop(0.55, '#23213a'); bg.addColorStop(1, '#101020');
+g.fillStyle = bg; g.fillRect(0, 0, 1240, 604);
+g.strokeStyle = 'rgba(120,130,190,0.10)'; g.lineWidth = 1;
+for (let y = 40; y < 604; y += 40) { g.beginPath(); g.moveTo(0, y); g.lineTo(1240, y); g.stroke(); }
+for (let x = 40; x < 1240; x += 40) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 580); g.stroke(); }
+function bleed(x, y, r) { const rg = g.createRadialGradient(x, y, 4, x, y, r); rg.addColorStop(0, 'rgba(255,180,120,0.10)'); rg.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = rg; g.beginPath(); g.ellipse(x, y, r, r * 0.5, 0, 0, Math.PI * 2); g.fill(); }
+for (const [x, y, r] of [[140, 130, 180], [620, 140, 220], [1080, 130, 180], [280, 430, 260], [960, 440, 260]]) bleed(x, y, r);
+
+function label(txt, sub, x, y) {
+  g.textAlign = 'center';
+  g.font = '700 12px ui-monospace,Menlo,monospace'; g.fillStyle = '#f3ead6'; g.fillText(txt, x, y);
+  if (sub) { g.font = '10px ui-monospace,Menlo,monospace'; g.fillStyle = '#93a2bf'; g.fillText(sub, x, y + 13); }
+}
+function put(kind, x, y, pose, name, sub) {
+  drawActor(g, kind, x, y, { time: 1.4, alpha: 1, dirX: 1, dirY: 0.2, face: 1, clip: 'idle', t: 0.4, ...pose });
+  if (name) label(name, sub, x, y + 24);
+}
+
+// ---- row 1: Hina, Kiku, yokai squad (11 across, 112 px pitch)
+put('hina', 64, 148, { clip: 'idle', t: 0.3, dirX: 1, dirY: 0 }, 'HINA', 'miko · sakura');
+put('hina', 176, 148, { clip: 'idle', t: 0.3, dirX: 1, dirY: 0, form: 1 }, 'HINA · INK', 'form F');
+put('kiku', 288, 148, { clip: 'idle', t: 0.8, dirX: -1, dirY: 0.3, face: -1 }, 'KIKU', 'silver kitsune');
+put('sumi', 400, 150, { clip: 'chase', t: 0.1, dirX: 1 }, 'KAMAITACHI', 'was Sumi');
+put('chochin', 512, 150, { clip: 'chase', t: 0.2, dirX: 1 }, 'CHOCHIN', 'lantern imp');
+put('chochin', 624, 150, { clip: 'chase', t: 0.2, dirX: 1, elite: true }, 'CHOCHIN · E', 'purple variant');
+put('kasa', 736, 152, { clip: 'chase', t: 0.3, dirX: 1 }, 'KASA-OBAKE', 'umbrella yokai');
+put('koi', 848, 152, { clip: 'chase', t: 0.1, dirX: 1 }, 'KITSUNE', 'was koi spirit');
+put('koi', 960, 152, { clip: 'chase', t: 0.1, dirX: 1, elite: true }, 'KITSUNE · E', 'silver variant');
+put('tengu', 1072, 152, { clip: 'chase', t: 0.2, dirX: 1 }, 'TENGU GALE', 'crow tengu');
+put('tengu', 1184, 152, { clip: 'chase', t: 0.2, dirX: 1, elite: true }, 'TENGU · E', 'hue-shift elite');
+
+// ---- row 2: yokai + clip samples (10 across, 124 px pitch)
+put('oni', 70, 300, { clip: 'chase', t: 0.2, dirX: 1 }, 'ONI BRUTE', 'red oni');
+put('oni', 194, 300, { clip: 'chase', t: 0.2, dirX: 1, elite: true }, 'ONI · E', 'blue variant');
+put('nekomata', 318, 302, { clip: 'chase', t: 0.3, dirX: 1 }, 'BAKENEKO', 'was nekomata');
+put('hina', 442, 302, { clip: 'attack', t: 0.11, dur: 0.26, dirX: 1, dirY: 0 }, 'HINA · ATTACK', 'iai slash FX');
+put('hina', 566, 302, { clip: 'cast', t: 0.09, dur: 0.26, dirX: 1, dirY: 0 }, 'HINA · CAST', 'talisman strip');
+put('chochin', 690, 302, { clip: 'strike', t: 0.14, dur: 0.22, dirX: 1 }, 'CHOCHIN · HIT', 'fireball baked in');
+put('tengu', 814, 302, { clip: 'strike', t: 0.14, dur: 0.22, dirX: 1 }, 'TENGU · HIT', 'slash baked in');
+put('nekomata', 938, 304, { clip: 'strike', t: 0.16, dur: 0.22, dirX: 1 }, 'BAKENEKO · HIT', 'claws baked in');
+put('kasa', 1062, 302, { clip: 'strike', t: 0.14, dur: 0.22, dirX: 1 }, 'KASA · HIT', 'tongue baked in');
+put('koi', 1186, 304, { clip: 'strike', t: 0.14, dur: 0.22, dirX: 1 }, 'KITSUNE · HIT', 'foxfire baked in');
+
+// ---- row 3: bosses (feet at y = 548 on a 604-tall plate)
+put('bell_widow', 180, 548, { clip: 'idle', t: 0.3, dirX: 1 }, 'THE BELL WIDOW', 'Jorogumo · 2× boss scale');
+put('ink_crane', 480, 548, { clip: 'idle', t: 0.5, dirX: 1 }, 'THE INK TENGU', 'Daitengu · was Ink Crane');
+put('thief', 760, 548, { clip: 'idle', t: 0.4, phase: 0, dirX: 1 }, 'MIRROR THIEF · P1', 'Tamamo court lady');
+put('thief', 1020, 548, { clip: 'idle', t: 0.6, phase: 1, dirX: 1 }, 'MIRROR THIEF · P2', 'nine-tailed fox');
+document.title = 'ready';
+</script></body></html>
