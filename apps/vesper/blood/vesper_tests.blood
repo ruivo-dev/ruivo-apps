@@ -1,0 +1,727 @@
+namespace vesper
+
+fn test_state(seed: u32) -> State {
+    let s = blank_state()
+    world_init(mut s, seed, 1600.0, 900.0)
+    s
+}
+
+fn count_fx(fx: [f32], kind: f32) -> u32 {
+    if fx.len() < 4 {
+        return 0u32
+    }
+    let n = fx[0].to_u32()
+    let found: u32 = 0
+    let i: u32 = 0
+    while i < n {
+        let base = 4u64 + i.to_u64() * 4u64
+        if base + 4u64 <= fx.len() && fx[base] == kind {
+            found += 1u32
+        }
+        i += 1u32
+    }
+    found
+}
+
+test "attract mode starts with a living flock and stays in bounds" {
+    let s = test_state(7u32)
+    assert s.phase == PHASE_ATTRACT
+    assert s.count == 560u32
+    let fx: [f32; 128] = [0.0; 128]
+    let i: u32 = 0
+    while i < 240u32 {
+        let _ = world_step(mut s, 0.016, 0.0, 0.0, 0u32, mut fx)
+        i += 1u32
+    }
+    assert s.count >= 560u32 && s.count <= ATTRACT_CAP
+    assert s.phase == PHASE_ATTRACT
+    let k: u64 = 0
+    while k < s.count.to_u64() {
+        let b = s.birds[k]
+        assert b.x >= 0.0 && b.x <= s.w
+        assert b.y >= 0.0 && b.y <= s.h
+        assert b.vx == b.vx
+        assert b.vy == b.vy
+        k += 1
+    }
+    assert active_mote_count(s) <= 5u32
+}
+
+test "start begins leg one with a clean run and 420 birds" {
+    let s = test_state(11u32)
+    let fx: [f32; 128] = [0.0; 128]
+    world_start(mut s, mut fx)
+    assert s.phase == PHASE_PLAYING
+    assert s.leg == 1u32
+    assert s.count == START_BIRDS
+    assert s.score == 0u32
+    assert s.leg_time == 0.0
+    assert s.leg_duration == 42.0
+    assert s.combo == 1u32
+    assert s.flare_cooldown == 0.0
+    assert count_fx(fx, FX_LEG_START) == 1u32
+}
+
+test "same seed and same input replay identically" {
+    let a = test_state(99u32)
+    let b = test_state(99u32)
+    let fa: [f32; 128] = [0.0; 128]
+    let fb: [f32; 128] = [0.0; 128]
+    world_start(mut a, mut fa)
+    world_start(mut b, mut fb)
+    let i: u32 = 0
+    while i < 180u32 {
+        let t = i.to_f32() * 0.016
+        let ax = 800.0 + t.cos() * 300.0
+        let ay = 450.0 + t.sin() * 180.0
+        let flags = AIM_ACTIVE
+        let _ = world_step(mut a, 0.016, ax, ay, flags, mut fa)
+        let _ = world_step(mut b, 0.016, ax, ay, flags, mut fb)
+        i += 1u32
+    }
+    assert a.count == b.count
+    assert a.score == b.score
+    assert a.wisp_x == b.wisp_x && a.wisp_y == b.wisp_y
+    let k: u64 = 0
+    while k < a.count.to_u64() {
+        let x = a.birds[k]
+        let y = b.birds[k]
+        assert x.x == y.x && x.y == y.y && x.vx == y.vx && x.vy == y.vy
+        k += 1
+    }
+}
+
+test "an ember swept up by the guiding star adds birds, score and combo" {
+    let s = test_state(5u32)
+    let fx: [f32; 128] = [0.0; 128]
+    world_start(mut s, mut fx)
+    // Keep the sky quiet and place two embers under the star inside the combo window.
+    clear_motes(mut s)
+    s.hawks[0] = blank_hawk()
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    let start_count = s.count
+    s.motes[0] = Mote { x: s.wisp_x, y: s.wisp_y, active: 1.0, phase: 0.0, age: 0.0, size: 1.0, vx: 0.0, vy: 0.0 }
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.embers == 1u32
+    assert s.combo == 1u32
+    assert s.score == 60u32
+    assert s.count == start_count + EMBER_BIRDS
+    assert count_fx(fx, FX_EMBER) == 1u32
+    assert s.combo_timer > 4.0
+
+    s.motes[1] = Mote { x: s.wisp_x, y: s.wisp_y, active: 1.0, phase: 0.0, age: 0.0, size: 1.0, vx: 0.0, vy: 0.0 }
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.embers == 2u32
+    assert s.combo == 2u32
+    assert s.score == 180u32
+    assert s.count == start_count + EMBER_BIRDS * 2u32
+}
+
+test "combo expires back to one after the window passes" {
+    let s = test_state(6u32)
+    let fx: [f32; 128] = [0.0; 128]
+    world_start(mut s, mut fx)
+    clear_motes(mut s)
+    s.hawks[0] = blank_hawk()
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    s.motes[0] = Mote { x: 2000.0, y: 450.0, active: 0.0, phase: 0.0, age: 0.0, size: 1.0, vx: 0.0, vy: 0.0 }
+    let _ = world_step(mut s, 0.02, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    s.combo = 5u32
+    s.combo_timer = 0.05
+    let i: u32 = 0
+    while i < 4u32 {
+        clear_motes(mut s)
+        let _ = world_step(mut s, 0.02, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+        i += 1u32
+    }
+    assert s.combo_timer == 0.0
+    assert s.combo == 1u32
+}
+
+test "flare stuns nearby hawks, pushes the flock, and respects its cooldown" {
+    let s = test_state(13u32)
+    let fx: [f32; 128] = [0.0; 128]
+    world_start(mut s, mut fx)
+    s.hawk_timer = 99.0
+    s.hawks[0] = Hawk { x: s.wisp_x + 90.0, y: s.wisp_y, vx: 0.0, vy: 0.0, state: HAWK_DIVE, timer: 2.0, seed: 0.3, eaten: 0.0 }
+    let before = s.birds[0].vx
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+    assert s.flares == 1u32
+    assert s.flare_cooldown > 4.9
+    assert s.hawks[0].state == HAWK_STUNNED
+    assert s.hawks[0].timer > 3.0
+    assert count_fx(fx, FX_FLARE) == 1u32
+    assert count_fx(fx, FX_STUN) == 1u32
+    let after = s.birds[0].vx
+    assert after != before
+    // A second request during cooldown must not fire.
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+    assert s.flares == 1u32
+    // And after the cooldown has passed, it fires again.
+    s.flare_cooldown = 0.0
+    s.hawk_timer = 99.0
+    s.hawks[0] = Hawk { x: s.wisp_x + 90.0, y: s.wisp_y, vx: 0.0, vy: 0.0, state: HAWK_STALK, timer: 2.0, seed: 0.3, eaten: 0.0 }
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+    assert s.flares == 2u32
+}
+
+test "a diving hawk thins the flock and records the loss" {
+    let s = test_state(21u32)
+    let fx: [f32; 128] = [0.0; 128]
+    world_start(mut s, mut fx)
+    s.hawk_timer = 99.0
+    let before = s.count
+    s.hawks[0] = Hawk { x: s.wisp_x, y: s.wisp_y, vx: 0.0, vy: 0.0, state: HAWK_DIVE, timer: 2.0, seed: 0.2, eaten: 0.0 }
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.count < before
+    assert s.eaten > 0u32
+    assert count_fx(fx, FX_EATEN) >= 1u32
+}
+
+test "finishing leg one banks a roost bonus and opens leg two" {
+    let s = test_state(31u32)
+    let fx: [f32; 128] = [0.0; 128]
+    world_start(mut s, mut fx)
+    s.hawk_timer = 99.0
+    clear_motes(mut s)
+    s.mote_timer = 99.0
+    s.leg_time = s.leg_duration - 0.005
+    let before = s.count
+    let score_before = s.score
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.phase == PHASE_LEG_CLEAR
+    assert s.leg_bonus == before * 5u32
+    assert s.score == score_before + s.leg_bonus
+    assert count_fx(fx, FX_LEG_CLEAR) == 1u32
+    // The cinematic half-second still simulates without scoring.
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.phase == PHASE_LEG_CLEAR
+    let carried = s.count
+    world_next(mut s, mut fx)
+    assert s.phase == PHASE_PLAYING
+    assert s.leg == 2u32
+    assert s.leg_duration == 46.0
+    // The flock carries over: whatever survived leg one is still with you in leg two.
+    assert carried >= START_BIRDS
+    assert s.count == carried
+    assert s.leg_start_count == carried
+    assert s.leg_bonus == 0
+    assert s.score > score_before
+    assert s.hawks[0].state == HAWK_INACTIVE
+}
+
+test "a full run can reach victory on leg three by guiding the flock into the roost" {
+    let s = test_state(41u32)
+    let fx: [f32; 128] = [0.0; 128]
+    world_start(mut s, mut fx)
+    clear_motes(mut s)
+    s.mote_timer = 99.0
+    s.hawk_timer = 99.0
+    s.leg_time = s.leg_duration - 0.002
+    let i: u32 = 0
+    while i < 8u32 && s.phase == PHASE_PLAYING {
+        let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+        i += 1u32
+    }
+    assert s.phase == PHASE_LEG_CLEAR
+    world_next(mut s, mut fx)
+    assert s.leg == 2u32
+    clear_motes(mut s)
+    s.mote_timer = 99.0
+    s.hawk_timer = 99.0
+    s.leg_time = s.leg_duration - 0.002
+    let j: u32 = 0
+    while j < 8u32 && s.phase == PHASE_PLAYING {
+        let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+        j += 1u32
+    }
+    assert s.phase == PHASE_LEG_CLEAR
+    world_next(mut s, mut fx)
+    assert s.leg == 3u32
+    assert s.leg_duration == 50.0
+    clear_motes(mut s)
+    s.mote_timer = 99.0
+    s.hawk_timer = 99.0
+    s.leg_time = s.leg_duration - ROOST_WINDOW + 0.02
+    let k: u32 = 0
+    while k < 900u32 && s.phase == PHASE_PLAYING {
+        let _ = world_step(mut s, 0.016, s.roost_x, s.roost_y, AIM_ACTIVE, mut fx)
+        k += 1u32
+    }
+    assert s.roosted > 0u32
+    assert s.phase == PHASE_VICTORY
+    assert count_fx(fx, FX_VICTORY) == 1u32
+    assert s.leg_bonus > 0u32
+}
+
+test "a flock too small to hold together ends the run in defeat" {
+    let s = test_state(51u32)
+    let fx: [f32; 128] = [0.0; 128]
+    world_start(mut s, mut fx)
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    clear_motes(mut s)
+    s.count = DEFEAT_FLOOR
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.phase == PHASE_DEFEAT
+    assert count_fx(fx, FX_DEFEAT) == 1u32
+    // Input can no longer score or flare in defeat.
+    let score = s.score
+    s.motes[0] = Mote { x: s.wisp_x, y: s.wisp_y, active: 1.0, phase: 0.0, age: 0.0, size: 1.0, vx: 0.0, vy: 0.0 }
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+    assert s.phase == PHASE_DEFEAT
+    assert s.score == score
+}
+
+test "the flock stays inside the sky while the star races around" {
+    let s = test_state(61u32)
+    let fx: [f32; 128] = [0.0; 128]
+    world_start(mut s, mut fx)
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    clear_motes(mut s)
+    let i: u32 = 0
+    while i < 420u32 {
+        let t = i.to_f32() * 0.05
+        let ax = 800.0 + (t * 1.7).sin() * 720.0
+        let ay = 450.0 + (t * 2.3).cos() * 390.0
+        let _ = world_step(mut s, 0.016, ax, ay, AIM_ACTIVE, mut fx)
+        i += 1u32
+    }
+    assert s.phase == PHASE_PLAYING
+    assert s.count > 200u32
+    assert s.wisp_x >= 0.0 && s.wisp_x <= s.w
+    assert s.wisp_y >= 0.0 && s.wisp_y <= s.h
+    let k: u64 = 0
+    while k < s.count.to_u64() {
+        let b = s.birds[k]
+        assert b.x >= 0.0 && b.x <= s.w
+        assert b.y >= 0.0 && b.y <= s.h
+        assert b.vx == b.vx && b.vy == b.vy
+        k += 1
+    }
+    let h: u64 = 0
+    while h < MAX_HAWKS {
+        let hw = s.hawks[h]
+        assert hw.x == hw.x && hw.y == hw.y
+        h += 1
+    }
+}
+
+test "resize rescales the flock, star, embers and hunters together" {
+    let s = test_state(71u32)
+    let fx: [f32; 128] = [0.0; 128]
+    world_start(mut s, mut fx)
+    s.hawk_timer = 99.0
+    s.motes[0] = Mote { x: 800.0, y: 450.0, active: 1.0, phase: 0.0, age: 0.0, size: 1.0, vx: 0.0, vy: 0.0 }
+    let old_count = s.count
+    world_resize(mut s, 800.0, 1200.0)
+    assert s.w == 800.0 && s.h == 1200.0
+    assert s.wisp_x <= 800.0 && s.wisp_y <= 1200.0
+    assert s.motes[0].x <= 800.0 && s.motes[0].y <= 1200.0
+    assert s.count == old_count
+    let k: u64 = 0
+    while k < s.count.to_u64() {
+        assert s.birds[k].x >= 0.0 && s.birds[k].x <= 800.0
+        assert s.birds[k].y >= 0.0 && s.birds[k].y <= 1200.0
+        k += 1
+    }
+}
+
+test "the flock carries across legs without resetting" {
+    let s = test_state(37u32)
+    let fx: [f32; 128] = [0.0; 128]
+    world_start(mut s, mut fx)
+    s.hawk_timer = 99.0
+    s.motes[0] = Mote { x: s.wisp_x, y: s.wisp_y, active: 0.0, phase: 0.0, age: 0.0, size: 1.0, vx: 0.0, vy: 0.0 }
+    clear_motes(mut s)
+    s.mote_timer = 99.0
+    let before = s.count
+    finish_leg(mut s, mut fx)
+    assert s.phase == PHASE_LEG_CLEAR
+    world_next(mut s, mut fx)
+    assert s.leg == 2u32
+    assert s.count == before
+    assert s.leg_start_count == before
+    let first = s.birds[0]
+    assert first.x >= 0.0 && first.x <= s.w
+    finish_leg(mut s, mut fx)
+    world_next(mut s, mut fx)
+    assert s.leg == 3u32
+    assert s.count == before
+    assert active_mote_count(s) == 0u32
+}
+
+test "folding drains breath and releases into a refill" {
+    let s = test_state(101u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    clear_motes(mut s)
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    let i: u32 = 0
+    while i < 90u32 {
+        let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FOLD_REQUEST, mut fx)
+        i += 1u32
+    }
+    assert s.fold > 0.8
+    assert s.breath < 0.8 && s.breath > 0.5
+    let low = s.breath
+    i = 0u32
+    while i < 120u32 {
+        let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+        i += 1u32
+    }
+    assert s.fold < 0.15
+    assert s.breath > low + 0.15
+}
+
+test "a perfect flare at the last moment stuns longer and scores" {
+    let s = test_state(102u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    clear_motes(mut s)
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    s.hawks[0] = Hawk { x: s.wisp_x + 100.0, y: s.wisp_y, vx: 0.0, vy: 0.0, state: HAWK_DIVE, timer: 2.0, seed: 0.3, eaten: 0.0 }
+    let score_before = s.score
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+    assert s.perfects == 1u32
+    assert s.score >= score_before + 150u32
+    assert s.hawks[0].state == HAWK_STUNNED
+    assert s.hawks[0].timer > 4.2
+    assert count_fx(fx, FX_PERFECT) == 1u32
+    assert count_fx(fx, FX_FLARE) == 1u32
+}
+
+test "a comet is a fast, rich ember worth a longer chain" {
+    let s = test_state(103u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    clear_motes(mut s)
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    // A comet drifts across the sky when left alone.
+    s.motes[0] = Mote { x: 120.0, y: 300.0, active: 1.0, phase: 0.0, age: 0.0, size: 2.0, vx: 60.0, vy: 0.0 }
+    let _ = world_step(mut s, 0.05, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.motes[0].active > 0.5
+    assert s.motes[0].x > 122.5
+    // Steering the star through it adds a comet's birds and pays 90 × the new chain.
+    s.motes[1] = Mote { x: s.wisp_x, y: s.wisp_y, active: 1.0, phase: 0.0, age: 0.0, size: 2.0, vx: 60.0, vy: 0.0 }
+    s.combo = 3u32
+    s.combo_timer = 1.0
+    let before = s.count
+    let score_before = s.score
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.embers == 1u32
+    assert s.combo == 4u32
+    assert s.count == before + COMET_BIRDS
+    assert s.score == score_before + 360u32
+    assert count_fx(fx, FX_COMET) == 1u32
+}
+
+test "hitting x8 summons a murmuration and the hunters come up empty" {
+    let s = test_state(104u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    clear_motes(mut s)
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    s.combo = 7u32
+    s.combo_timer = 2.0
+    s.motes[0] = Mote { x: s.wisp_x, y: s.wisp_y, active: 1.0, phase: 0.0, age: 0.0, size: 1.0, vx: 0.0, vy: 0.0 }
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.combo == 8u32
+    assert s.shape_timer > 5.0
+    assert s.shape_kind == 1u32
+    assert count_fx(fx, FX_SHAPE) == 1u32
+    // While the flock is a giant bird, a diving hawk cannot find a single bird to take.
+    let before = s.count
+    let eaten_before = s.eaten
+    s.hawks[0] = Hawk { x: s.wisp_x + 4.0, y: s.wisp_y + 4.0, vx: 0.0, vy: 0.0, state: HAWK_DIVE, timer: 1.0, seed: 0.2, eaten: 0.0 }
+    let i: u32 = 0
+    while i < 12u32 {
+        let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+        i += 1u32
+    }
+    assert s.shape_timer > 4.0
+    assert s.eaten == eaten_before
+    assert s.count == before
+}
+
+test "the roost opens on leg three and banks the flock" {
+    let s = test_state(105u32)
+    let fx: [f32; 512] = [0.0; 512]
+    world_start(mut s, mut fx)
+    finish_leg(mut s, mut fx)
+    world_next(mut s, mut fx)
+    finish_leg(mut s, mut fx)
+    world_next(mut s, mut fx)
+    assert s.leg == 3u32
+    assert s.phase == PHASE_PLAYING
+    clear_motes(mut s)
+    s.mote_timer = 99.0
+    s.hawk_timer = 99.0
+    s.leg_time = s.leg_duration - ROOST_WINDOW + 0.02
+    let _ = world_step(mut s, 0.016, s.roost_x, s.roost_y, AIM_ACTIVE, mut fx)
+    assert s.roost_open == 1u32
+    assert count_fx(fx, FX_ROOST_OPEN) == 1u32
+    assert active_mote_count(s) == 0u32
+    let i: u32 = 0
+    while i < 900u32 && s.phase == PHASE_PLAYING {
+        let _ = world_step(mut s, 0.016, s.roost_x, s.roost_y, AIM_ACTIVE, mut fx)
+        i += 1u32
+    }
+    assert s.roosted > 100u32
+    assert s.phase == PHASE_VICTORY
+    assert s.score > 0u32
+    let k: u64 = 0
+    let mut_unused = 0
+    while k < s.count.to_u64() {
+        if s.birds[k].pad > 0.5 { mut_unused += 1u32 }
+        k += 1
+    }
+    assert mut_unused == s.roosted
+}
+
+test "the Warden appears on leg three and can be driven off with two flares" {
+    let s = test_state(106u32)
+    let fx: [f32; 512] = [0.0; 512]
+    world_start(mut s, mut fx)
+    clear_motes(mut s)
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    s.leg = 3u32
+    s.leg_duration = 50.0
+    s.roost_open = 0u32
+    s.leg_time = 29.0
+    // Keep the test clear of the regular hunters so the boss is the only actor.
+    s.hawks[0] = blank_hawk()
+    s.hawks[1] = blank_hawk()
+    s.hawk_spawns = 9u32
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.boss_defeated == 0u32
+    assert s.hawks[3].state > 0.0
+    assert count_fx(fx, FX_BOSS) == 1u32
+    // Banish the regular hunter that spawn logic might create on the next step; then flare twice.
+    s.hawks[0] = blank_hawk()
+    s.hawks[1] = blank_hawk()
+    s.hawk_timer = 99.0
+    s.hawks[3].x = s.wisp_x + 90.0
+    s.hawks[3].y = s.wisp_y
+    s.hawks[3].state = HAWK_STALK
+    let score_before = s.score
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+    assert s.boss_hits == 1u32
+    assert s.boss_defeated == 0u32
+    s.flare_cooldown = 0.0
+    s.hawks[3].x = s.wisp_x + 90.0
+    s.hawks[3].y = s.wisp_y
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+    assert s.boss_hits == 2u32
+    assert s.boss_defeated == 1u32
+    assert s.score >= score_before + 2500u32
+    assert count_fx(fx, FX_BOSS_DOWN) == 1u32
+    let after_down = s.score
+    // A third flare does not pay the Warden bonus twice.
+    s.flare_cooldown = 0.0
+    s.hawks[3].x = s.wisp_x + 90.0
+    s.hawks[3].y = s.wisp_y
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+    assert s.score <= after_down + 150u32
+}
+
+test "a kestrel joins the goshawk from leg two onward" {
+    let s = test_state(107u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    finish_leg(mut s, mut fx)
+    world_next(mut s, mut fx)
+    clear_motes(mut s)
+    s.mote_timer = 99.0
+    // Let both regular slots spawn.
+    let i: u32 = 0
+    while i < 700u32 {
+        let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+        i += 1u32
+        if s.hawks[0].state > 0.0 && s.hawks[1].state > 0.0 { break }
+    }
+    assert s.wind_strength > 0.9
+    assert s.hawks[0].state > 0.0
+    assert s.hawks[1].state > 0.0
+    assert s.leg == 2u32
+}
+
+test "Long Dusk runs past leg three with cycling weather and no dawn" {
+    let s = test_state(108u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start_mode(mut s, MODE_ENDLESS, mut fx)
+    assert s.run_mode == MODE_ENDLESS
+    assert s.leg_count > 1000u32
+    assert s.wind_strength == 0.55
+    assert s.leg_duration == 40.0
+    finish_leg(mut s, mut fx)
+    assert s.phase == PHASE_LEG_CLEAR
+    world_next(mut s, mut fx)
+    assert s.leg == 2u32
+    assert s.leg_duration == 44.0
+    assert s.wind_strength > 0.9
+    finish_leg(mut s, mut fx)
+    world_next(mut s, mut fx)
+    assert s.leg == 3u32
+    assert s.leg_duration == 48.0
+    assert s.wind_strength > 0.6 && s.wind_strength < 0.8
+    // A third leg would be victory in the campaign; in Long Dusk it is just another night.
+    finish_leg(mut s, mut fx)
+    assert s.phase == PHASE_LEG_CLEAR
+    world_next(mut s, mut fx)
+    assert s.leg == 4u32
+    assert s.phase == PHASE_PLAYING
+    // A new three-leg cycle begins: slightly longer and windier each cycle.
+    assert s.leg_duration == 42.0
+    assert s.wind_strength > 0.59 && s.wind_strength < 0.60
+}
+
+test "Daily Dusk and the campaign share rules, while run seeding is repeatable" {
+    let a = test_state(109u32)
+    let fa: [f32; 128] = [0.0; 128]
+    world_start_mode(mut a, MODE_DAILY, mut fa)
+    assert a.run_mode == MODE_DAILY
+    assert a.leg_count == 3u32
+    assert a.phase == PHASE_PLAYING
+    assert a.wind_strength == 0.0
+    assert a.count == START_BIRDS
+    let s = test_state(1u32)
+    let fx: [f32; 128] = [0.0; 128]
+    world_seed(mut s, 777u32)
+    world_start_mode(mut s, MODE_DAILY, mut fx)
+    let i: u32 = 0
+    while i < 90u32 {
+        let _ = world_step(mut s, 0.016, 820.0, 380.0, AIM_ACTIVE, mut fx)
+        i += 1u32
+    }
+    let first_x = s.birds[0].x
+    let first_y = s.birds[0].y
+    world_seed(mut s, 777u32)
+    world_start_mode(mut s, MODE_DAILY, mut fx)
+    i = 0u32
+    while i < 90u32 {
+        let _ = world_step(mut s, 0.016, 820.0, 380.0, AIM_ACTIVE, mut fx)
+        i += 1u32
+    }
+    assert s.birds[0].x == first_x && s.birds[0].y == first_y
+}
+
+test "an idle star with no input loses the campaign" {
+    let s = test_state(201u32)
+    let fx: [f32; 512] = [0.0; 512]
+    world_start(mut s, mut fx)
+    let leg_guard: u32 = 0
+    while leg_guard < 4u32 {
+        let t: u32 = 0
+        let max_steps: u32 = 3600u32
+        while s.phase == PHASE_PLAYING && t < max_steps {
+            // No aim, no flare, no fold: an unattended star must not win.
+            let _ = world_step(mut s, 0.033, 0.0, 0.0, 0u32, mut fx)
+            t += 1u32
+        }
+        if s.phase == PHASE_LEG_CLEAR {
+            world_next(mut s, mut fx)
+        } else {
+            break
+        }
+        leg_guard += 1u32
+    }
+    assert s.phase == PHASE_DEFEAT
+    assert s.score < 30000u32
+}
+
+test "the roost must actually be filled before dawn on leg three" {
+    let s = test_state(202u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    s.leg = 3u32
+    s.leg_duration = 50.0
+    s.leg_time = 50.0 - ROOST_WINDOW + 0.02
+    s.run_mode = MODE_CAMPAIGN
+    clear_motes(mut s)
+    s.mote_timer = 99.0
+    s.hawk_timer = 99.0
+    s.hawks[0] = blank_hawk()
+    s.hawks[1] = blank_hawk()
+    s.hawks[3] = blank_hawk()
+    // Open the roost while far from it, then let the last light run out.
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.roost_open == 1u32
+    let t: u32 = 0
+    while s.phase == PHASE_PLAYING && t < 1100u32 {
+        let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+        t += 1u32
+    }
+    assert s.roosted * 100u32 < s.count * ROOST_DEFEAT_PCT
+    assert s.phase == PHASE_DEFEAT
+    assert count_fx(fx, FX_DEFEAT) == 1u32
+}
+
+test "Long Dusk adds a third hunter and escalates each cycle" {
+    let s = test_state(203u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start_mode(mut s, MODE_ENDLESS, mut fx)
+    // Jump to leg four (cycle one, slot zero).
+    s.leg = 4u32
+    s.leg_time = 0.0
+    s.leg_duration = leg_seconds_for(MODE_ENDLESS, 4u32)
+    assert s.leg_duration == 42.0
+    s.hawk_timer = 0.0
+    clear_motes(mut s)
+    s.mote_timer = 99.0
+    let i: u32 = 0
+    while i < 400u32 {
+        let _ = world_step(mut s, 0.033, s.wisp_x, s.wisp_y, 0u32, mut fx)
+        i += 1u32
+        if s.hawks[0].state > 0.0 && s.hawks[1].state > 0.0 && s.hawks[2].state > 0.0 { break }
+    }
+    assert s.hawks[0].state > 0.0
+    assert s.hawks[1].state > 0.0
+    assert s.hawks[2].state > 0.0
+}
+
+test "higher Long Dusk cycles shorten flare stuns" {
+    let a = test_state(204u32)
+    let fa: [f32; 256] = [0.0; 256]
+    world_start_mode(mut a, MODE_ENDLESS, mut fa)
+    a.hawk_timer = 99.0
+    a.hawks[0] = Hawk { x: a.wisp_x + 90.0, y: a.wisp_y, vx: 0.0, vy: 0.0, state: HAWK_STALK, timer: 2.0, seed: 0.3, eaten: 0.0 }
+    let _ = world_step(mut a, 0.016, a.wisp_x, a.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fa)
+    let early_stun = a.hawks[0].timer
+
+    let b = test_state(204u32)
+    let fb: [f32; 256] = [0.0; 256]
+    world_start_mode(mut b, MODE_ENDLESS, mut fb)
+    b.leg = 13u32 // cycle four
+    b.leg_duration = leg_seconds_for(MODE_ENDLESS, 13u32)
+    b.hawk_timer = 99.0
+    b.hawks[0] = Hawk { x: b.wisp_x + 90.0, y: b.wisp_y, vx: 0.0, vy: 0.0, state: HAWK_STALK, timer: 2.0, seed: 0.3, eaten: 0.0 }
+    let _ = world_step(mut b, 0.016, b.wisp_x, b.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fb)
+    let late_stun = b.hawks[0].timer
+    assert early_stun > late_stun + 0.3
+}
+
+test "the Warden takes two birds in a pass" {
+    let s = test_state(205u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    clear_motes(mut s)
+    s.mote_timer = 99.0
+    s.hawk_timer = 99.0
+    s.hawks[0] = blank_hawk()
+    s.hawks[1] = blank_hawk()
+    s.boss_defeated = 0u32
+    let victim = s.birds[0]
+    s.hawks[3] = Hawk { x: victim.x, y: victim.y, vx: 0.0, vy: 0.0, state: HAWK_DIVE, timer: 2.0, seed: 0.2, eaten: 0.0 }
+    let before = s.eaten
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.eaten >= before + 2u32
+}

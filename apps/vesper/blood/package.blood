@@ -1,0 +1,9 @@
+/// VESPER — flock simulation and run rules, compiled to WebAssembly by Blood.
+/// No imports, no host services: JavaScript owns rendering and input, Blood owns the world.
+Package {
+    name: "vesper"
+    entry: "vesper.root"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["vesper_*"] }
+}
