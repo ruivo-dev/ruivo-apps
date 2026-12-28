@@ -76,15 +76,19 @@ const FX_ARC: f32 = 22.0
 const FX_BOSS_ENRAGE: f32 = 23.0
 const FX_BOSS_SIEGE: f32 = 24.0
 
-const BLESSING_COUNT: u32 = 8
+const BLESSING_COUNT: u32 = 12
 const BLESSING_RIBBON: u32 = 0
 const BLESSING_LURE: u32 = 1
 const BLESSING_ROOST: u32 = 2
 const BLESSING_WARDEN: u32 = 3
 const BLESSING_TIDE: u32 = 4
-const BLESSING_SECOND: u32 = 5
+const BLESSING_GLASS: u32 = 5
 const BLESSING_COMET: u32 = 6
 const BLESSING_GALE: u32 = 7
+const BLESSING_WEAVER: u32 = 8
+const BLESSING_MAGPIE: u32 = 9
+const BLESSING_EMBERBOUND: u32 = 10
+const BLESSING_STORM: u32 = 11
 
 const DAILY_GALE: u32 = 0
 const DAILY_RAID: u32 = 1
@@ -201,6 +205,7 @@ pub struct State {
     fold_time: f32
     bloom_cool: f32
     bloom_aura: f32
+    bloom_pause: f32
     rise_ready: u32
     arc_total: [u32; 16]
     arc_got: [u32; 16]
@@ -290,6 +295,7 @@ pub fn blank_state() -> State {
         fold_time: 0.0
         bloom_cool: 0.0
         bloom_aura: 0.0
+        bloom_pause: 0.0
         rise_ready: 0
         arc_total: [0u32; 16]
         arc_got: [0u32; 16]
@@ -407,14 +413,32 @@ fn grant_blessing(mut s: State, id: u32) {
     }
 }
 
+fn combo_window_for(s: State) -> f32 {
+    if is_daily_mod(s, DAILY_EMBER) { 3.2 } else { COMBO_WINDOW }
+}
+
+fn rise_cap_for(s: State) -> f32 {
+    if has_blessing(s, BLESSING_WEAVER) { 10.0 } else { 8.0 }
+}
+
 fn generate_blessings(mut s: State) {
     s.offer_a = 0u32
     s.offer_b = 0u32
     s.offer_c = 0u32
+    // Independent offer stream: hash(seed, leg, held blessings) so offers never depend on
+    // how the world RNG was consumed and are identical for every Daily Dusk player.
+    let mut_rng: u32 = (s.seed_base ^ (s.leg << 13u32) ^ (s.leg >> 3u32) ^ (s.blessings << 7u32) ^ (s.blessings >> 5u32) ^ 0x27d4eb2fu32) | 1u32
+    let mut_rng2: u32 = 0u32
+    let _keep = 0u32
+    let mut_val = mut_rng
+    let _ = _keep
     let tries: u32 = 0u32
-    while tries < 48u32 && (s.offer_a == 0u32 || s.offer_b == 0u32 || s.offer_c == 0u32) {
-        let raw = rnd(mut s) * BLESSING_COUNT.to_f32()
-        let id = clamp_i32(raw.to_i32(), 0, BLESSING_COUNT.to_i32() - 1).to_u32()
+    while tries < 64u32 && (s.offer_a == 0u32 || s.offer_b == 0u32 || s.offer_c == 0u32) {
+        mut_val ^= mut_val << 13u32
+        mut_val ^= mut_val >> 17u32
+        mut_val ^= mut_val << 5u32
+        mut_rng2 = mut_val
+        let id = (mut_rng2 % BLESSING_COUNT)
         let code = id + 1u32
         if !has_blessing(s, id) && code != s.offer_a && code != s.offer_b && code != s.offer_c {
             if s.offer_a == 0u32 {
@@ -426,6 +450,22 @@ fn generate_blessings(mut s: State) {
             }
         }
         tries += 1u32
+    }
+    // Long Dusk tiers: once the pool is thin, fill remaining slots with owned blessings.
+    // Taking an owned blessing in api_take_blessing becomes a renewal reward (+500, +80 birds).
+    let id2: u32 = 0u32
+    while id2 < BLESSING_COUNT && (s.offer_a == 0u32 || s.offer_b == 0u32 || s.offer_c == 0u32) {
+        let code = id2 + 1u32
+        if has_blessing(s, id2) && code != s.offer_a && code != s.offer_b && code != s.offer_c {
+            if s.offer_a == 0u32 {
+                s.offer_a = code
+            } else if s.offer_b == 0u32 {
+                s.offer_b = code
+            } else if s.offer_c == 0u32 {
+                s.offer_c = code
+            }
+        }
+        id2 += 1u32
     }
 }
 
@@ -546,6 +586,7 @@ fn setup_leg(mut s: State, leg: u32, fresh: bool, mut fx: [f32]) {
     s.fold_time = 0.0
     s.bloom_cool = 0.0
     s.bloom_aura = 0.0
+    s.bloom_pause = 0.0
     s.rise_ready = 0u32
     s.shape_timer = 0.0
     s.shape_cool = 0.0
@@ -652,6 +693,7 @@ fn world_init(mut s: State, seed: u32, w: f32, h: f32) {
     s.fold_time = 0.0
     s.bloom_cool = 0.0
     s.bloom_aura = 0.0
+    s.bloom_pause = 0.0
     s.rise_ready = 0u32
     s.wind_strength = 0.0
     s.shape_timer = 0.0
@@ -759,6 +801,7 @@ fn world_start_mode(mut s: State, mode: u32, mut fx: [f32]) {
     s.wisp_vx = 0.0
     s.wisp_vy = 0.0
     setup_leg(mut s, 1u32, true, mut fx)
+    generate_blessings(mut s)
 }
 
 fn world_start(mut s: State, mut fx: [f32]) {
@@ -869,13 +912,14 @@ fn trigger_flare(mut s: State, mut fx: [f32]) {
     let ws = s.h / 900.0
     let ox = s.wisp_x
     let oy = s.wisp_y
-    s.flare_cooldown = FLARE_COOLDOWN
+    let flare_r = FLARE_RADIUS * (if has_blessing(s, BLESSING_GLASS) { 1.18 } else { 1.0 })
+    s.flare_cooldown = if has_blessing(s, BLESSING_GLASS) { FLARE_COOLDOWN + 0.8 } else { FLARE_COOLDOWN }
     s.flares += 1u32
-    emit(mut fx, FX_FLARE, ox, oy, FLARE_RADIUS)
+    emit(mut fx, FX_FLARE, ox, oy, flare_r)
 
     // Startle the flock out of the pulse, gently: the cloud blooms, then re-forms.
     let i: u64 = 0
-    let r2 = FLARE_RADIUS * FLARE_RADIUS
+    let r2 = flare_r * flare_r
     while i < s.count.to_u64() {
         let b = s.birds[i]
         if b.pad < 0.5 {
@@ -884,7 +928,7 @@ fn trigger_flare(mut s: State, mut fx: [f32]) {
             let d2 = dx * dx + dy * dy
             if d2 < r2 && d2 > 1.0 {
                 let d = d2.sqrt()
-                let push = (1.0 - d / FLARE_RADIUS) * 150.0 * ws
+                let push = (1.0 - d / flare_r) * 150.0 * ws
                 b.vx += dx / d * push
                 b.vy += dy / d * push
                 s.birds[i] = b
@@ -900,17 +944,14 @@ fn trigger_flare(mut s: State, mut fx: [f32]) {
             let dx = hw.x - ox
             let dy = hw.y - oy
             let d = (dx * dx + dy * dy).sqrt() + 0.001
-            if d < FLARE_RADIUS + 45.0 * ws {
-                let perfect = hw.state == HAWK_DIVE && d < PERFECT_RADIUS
+            if d < flare_r + 45.0 * ws {
+                let perfect_r = PERFECT_RADIUS * (if is_daily_mod(s, DAILY_MERLIN) { 1.25 } else { 1.0 })
+                let perfect = hw.state == HAWK_DIVE && d < perfect_r
                 let is_boss = k == 3u64
                 let is_merlin = k == 2u64
                 let is_raider = k >= 6u64
                 hw.state = HAWK_STUNNED
-                let esc = if s.run_mode == MODE_ENDLESS {
-                    let c = cycle_of(s)
-                    if c < 5u32 { c } else { 5u32 }
-                } else { 0u32 }
-                let stun_scale = 1.0 - esc.to_f32() * 0.055
+                let stun_scale = 1.0
                 let species_scale = if is_merlin { 0.78 } else if is_raider { 1.05 } else { 1.0 }
                 hw.timer = (HAWK_STUN + if perfect { 1.15 } else { 0.0 }) * stun_scale * species_scale + if is_boss { 0.25 } else { 0.0 }
                 if is_raider {
@@ -947,17 +988,19 @@ fn trigger_flare(mut s: State, mut fx: [f32]) {
                                 s.arc_total[stolen_arc.to_u64()] -= 1u32
                             }
                         }
-                        // Cache bonus.
+                        // Cache bonus (Magpie's Friend triples it).
+                        let friend = has_blessing(s, BLESSING_MAGPIE)
                         s.embers += 1u32
-                        s.score += 150u32
-                        add_birds(mut s, 8u32, hw.x, hw.y, 22.0)
-                        emit(mut fx, FX_RAIDER_DROP, hw.x, hw.y, (150u32 + recovered_score).to_f32())
+                        let cache_score: u32 = if friend { 450u32 } else { 150u32 }
+                        s.score += cache_score
+                        add_birds(mut s, if friend { 24u32 } else { 8u32 }, hw.x, hw.y, 22.0)
+                        emit(mut fx, FX_RAIDER_DROP, hw.x, hw.y, (cache_score + recovered_score).to_f32())
                         s.raider_arc[ri] = 0u32
                         s.raider_order[ri] = 0u32
                         s.raider_comet[ri] = 0u32
-                    } else {
+                    } else if k >= 6u64 {
                         // Scaring a raider off before it steals still pays a small vigilance bonus.
-                        s.score += 50u32
+                        s.score += if has_blessing(s, BLESSING_MAGPIE) { 150u32 } else { 50u32 }
                     }
                 }
                 hw.eaten = 0.0
@@ -974,13 +1017,13 @@ fn trigger_flare(mut s: State, mut fx: [f32]) {
                         s.flare_cooldown = 0.0
                     }
                     if s.combo_timer > 0.0 || s.combo > 1u32 {
-                        let cap_t = if s.rise_ready == 1u32 { 8.0 } else { COMBO_WINDOW + 0.8 }
+                        let cap_t = if s.rise_ready == 1u32 { rise_cap_for(s) } else { combo_window_for(s) + 0.8 }
                         s.combo_timer = clampf(s.combo_timer + 0.8, 0.8, cap_t)
                         if s.rise_ready == 0u32 && s.combo < COMBO_MAX {
                             s.combo += 1u32
                             if s.combo >= COMBO_MAX && s.shape_timer <= 0.0 && s.roost_open == 0u32 {
                                 s.rise_ready = 1u32
-                                s.combo_timer = clampf(s.combo_timer, COMBO_WINDOW, 8.0)
+                                s.combo_timer = clampf(s.combo_timer, combo_window_for(s), rise_cap_for(s))
                                 emit(mut fx, FX_RISE_READY, s.wisp_x, s.wisp_y, 0.0)
                             }
                         }
@@ -1157,7 +1200,7 @@ fn step_birds(mut s: State, dt: f32, mut fx: [f32]) {
     // The roost only draws the flock in while the guiding star is near its branches.
     let warden_siege = s.roost_open == 1u32 && s.boss_defeated == 0u32 && s.hawks[3].state > 0.5 && s.hawks[3].state != HAWK_STUNNED
     let siege_lure = if warden_siege { 0.62 } else { 1.0 }
-    let roost_lure_r = (if has_blessing(s, BLESSING_ROOST) { ROOST_LURE * 1.22 } else { ROOST_LURE }) * siege_lure
+    let roost_lure_r = (if has_blessing(s, BLESSING_ROOST) { ROOST_LURE * 0.78 } else { ROOST_LURE }) * siege_lure
     let roost_lure = roost_on && (roost_dx * roost_dx + roost_dy * roost_dy) < roost_lure_r * roost_lure_r
     let roost_pull_mul = (if has_blessing(s, BLESSING_ROOST) { 1.18 } else { 1.0 }) * (if warden_siege { 0.55 } else { 1.0 })
     let wind_mul = if has_blessing(s, BLESSING_GALE) { 0.55 } else { 1.0 }
@@ -1323,8 +1366,9 @@ fn step_birds(mut s: State, dt: f32, mut fx: [f32]) {
 
             // Gale lanes: a push inside each moving band, strong enough to bend a flock.
             let ax_wind: f32 = if wind_on {
-                let f1 = 1.0 - (b.y - lane1).abs() / WIND_HALF
-                let f2 = 1.0 - (b.y - lane2).abs() / WIND_HALF
+                let wind_half = WIND_HALF * (if is_daily_mod(s, DAILY_GALE) { 1.25 } else { 1.0 })
+                let f1 = 1.0 - (b.y - lane1).abs() / wind_half
+                let f2 = 1.0 - (b.y - lane2).abs() / wind_half
                 let c1 = if f1 > 0.0 { f1 * f1 } else { 0.0 }
                 let c2 = if f2 > 0.0 { f2 * f2 } else { 0.0 }
                 (c1 - c2) * s.wind_strength * 270.0 * ws * wind_mul
@@ -1596,10 +1640,10 @@ fn trigger_shape(mut s: State, mut fx: [f32]) -> bool {
     }
     s.rise_ready = 0u32
     s.shape_timer = if has_blessing(s, BLESSING_TIDE) { SHAPE_TIME + 2.5 } else { SHAPE_TIME }
-    s.shape_cool = if has_blessing(s, BLESSING_TIDE) { SHAPE_COOLDOWN - 2.0 } else { SHAPE_COOLDOWN }
+    s.shape_cool = if has_blessing(s, BLESSING_TIDE) { SHAPE_COOLDOWN + 2.0 } else { SHAPE_COOLDOWN }
     s.shape_kind = if s.shape_kind == 1u32 { 2u32 } else { 1u32 }
     s.combo = COMBO_MAX
-    s.combo_timer = COMBO_WINDOW
+    s.combo_timer = combo_window_for(s)
     emit(mut fx, FX_SHAPE, s.wisp_x, s.wisp_y, s.shape_kind.to_f32())
     true
 }
@@ -1631,22 +1675,15 @@ fn collect_mote(mut s: State, idx: u64, mut fx: [f32]) {
     } else {
         s.combo = 1u32
     }
-    s.combo_timer = COMBO_WINDOW
+    s.combo_timer = combo_window_for(s)
     let base_points: u32 = if comet {
         if has_blessing(s, BLESSING_COMET) { 135u32 } else { 90u32 }
-    } else { 60u32 }
+    } else if has_blessing(s, BLESSING_EMBERBOUND) { 30u32 } else { 60u32 }
     s.score += base_points * s.combo
     s.embers += 1u32
     let base_add: u32 = if comet { COMET_BIRDS } else { EMBER_BIRDS }
     let daily_add: u32 = if is_daily_mod(s, DAILY_EMBER) { (base_add * 6u32) / 5u32 } else { base_add }
-    let birds_add: u32 = if s.run_mode == MODE_ENDLESS && s.leg > 3u32 {
-        // Long Dusk dims the light each cycle: later embers carry fewer birds.
-        let cyc = cycle_of(s)
-        let slow = if cyc < 8u32 { cyc } else { 8u32 }
-        let scaled = (base_add.to_f32() * (1.0 - slow.to_f32() * 0.2)).to_u32()
-        let floor: u32 = if comet { 3u32 } else { 1u32 }
-        if scaled < floor { floor } else { scaled }
-    } else { daily_add }
+    let birds_add: u32 = if !comet && has_blessing(s, BLESSING_EMBERBOUND) { daily_add + 6u32 } else { daily_add }
     if s.count < MAX_BIRDS.to_u32() {
         add_birds(mut s, birds_add, mx, my, if comet { 38.0 } else { 28.0 })
     } else {
@@ -1663,17 +1700,15 @@ fn collect_mote(mut s: State, idx: u64, mut fx: [f32]) {
             s.arc_got[arc_id.to_u64()] = 0u32
             s.score += 150u32
             if s.combo_timer > 0.0 {
-                s.combo_timer = clampf(s.combo_timer + 1.0, 0.0, 8.0)
+                s.combo_timer = clampf(s.combo_timer + 1.0, 0.0, rise_cap_for(s))
             }
             emit(mut fx, FX_ARC, s.wisp_x, s.wisp_y, 150.0)
         }
     }
-    let refill: f32 = 0.55
-    if s.run_mode == MODE_ENDLESS && s.leg > 3u32 {
-        let cyc = cycle_of(s)
-        let slow = if cyc < 6u32 { cyc } else { 6u32 }
-        refill = 1.39 + slow.to_f32() * 0.35
+    if comet && has_blessing(s, BLESSING_COMET) && s.combo_timer > 0.0 {
+        s.combo_timer = clampf(s.combo_timer + 0.5, 0.0, rise_cap_for(s))
     }
+    let refill: f32 = 0.55
     if s.mote_timer > refill && s.phase == PHASE_ATTRACT {
         s.mote_timer = refill
     }
@@ -1684,10 +1719,11 @@ fn collect_mote(mut s: State, idx: u64, mut fx: [f32]) {
     if s.combo >= COMBO_MAX && s.shape_timer <= 0.0 && s.roost_open == 0u32 {
         if s.rise_ready == 0u32 {
             s.rise_ready = 1u32
-            s.combo_timer = COMBO_WINDOW
+            s.combo_timer = combo_window_for(s)
             emit(mut fx, FX_RISE_READY, s.wisp_x, s.wisp_y, 0.0)
         } else {
-            s.combo_timer = clampf(prev_timer + 1.0, COMBO_WINDOW, 8.0)
+            let gain: f32 = if has_blessing(s, BLESSING_WEAVER) { 1.5 } else { 1.0 }
+            s.combo_timer = clampf(prev_timer + gain, combo_window_for(s), rise_cap_for(s))
         }
     }
 }
@@ -1708,11 +1744,7 @@ fn step_motes(mut s: State, dt: f32, mut fx: [f32]) {
                 }
                 let base_interval: f32 = if s.phase == PHASE_ATTRACT { 1.35 } else { 2.15 - leg.to_f32() * 0.19 }
                 let interval: f32 = if spawned_arc { base_interval * 1.65 } else { base_interval }
-                let interval = if s.phase == PHASE_PLAYING && s.run_mode == MODE_ENDLESS && s.leg > 3u32 {
-                    let cyc = cycle_of(s)
-                    let slow = if cyc < 6u32 { cyc } else { 6u32 }
-                    interval + slow.to_f32() * 0.35
-                } else { interval }
+                let interval = interval
                 s.mote_timer = if s.phase == PHASE_PLAYING && is_daily_mod(s, DAILY_EMBER) { interval * 0.78 } else { interval }
             } else {
                 s.mote_timer = 0.4
@@ -1775,7 +1807,7 @@ fn step_motes(mut s: State, dt: f32, mut fx: [f32]) {
                 let lure_r: f32 = if bloom_on {
                     260.0 * ws * (if has_blessing(s, BLESSING_LURE) { 1.35 } else { 1.0 })
                 } else if shaped_on {
-                    210.0 * ws
+                    210.0 * ws * (if has_blessing(s, BLESSING_TIDE) { 1.4 } else { 1.0 })
                 } else {
                     0.0
                 }
@@ -1783,7 +1815,7 @@ fn step_motes(mut s: State, dt: f32, mut fx: [f32]) {
                 let ldy = s.wisp_y - mo.y
                 let ld = (ldx * ldx + ldy * ldy).sqrt() + 0.001
                 if lure_r > 0.0 && ld < lure_r && ld > 1.0 {
-                    let pull_sp = if bloom_on { 175.0 } else { 125.0 } * ws
+                    let pull_sp = (if bloom_on { 175.0 } else { 125.0 }) * ws * (if bloom_on && has_blessing(s, BLESSING_LURE) { 1.4 } else { 1.0 })
                     let step = pull_sp * dt
                     let stop_at = 8.0 * ws
                     if step > ld - stop_at { step = if ld > stop_at { ld - stop_at } else { 0.0 } }
@@ -2181,8 +2213,22 @@ fn step_hawks(mut s: State, dt: f32, mut fx: [f32]) {
                     let wob_y: f32 = (if is_m { 26.0 } else if is_k { 16.0 } else { 10.0 }) * ws
                     let lead_x = s.wisp_x + (s.time * wob_f).sin() * wob_x
                     let lead_y = s.wisp_y + (s.time * wob_f * 0.78).cos() * wob_y
-                    let dtop = (if is_b { 365.0 } else if is_m { 385.0 } else if is_k { 300.0 } else { 326.0 }) * h_speed
-                    let dacc = (if is_b { 720.0 } else if is_m { 960.0 } else if is_k { 760.0 } else { 650.0 }) * h_speed
+                    if has_blessing(s, BLESSING_RIBBON) && s.fold > 0.35 && !is_b && s.breath >= 0.12 {
+                        let rdx = hw.x - s.wisp_x
+                        let rdy = hw.y - s.wisp_y
+                        let rr = 84.0 * ws
+                        if rdx * rdx + rdy * rdy < rr * rr {
+                            s.breath = clampf(s.breath - 0.12, 0.0, 1.0)
+                            hw.state = HAWK_RETREAT
+                            hw.timer = 0.9 / h_pace
+                            hw.eaten = 0.0
+                            emit(mut fx, FX_STUN, hw.x, hw.y, 0.0)
+                            s.hawks[k] = hw
+                        }
+                    }
+                    let merlin_boost = if is_m && is_daily_mod(s, DAILY_MERLIN) { 1.2 } else { 1.0 }
+                    let dtop = (if is_b { 365.0 } else if is_m { 385.0 } else if is_k { 300.0 } else { 326.0 }) * h_speed * merlin_boost
+                    let dacc = (if is_b { 720.0 } else if is_m { 960.0 } else if is_k { 760.0 } else { 650.0 }) * h_speed * merlin_boost
                     hw = steer_hawk(mut hw, lead_x, lead_y, dtop, dacc, dt)
                     let cap: f32 = (if is_b { 8.5 } else if is_m { 2.0 } else if is_k { 2.5 } else { 6.5 }) + esc_bite_c.to_f32() * 0.7
                     if s.shape_timer <= 0.45 && hw.eaten < cap && hw.timer > 0.15 {
@@ -2408,6 +2454,10 @@ priv fn substep(mut s: State, dt: f32, aim_x: f32, aim_y: f32, aim_active: bool,
             s.bloom_cool -= dt
             if s.bloom_cool < 0.0 { s.bloom_cool = 0.0 }
         }
+        if s.bloom_pause > 0.0 {
+            s.bloom_pause -= dt
+            if s.bloom_pause < 0.0 { s.bloom_pause = 0.0 }
+        }
         if s.bloom_aura > 0.0 {
             s.bloom_aura -= dt
             if s.bloom_aura < 0.0 { s.bloom_aura = 0.0 }
@@ -2434,7 +2484,12 @@ priv fn substep(mut s: State, dt: f32, aim_x: f32, aim_y: f32, aim_active: bool,
         }
         // Fold: a breath-limited ribbon. Faster star and tighter flock while held.
         if fold_hold && s.breath > 0.02 {
-            let drain_time = if has_blessing(s, BLESSING_RIBBON) { 4.5 / 0.65 } else { 4.5 }
+            let ws_sub = s.h / 900.0
+            let lane1_sub = wind_lane_y(s.h, s.time, 1u32)
+            let lane2_sub = wind_lane_y(s.h, s.time, 2u32)
+            let in_lane = (s.wisp_y - lane1_sub).abs() < WIND_HALF * ws_sub || (s.wisp_y - lane2_sub).abs() < WIND_HALF * ws_sub
+            let base_drain: f32 = if has_blessing(s, BLESSING_RIBBON) { 4.5 / 0.65 } else { 4.5 }
+            let drain_time: f32 = if has_blessing(s, BLESSING_STORM) && in_lane && s.wind_strength > 0.01 { base_drain * 1.67 } else { base_drain }
             s.breath = clampf(s.breath - dt / drain_time, 0.0, 1.0)
             s.fold += (1.0 - s.fold) * clampf(dt * 7.0, 0.0, 1.0)
             s.fold_time += dt
@@ -2442,12 +2497,20 @@ priv fn substep(mut s: State, dt: f32, aim_x: f32, aim_y: f32, aim_active: bool,
             if s.fold_time >= 0.75 && s.breath >= 0.15 && s.bloom_cool <= 0.0 && s.phase == PHASE_PLAYING {
                 s.bloom_aura = 1.2
                 s.bloom_cool = 1.5
+                if has_blessing(s, BLESSING_LURE) { s.bloom_pause = 1.5 }
                 emit(mut fx, FX_BLOOM, s.wisp_x, s.wisp_y, 0.0)
             }
             s.fold_time = 0.0
-            let regen_base = if s.breath < 0.15 { 5.2 } else { 6.8 }
-            let regen = if has_blessing(s, BLESSING_RIBBON) { regen_base / 1.2 } else { regen_base }
-            s.breath = clampf(s.breath + dt / regen, 0.0, 1.0)
+            if s.bloom_pause <= 0.0 {
+                let ws_sub = s.h / 900.0
+                let lane1_sub = wind_lane_y(s.h, s.time, 1u32)
+                let lane2_sub = wind_lane_y(s.h, s.time, 2u32)
+                let in_lane = (s.wisp_y - lane1_sub).abs() < WIND_HALF * ws_sub || (s.wisp_y - lane2_sub).abs() < WIND_HALF * ws_sub
+                let regen_base = if s.breath < 0.15 { 5.2 } else { 6.8 }
+                let regen = if has_blessing(s, BLESSING_RIBBON) { regen_base / 1.2 } else { regen_base }
+                let regen = if is_daily_mod(s, DAILY_GALE) && in_lane && s.fold > 0.35 { regen / 1.5 } else { regen }
+                s.breath = clampf(s.breath + dt / regen, 0.0, 1.0)
+            }
             s.fold += (0.0 - s.fold) * clampf(dt * 5.0, 0.0, 1.0)
         }
         if s.shape_cool > 0.0 {
@@ -2488,19 +2551,10 @@ priv fn substep(mut s: State, dt: f32, aim_x: f32, aim_y: f32, aim_active: bool,
     if s.phase == PHASE_PLAYING {
         s.leg_time += dt
         if s.count <= DEFEAT_FLOOR {
-            if has_blessing(s, BLESSING_SECOND) {
-                // Second Wind: once per run the flock rallies instead of scattering.
-                s.blessings = s.blessings ^ (1u32 << BLESSING_SECOND)
-                add_birds(mut s, 220u32, s.wisp_x, s.wisp_y, 70.0)
-                s.score += 500u32
-                if s.count > s.peak { s.peak = s.count }
-                emit(mut fx, FX_SECOND_WIND, s.wisp_x, s.wisp_y, 220.0)
-            } else {
-                s.phase = PHASE_DEFEAT
-                s.defeat_cause = 1u32
-                clear_motes(mut s)
-                emit(mut fx, FX_DEFEAT, s.wisp_x, s.wisp_y, s.score.to_f32())
-            }
+            s.phase = PHASE_DEFEAT
+            s.defeat_cause = 1u32
+            clear_motes(mut s)
+            emit(mut fx, FX_DEFEAT, s.wisp_x, s.wisp_y, s.score.to_f32())
         } else if s.leg_time >= s.leg_duration {
             // Dawn must be earned: if the roost opened and most of the flock never entered it,
             // the night takes what is left of the murmur.
@@ -2557,7 +2611,7 @@ fn pack_stats(s: State, mut out: [f32]) {
     out[4] = s.count.to_f32()
     out[5] = s.peak.to_f32()
     out[6] = s.combo.to_f32()
-    out[7] = if s.combo_timer > 0.0 { clampf(s.combo_timer / COMBO_WINDOW, 0.0, 1.0) } else { 0.0 }
+    out[7] = if s.combo_timer > 0.0 { clampf(s.combo_timer / combo_window_for(s), 0.0, 1.0) } else { 0.0 }
     out[8] = if s.leg_duration > 0.0 { clampf(s.leg_time / s.leg_duration, 0.0, 1.0) } else { 0.0 }
     out[9] = s.leg_time
     out[10] = s.leg_duration
@@ -2665,7 +2719,15 @@ pub fn api_take_blessing(mut s: State, idx: u32) -> u32 {
     if code == 0u32 {
         return 0u32
     }
-    grant_blessing(mut s, code - 1u32)
+    let bid = code - 1u32
+    if has_blessing(s, bid) && bid < BLESSING_COUNT {
+        // Renewal tier: the pool is exhausted, so re-taking a blessing pays a rally reward.
+        s.score += 500u32
+        add_birds(mut s, 80u32, s.wisp_x, s.wisp_y, 40.0)
+        if s.count > s.peak { s.peak = s.count }
+    } else {
+        grant_blessing(mut s, bid)
+    }
     s.offer_a = 0u32
     s.offer_b = 0u32
     s.offer_c = 0u32

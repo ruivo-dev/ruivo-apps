@@ -128,6 +128,18 @@ const PILOT_SRC = `({ stats, sim, w, h, clock }) => {
 }`;
 const IDLE_SRC = `({ w, h }) => ({ x: w * 0.5, y: h * 0.52 })`;
 
+async function startFromTitle(page, mobile = false) {
+  if (mobile) await page.tap("#btn-start"); else await page.click("#btn-start");
+  await page.waitForTimeout(350);
+  const mode = await page.evaluate(() => window.vesper && vesper.mode);
+  if (mode === "draft") {
+    const first = page.locator("#draft-options .blessing-card").first();
+    if (await first.count()) await first.click();
+    else await page.click("#btn-draft-skip");
+    await page.waitForTimeout(320);
+  }
+}
+
 async function waitForTitle(page, url) {
   await page.goto(url, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.vesper && window.vesper.mode === "title", null, { timeout: 15000 });
@@ -256,7 +268,7 @@ section("Desktop 1440×900 — campaign, sharing, modes");
   check("desktop: title canvas fills the window", s.canvas.w === 1440 && s.canvas.h === 900, `${s.canvas.w}×${s.canvas.h}`);
 
   // Start campaign with a real click.
-  await page.click("#btn-start");
+  await startFromTitle(page);
   await page.waitForTimeout(300);
   s = await snap(page);
   check("desktop: clicking Begin starts leg 1 of the campaign", s.mode === "playing" && s.runMode === "campaign" && s.stats[0] === 1 && s.stats[1] === 1 && s.stats[4] === 520, `leg ${s.stats[1]} count ${s.stats[4]}`);
@@ -396,7 +408,7 @@ section("Desktop 1440×900 — campaign, sharing, modes");
   });
   await page.waitForTimeout(320);
   s = await snap(page);
-  check("desktop: leg clear offers three blessings and a card click applies it and starts the next leg", !blessUi.hidden && blessUi.count === 3 && blessUi.before.every((b) => b.pressed === "false") && /Choose one/i.test(blessUi.hint || "") && s.mode === "playing" && s.stats[1] === 2 && s.stats[4] === leg1Count && s.blessings.length === 1 && s.blessings[0] === blessUi.chosenId, `chose ${blessUi.chosenName} (#${blessUi.chosenId}) → leg ${s.stats[1]}, ${JSON.stringify(s.blessings)}`);
+  check("desktop: leg clear offers three blessings and a card click applies it and starts the next leg", !blessUi.hidden && blessUi.count === 3 && blessUi.before.every((b) => b.pressed === "false") && /Choose one/i.test(blessUi.hint || "") && s.mode === "playing" && s.stats[1] === 2 && s.stats[4] === leg1Count && s.blessings.length === 2 && s.blessings.includes(blessUi.chosenId), `chose ${blessUi.chosenName} (#${blessUi.chosenId}) → leg ${s.stats[1]}, ${JSON.stringify(s.blessings)}`);
   check("desktop: choosing a blessing carries the flock into leg 2", s.mode === "playing" && s.stats[1] === 2 && s.stats[4] === leg1Count && s.stats[9] < 1, `leg ${s.stats[1]}, flock ${s.stats[4]} (carried ${leg1Count})`);
 
   // Leg 2: gale lanes, rain, kestrel.
@@ -414,7 +426,7 @@ section("Desktop 1440×900 — campaign, sharing, modes");
   await page.click("#btn-continue");
   await page.waitForTimeout(300);
   s = await snap(page);
-  check("desktop: Continue skips the blessing instead of silently picking one", autoPick.cards === 3 && /Blessings this flight:/i.test(autoPick.active) && /skips the blessing/i.test(autoPick.hint || "") && s.mode === "playing" && s.stats[1] === 3 && s.blessings.length === 1, `${autoPick.hint} → ${JSON.stringify(s.blessings)}`);
+  check("desktop: Continue skips the blessing instead of silently picking one", autoPick.cards === 3 && /Blessings this flight:/i.test(autoPick.active) && /skips the blessing/i.test(autoPick.hint || "") && s.mode === "playing" && s.stats[1] === 3 && s.blessings.length === 2, `${autoPick.hint} → ${JSON.stringify(s.blessings)}`);
 
   // Leg 3: the Warden.
   r = await advance(page, 24.2, "pilot");
@@ -490,7 +502,11 @@ section("Desktop 1440×900 — campaign, sharing, modes");
 
   // Long Dusk from the victory panel: four legs, dawn plumage.
   await page.click("#btn-victory-endless");
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(350);
+  if ((await snap(page)).mode === "draft") {
+    await page.locator("#draft-options .blessing-card").first().click();
+    await page.waitForTimeout(300);
+  }
   s = await snap(page);
   check("desktop: Fly into the Long Dusk starts endless leg 1", s.mode === "playing" && s.runMode === "endless" && s.stats[1] === 1 && s.stats[2] === 0, `runMode ${s.runMode}, leg ${s.stats[1]}`);
   let leg4Note = "";
@@ -521,7 +537,7 @@ section("Desktop 1440×900 — campaign, sharing, modes");
   await page.waitForTimeout(180);
   const dailyTab = await page.evaluate(() => ({ selected: vesper.selectedMode, note: document.getElementById("title-mode-note").textContent, btn: document.getElementById("btn-start").innerText.trim(), date: document.getElementById("mode-daily-date").textContent, mod: vesper.dailyModifier }));
   check("desktop: Daily Dusk tab explains the shared seed and today’s twist", dailyTab.selected === "daily" && /Same dusk for everyone/i.test(dailyTab.note) && dailyTab.note.includes("Twist:") && dailyTab.note.includes(dailyTab.mod.name) && /today/i.test(dailyTab.btn), `${dailyTab.mod.name} · ${dailyTab.btn}`);
-  await page.click("#btn-start");
+  await startFromTitle(page);
   await page.waitForTimeout(300);
   s = await snap(page);
   check("desktop: Daily Dusk uses the date seed and applies its modifier", s.mode === "playing" && s.runMode === "daily" && s.runSeed === s.dailyBest.seed && s.stats[2] === 3 && s.modifier === dailyTab.mod.id, `seed ${s.runSeed}, modifier ${s.modifier} (${dailyTab.mod.name})`);
@@ -560,7 +576,7 @@ section("Desktop 1440×900 — campaign, sharing, modes");
   // Campaign defeat with stationary star + real keyboard steering before it.
   await page.click('.mode-tab[data-mode="campaign"]');
   await page.waitForTimeout(160);
-  await page.click("#btn-start");
+  await startFromTitle(page);
   await page.waitForTimeout(280);
   s = await snap(page);
   const wispX0 = s.wisp.x;
@@ -632,7 +648,7 @@ section("Phone 390×844 — touch, Fold, Flare, full run");
   check("phone: mode tabs and plumage are laid out for touch", tm.tabs.length === 3 && tm.tabs.every((t) => t.h >= 30) && tm.plumages.length === 4, `tabs ${tm.tabs.map((t) => t.h).join("/")}px`);
   check("phone: canvas supersamples at 2× DPR", s.canvas.w === 624 && s.canvas.h === 1350, `${s.canvas.w}×${s.canvas.h}`);
 
-  await page.tap("#btn-start");
+  await startFromTitle(page, true);
   await page.waitForTimeout(300);
   s = await snap(page);
   check("phone: tapping Begin starts the flight", s.mode === "playing" && s.stats[4] === 520 && s.runMode === "campaign");
@@ -744,7 +760,7 @@ section("Landscape phone 844×390");
   await domSmoke(page, "landscape title");
   const tm = await titleMetrics(page);
   check("landscape: title fits a short viewport without scrolling", tm.scrollH <= tm.clientH + 2 && tm.btnVisible && tm.tabs.length === 3, `height ${tm.scrollH}/${tm.clientH}, button ${Math.round(tm.btnTop)}–${Math.round(tm.btnBottom)}, tabs ${tm.tabs.map((t) => t.h).join("/")}px`);
-  await page.tap("#btn-start");
+  await startFromTitle(page, true);
   await page.waitForTimeout(280);
   await advance(page, 20, "pilot");
   await page.waitForTimeout(1100);
@@ -773,7 +789,7 @@ section("Reduced motion 1280×800");
   const anim = await page.evaluate(() => ({ titleCopy: getComputedStyle(document.querySelector(".title-copy")).animationName, cls: document.getElementById("app").className }));
   check("reduced motion: preference reaches the simulation", s.reduced === true);
   check("reduced motion: title uses the static entrance and flashes soften by default", anim.titleCopy === "none" && s.settings.soften === true && /soften/.test(anim.cls), JSON.stringify(anim));
-  await page.click("#btn-start");
+  await startFromTitle(page);
   await page.waitForTimeout(280);
   let r = await advance(page, 16, "pilot");
   await page.waitForTimeout(500);
@@ -799,7 +815,7 @@ section("Performance headroom — actual frame cost");
     const page = await context.newPage();
     const logs = attachLogs(page);
     await waitForTitle(page, baseURL + "?seed=31");
-    if (sc.mobile) await page.tap("#btn-start"); else await page.click("#btn-start");
+    await startFromTitle(page, sc.mobile);
     await page.waitForTimeout(280);
     if (sc.setup === "leg1") {
       await advance(page, 18, "pilot");
@@ -833,7 +849,7 @@ section("Stress — ~7,000 birds in Long Dusk leg 9 with hunters, raider, Warden
   const page = await context.newPage();
   const logs = attachLogs(page);
   await waitForTitle(page, baseURL + "?seed=31&quality=high");
-  await page.click("#btn-start");
+  await startFromTitle(page);
   await page.waitForTimeout(250);
   const reached = await page.evaluate(`(() => {
     const fn = eval(${JSON.stringify(PILOT_SRC)});
@@ -855,7 +871,7 @@ section("Stress — ~7,000 birds in Long Dusk leg 9 with hunters, raider, Warden
   const s = await snap(page);
   check("stress: Long Dusk leg 9 reaches a near-capacity flock under rain and Warden", reached.failed === 0 && reached.mode === "playing" && reached.leg === 9 && s.mode === "playing" && s.stats[1] === 9 && s.stats[4] >= 5500 && s.stats[19] > 0.5 && s.motion.rain > 0.4 && s.hawks.some((h) => h.species === "warden") && s.hawks.some((h) => h.species === "merlin") && reached.hawks >= 6, `flock ${s.stats[4]}, score ${s.stats[3]}, rain ${s.motion.rain.toFixed(2)}, boss ${s.stats[22]}, hunters ${s.hawks.map((h) => h.species).join("+")}`);
   const fps = await measureFps(page, 2000);
-  check("stress: still within a 60fps budget with ~7,000 birds, hunters, raider, Warden, rain and particles", fps.avg <= 17.2, `avg ${fps.avg.toFixed(2)}ms (~${fps.fps.toFixed(0)} fps headroom), p95 ${fps.p95.toFixed(2)}ms, worst ${fps.worst.toFixed(2)}ms, flock ${s.stats[4]}`);
+  check("stress: still within a 60fps budget with ~8,000 birds, hunters, raider, Warden, rain and particles", fps.avg <= 17.2, `avg ${fps.avg.toFixed(2)}ms (~${fps.fps.toFixed(0)} fps headroom), p95 ${fps.p95.toFixed(2)}ms, worst ${fps.worst.toFixed(2)}ms, flock ${s.stats[4]}`);
   check("stress: visual quality never had to drop", s.quality === 1, `quality ${s.quality}, canvas ${s.canvas.w}×${s.canvas.h}`);
   await page.screenshot({ path: path.join(outDir, "stress-warden.png") });
   assertNoErrors(logs, "stress");
@@ -893,7 +909,13 @@ section("Gamepad — menus, flight, pause, leg clear, victory, defeat");
   await padPress(0);
   await page.waitForTimeout(260);
   s = await snap(page);
-  check("gamepad: A starts the selected mode from the title", s.mode === "playing" && s.runMode === "campaign" && s.stats[1] === 1, `${s.mode} · ${s.runMode}`);
+  check("gamepad: A opens the pre-run blessing draft from the title", s.mode === "draft" && s.pendingBlessings.length === 3 && s.blessings.length === 0, `${s.mode} pending ${s.pendingBlessings.length}`);
+  await padPress(0);
+  s = await snap(page);
+  check("gamepad: A highlights the first draft card without starting", s.mode === "draft" && s.selectedBlessing === 0, `${s.mode} selected ${s.selectedBlessing}`);
+  await padPress(0);
+  s = await snap(page);
+  check("gamepad: a second A confirms the blessing and starts the selected mode", s.mode === "playing" && s.runMode === "campaign" && s.stats[1] === 1 && s.blessings.length === 1, `${s.mode} · ${s.runMode} blessings ${JSON.stringify(s.blessings)}`);
   const x0 = (await snap(page)).wisp.x;
   await page.evaluate(() => { window.__pad.axes[0] = 1; });
   await page.waitForTimeout(550);
@@ -928,15 +950,15 @@ section("Gamepad — menus, flight, pause, leg clear, victory, defeat");
   check("gamepad: leg 1 reaches the clear overlay", r.mode === "legClear" && r.stats[1] === 1, r.mode);
   await padPress(0);
   s = await snap(page);
-  check("gamepad: A highlights a blessing card without auto-applying it", s.mode === "legClear" && s.selectedBlessing === 0 && s.blessings.length === 0, `${s.mode} selected ${s.selectedBlessing}`);
+  check("gamepad: A highlights a blessing card without auto-applying it", s.mode === "legClear" && s.selectedBlessing === 0 && s.blessings.length === 1, `${s.mode} selected ${s.selectedBlessing} blessings ${JSON.stringify(s.blessings)}`);
   await padPress(0);
   s = await snap(page);
-  check("gamepad: a second A confirms the card and continues past the leg clear panel", s.mode === "playing" && s.stats[1] === 2 && s.blessings.length === 1, `${s.mode} leg ${s.stats[1]} blessings ${JSON.stringify(s.blessings)}`);
+  check("gamepad: a second A confirms the card and continues past the leg clear panel", s.mode === "playing" && s.stats[1] === 2 && s.blessings.length === 2, `${s.mode} leg ${s.stats[1]} blessings ${JSON.stringify(s.blessings)}`);
   r = await advance(page, 60, "pilot");
   await padPress(0);
   await padPress(0);
   s = await snap(page);
-  check("gamepad: A confirms a second blessing and continues to leg 3", s.mode === "playing" && s.stats[1] === 3 && s.blessings.length === 2, `${s.mode} leg ${s.stats[1]} blessings ${JSON.stringify(s.blessings)}`);
+  check("gamepad: A confirms a second blessing and continues to leg 3", s.mode === "playing" && s.stats[1] === 3 && s.blessings.length === 3, `${s.mode} leg ${s.stats[1]} blessings ${JSON.stringify(s.blessings)}`);
   r = await advance(page, 60, "pilot");
   if (r.mode === "playing") r = await advance(page, 20, "pilot");
   await page.waitForTimeout(300);
@@ -953,13 +975,17 @@ section("Gamepad — menus, flight, pause, leg clear, victory, defeat");
   await padPress(0);
   await page.waitForTimeout(220);
   s = await snap(page);
-  check("gamepad: A starts a fresh campaign from the title", s.mode === "playing" && s.stats[1] === 1, s.mode);
+  check("gamepad: A opens the draft for a fresh campaign", s.mode === "draft", s.mode);
+  await padPress(0);
+  await padPress(0);
+  s = await snap(page);
+  check("gamepad: confirming the draft starts a fresh campaign", s.mode === "playing" && s.stats[1] === 1 && s.blessings.length === 1, `${s.mode} blessings ${JSON.stringify(s.blessings)}`);
   // Idle to defeat, using the pad for Continue, then A to retry.
   await page.evaluate(() => vesper.aimTo(100, 100, false));
   let defeated = false, guard = 0;
   while (guard++ < 8) {
     r = await advance(page, 60, null);
-    if (r.mode === "legClear") { await padPress(0); continue; }
+    if (r.mode === "legClear") { await padPress(0); await padPress(0); continue; }
     if (r.mode === "defeat") { defeated = true; break; }
     if (r.mode === "victory") break;
   }
@@ -967,7 +993,11 @@ section("Gamepad — menus, flight, pause, leg clear, victory, defeat");
   await padPress(0);
   await page.waitForTimeout(240);
   s = await snap(page);
-  check("gamepad: A retries from the defeat overlay", s.mode === "playing" && s.runMode === "campaign" && s.stats[1] === 1, `${s.mode} leg ${s.stats[1]}`);
+  check("gamepad: A on defeat opens the retry draft", s.mode === "draft", s.mode);
+  await padPress(0);
+  await padPress(0);
+  s = await snap(page);
+  check("gamepad: confirming the draft retries from defeat", s.mode === "playing" && s.runMode === "campaign" && s.stats[1] === 1 && s.blessings.length === 1, `${s.mode} leg ${s.stats[1]} blessings ${JSON.stringify(s.blessings)}`);
   assertNoErrors(logs, "gamepad");
   await context.close();
 }
@@ -1095,7 +1125,7 @@ section("Adaptive quality — steady 30 Hz rAF pacing");
   const page = await context.newPage();
   const logs = attachLogs(page);
   await waitForTitle(page, baseURL + "?seed=5");
-  await page.click("#btn-start");
+  await startFromTitle(page);
   await page.waitForTimeout(900);
   const before = await snap(page);
   await page.waitForTimeout(7000);

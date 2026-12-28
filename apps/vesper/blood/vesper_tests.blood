@@ -771,7 +771,7 @@ test "Long Dusk grows from four regular hunters to five as cycles escalate" {
     assert s.hawks[5].state > 0.0
 }
 
-test "higher Long Dusk cycles shorten flare stuns" {
+test "Long Dusk no longer decays flare stuns" {
     let a = test_state(204u32)
     let fa: [f32; 256] = [0.0; 256]
     world_start_mode(mut a, MODE_ENDLESS, mut fa)
@@ -779,17 +779,18 @@ test "higher Long Dusk cycles shorten flare stuns" {
     a.hawks[0] = Hawk { x: a.wisp_x + 90.0, y: a.wisp_y, vx: 0.0, vy: 0.0, state: HAWK_STALK, timer: 2.0, seed: 0.3, eaten: 0.0 }
     let _ = world_step(mut a, 0.016, a.wisp_x, a.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fa)
     let early_stun = a.hawks[0].timer
-
     let b = test_state(204u32)
     let fb: [f32; 256] = [0.0; 256]
     world_start_mode(mut b, MODE_ENDLESS, mut fb)
-    b.leg = 13u32 // cycle four
+    b.leg = 13u32
     b.leg_duration = leg_seconds_for(MODE_ENDLESS, 13u32)
     b.hawk_timer = 99.0
     b.hawks[0] = Hawk { x: b.wisp_x + 90.0, y: b.wisp_y, vx: 0.0, vy: 0.0, state: HAWK_STALK, timer: 2.0, seed: 0.3, eaten: 0.0 }
     let _ = world_step(mut b, 0.016, b.wisp_x, b.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fb)
     let late_stun = b.hawks[0].timer
-    assert early_stun > late_stun + 0.3
+    assert early_stun > 3.0 && late_stun > 3.0
+    let diff = if early_stun > late_stun { early_stun - late_stun } else { late_stun - early_stun }
+    assert diff < 0.05
 }
 
 test "the Warden takes two birds in a pass" {
@@ -862,6 +863,8 @@ test "blessing offers are distinct, deterministic and grant a run buff" {
     let fb: [f32; 128] = [0.0; 128]
     world_start(mut a, mut fa)
     world_start(mut b, mut fb)
+    assert a.offer_a > 0u32 && a.offer_b > 0u32 && a.offer_c > 0u32
+    assert a.offer_a == b.offer_a && a.offer_b == b.offer_b && a.offer_c == b.offer_c
     finish_leg(mut a, mut fa)
     finish_leg(mut b, mut fb)
     assert a.phase == PHASE_LEG_CLEAR
@@ -876,25 +879,67 @@ test "blessing offers are distinct, deterministic and grant a run buff" {
     assert api_blessings(a) == a.blessings
 }
 
-test "Second Wind survives one collapse and consumes itself" {
+test "Glass Wing widens Flare radius at a longer cooldown, with no revive" {
     let s = test_state(402u32)
     let fx: [f32; 256] = [0.0; 256]
     world_start(mut s, mut fx)
+    clear_motes(mut s)
     s.hawk_timer = 99.0
     s.mote_timer = 99.0
-    clear_motes(mut s)
-    s.defeat_cause = 0u32
     s.blessings = 1u32 << 5u32
-    s.count = 190u32
-    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
-    assert s.phase == PHASE_PLAYING
-    assert s.count > DEFEAT_FLOOR
-    assert (s.blessings & (1u32 << 5u32)) == 0u32
-    assert count_fx(fx, FX_SECOND_WIND) == 1u32
-    // A second collapse is fatal.
+    s.flare_cooldown = 0.0
+    s.hawks[0] = Hawk { x: s.wisp_x + 340.0, y: s.wisp_y, vx: 0.0, vy: 0.0, state: HAWK_STALK, timer: 2.0, seed: 0.3, eaten: 0.0 }
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+    assert s.flares == 1u32
+    assert s.flare_cooldown > 5.5
+    assert s.hawks[0].state == HAWK_STUNNED
+    // Collapse is simply fatal now (no revive blessing in the pool).
     s.count = 190u32
     let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
     assert s.phase == PHASE_DEFEAT
+    assert s.defeat_cause == 1u32
+}
+
+test "Ribbon Cutter pull-up, Emberbound trade and renewal offers" {
+    let s = test_state(412u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    clear_motes(mut s)
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    s.blessings = 1u32 << 0u32
+    s.fold = 0.9
+    s.breath = 0.8
+    s.hawks[0] = Hawk { x: s.wisp_x + 50.0, y: s.wisp_y, vx: 0.0, vy: 0.0, state: HAWK_DIVE, timer: 2.0, seed: 0.2, eaten: 0.0 }
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FOLD_REQUEST, mut fx)
+    assert s.hawks[0].state == HAWK_RETREAT
+    assert s.breath < 0.72
+    // Emberbound: +6 birds, half ember score.
+    let b = test_state(413u32)
+    let fb: [f32; 256] = [0.0; 256]
+    world_start(mut b, mut fb)
+    clear_motes(mut b)
+    b.hawk_timer = 99.0
+    b.mote_timer = 99.0
+    b.blessings = 1u32 << 10u32
+    b.motes[0] = Mote { x: b.wisp_x, y: b.wisp_y, active: 1.0, phase: 0.0, age: 0.0, size: 1.0, vx: 0.0, vy: 0.0 }
+    let before = b.count
+    let _ = world_step(mut b, 0.016, b.wisp_x, b.wisp_y, AIM_ACTIVE, mut fb)
+    assert b.count == before + EMBER_BIRDS + 6u32
+    assert b.score == 30u32
+    // Renewal: with every blessing owned, offers still fill (tier reward path).
+    let c = test_state(414u32)
+    let fc: [f32; 128] = [0.0; 128]
+    world_start(mut c, mut fc)
+    c.blessings = 0xfffu32
+    generate_blessings(mut c)
+    assert c.offer_a > 0u32 && c.offer_b > 0u32 && c.offer_c > 0u32
+    let score_before = c.score
+    let count_before = c.count
+    let taken = api_take_blessing(mut c, 0u32)
+    assert taken > 0u32
+    assert c.score >= score_before + 500u32
+    assert c.count >= count_before + 80u32
 }
 
 test "Roost Call lowers both roost thresholds" {

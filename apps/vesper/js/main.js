@@ -40,21 +40,24 @@ const PLUMAGE_ORDER = ['ember', 'rose', 'tide', 'dawn'];
 function hawkSpecies(i) { return i === 1 || i === 5 ? 'kestrel' : i === 2 ? 'merlin' : i === 3 ? 'warden' : i >= 6 ? 'raider' : 'goshawk'; }
 
 const BLESSINGS = [
-  { id: 0, name: 'Ribbon Cutter', text: 'Fold drains 35% less breath and recovers faster.' },
-  { id: 1, name: 'Ember Lure', text: 'Embers drift toward your star within reach.' },
-  { id: 2, name: 'Roost Call', text: 'Roost needs 35% (70% early dawn) and pulls from farther.' },
+  { id: 0, name: 'Ribbon Cutter', text: 'While Folded, close diving hawks pull up. Costs breath; refills faster.' },
+  { id: 1, name: 'Ember Lure', text: 'Embers drift to you; Bloom pulls harder but pauses breath regen.' },
+  { id: 2, name: 'Roost Call', text: 'Roost needs 35% (70% early); lure narrows but pulls stronger.' },
   { id: 3, name: "Warden's Bane", text: 'A perfect Flare drives off the Warden at once; bonus grows by 50%.' },
-  { id: 4, name: 'Rise Heart', text: 'Murmuration lasts 2.5s longer and returns 2s sooner.' },
-  { id: 5, name: 'Second Wind', text: 'Once per run, survive a collapse with 220 starlings.' },
-  { id: 6, name: 'Comet Chaser', text: 'Comets appear twice as often and pay 1.5× score.' },
+  { id: 4, name: 'Rise Heart', text: 'Murmuration lasts longer and gathers wider, but returns slower.' },
+  { id: 5, name: 'Glass Wing', text: 'Flare radius +18%, but Flare cools down 0.8s longer.' },
+  { id: 6, name: 'Comet Chaser', text: 'Comets appear twice as often, pay 1.5×, and add chain time.' },
   { id: 7, name: 'Gale Reader', text: 'Wind pushes the star and flock 45% less.' },
+  { id: 8, name: 'Tide Weaver', text: 'Rise holds 10s and each held ember adds +1.5s.' },
+  { id: 9, name: "Magpie's Friend", text: 'Recovered steals pay triple cache; scares pay more.' },
+  { id: 10, name: 'Emberbound', text: 'Each ember adds +6 birds, but ember score halves.' },
+  { id: 11, name: 'Storm Rider', text: 'Folding inside a gale lane drains breath 40% slower.' },
 ];
-
 const DAILY_MODIFIERS = [
-  { id: 0, name: 'Gale Surge', blurb: 'Wind lanes push 35% harder.' },
+  { id: 0, name: 'Gale Surge', blurb: 'Wider, stronger gales; folding inside a lane refills breath faster.' },
   { id: 1, name: 'Magpie Raid', blurb: 'Raiders hunt your embers from the first leg.' },
-  { id: 2, name: 'Merlin Skies', blurb: 'Hunter packs arrive one stronger; merlins lead the first wave.' },
-  { id: 3, name: 'Ember Rush', blurb: 'Embers bloom 22% faster and carry 20% more birds.' },
+  { id: 2, name: 'Merlin Skies', blurb: 'Extra quick merlins; perfect windows wider and merlins 20% faster.' },
+  { id: 3, name: 'Ember Rush', blurb: 'Chain window shrinks to 3.2s; embers bloom faster with +20% birds.' },
 ];
 function dailyModifierFor(seed) { return (seed >>> 0) % DAILY_MODIFIERS.length; }
 
@@ -79,6 +82,11 @@ const el = {
   clearBlessings: $('clear-blessings'),
   blessingOptions: $('blessing-options'),
   clearBlessingHint: $('clear-blessing-hint'),
+  draft: $('draft-screen'),
+  draftOptions: $('draft-options'),
+  draftHint: $('draft-hint'),
+  draftEyebrow: $('draft-eyebrow'),
+  btnDraftSkip: $('btn-draft-skip'),
   clearActiveBlessings: $('clear-active-blessings'),
   pauseBlessings: $('pause-blessings'),
   victory: $('victory-screen'),
@@ -739,8 +747,8 @@ function nextRunSeed(mode) {
 
 // ── Screen and overlay management ─────────────────────────────────────────────────────────────
 
-const OVERLAYS = ['title', 'clear', 'victory', 'defeat', 'pause', 'share'];
-const overlayEls = { title: el.title, clear: el.clear, victory: el.victory, defeat: el.defeat, pause: el.pause, share: el.share };
+const OVERLAYS = ['title', 'clear', 'victory', 'defeat', 'pause', 'share', 'draft'];
+const overlayEls = { title: el.title, clear: el.clear, victory: el.victory, defeat: el.defeat, pause: el.pause, share: el.share, draft: el.draft };
 
 function hideOverlays() {
   for (const key of OVERLAYS) overlayEls[key].hidden = true;
@@ -846,29 +854,43 @@ function syncBlessingSummary() {
   }
 }
 
-function applyBlessing(index) {
-  if (!S.sim || !S.pendingBlessings.length) return false;
-  const pick = index >= 0 && index < S.pendingBlessings.length ? S.pendingBlessings[index] : S.pendingBlessings[0];
-  const code = S.sim.takeBlessing(pick.index);
-  if (code > 0) S.blessings.push(code - 1);
+function clearPendingBlessings() {
   S.pendingBlessings = [];
   S.selectedBlessing = -1;
   if (el.blessingOptions) el.blessingOptions.innerHTML = '';
   if (el.clearBlessings) el.clearBlessings.hidden = true;
+  if (el.draftOptions) el.draftOptions.innerHTML = '';
   syncBlessingSummary();
+}
+
+function applyBlessing(index) {
+  if (!S.sim || !S.pendingBlessings.length) return false;
+  const pick = index >= 0 && index < S.pendingBlessings.length ? S.pendingBlessings[index] : S.pendingBlessings[0];
+  const code = S.sim.takeBlessing(pick.index);
+  if (code > 0 && !S.blessings.includes(code - 1)) S.blessings.push(code - 1);
+  clearPendingBlessings();
   return code > 0;
 }
 
-function renderBlessingOptions() {
-  const wrap = el.blessingOptions;
+function readPendingBlessings() {
+  const offers = [];
+  if (S.sim) {
+    for (let i = 0; i < 3; i++) {
+      const code = S.sim.blessingOption(i);
+      if (code > 0) {
+        const b = BLESSINGS[code - 1];
+        if (b) offers.push({ ...b, index: i });
+      }
+    }
+  }
+  S.pendingBlessings = offers;
+  S.selectedBlessing = -1;
+  return offers;
+}
+
+function renderBlessingCards(wrap, onPick) {
   if (!wrap) return;
   wrap.innerHTML = '';
-  if (!S.pendingBlessings.length) {
-    if (el.clearBlessings) el.clearBlessings.hidden = true;
-    return;
-  }
-  if (el.clearBlessings) el.clearBlessings.hidden = false;
-  if (el.clearBlessingHint) el.clearBlessingHint.textContent = 'Choose one to fly on — Continue skips the blessing.';
   S.pendingBlessings.forEach((b, i) => {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -878,17 +900,56 @@ function renderBlessingOptions() {
     btn.title = `${b.name} — ${b.text}`;
     btn.setAttribute('aria-label', `${b.name} blessing. ${b.text}`);
     btn.innerHTML = `<span class="blessing-name">${b.name}</span><span class="blessing-text">${b.text}</span>`;
-    btn.addEventListener('click', () => {
-      if (S.mode !== 'legClear' || !S.pendingBlessings.length) return;
-      S.selectedBlessing = i;
-      btn.classList.add('selected');
-      btn.setAttribute('aria-pressed', 'true');
-      if (S.audio) S.audio.uiTick(0);
-      if (applyBlessing(i)) continueFlight();
-    });
+    btn.addEventListener('click', () => onPick(i));
     wrap.appendChild(btn);
   });
+}
+
+function highlightBlessing(index) {
+  S.selectedBlessing = index;
+  [el.blessingOptions, el.draftOptions].forEach((wrap) => {
+    if (!wrap) return;
+    [...wrap.querySelectorAll('.blessing-card')].forEach((node, j) => {
+      const on = j === index;
+      node.classList.toggle('selected', on);
+      node.setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (on) { try { node.focus({ preventScroll: true }); } catch { /* ignore */ } }
+    });
+  });
+}
+
+function renderBlessingOptions() {
+  const wrap = el.blessingOptions;
+  if (!wrap) return;
+  if (!S.pendingBlessings.length) {
+    wrap.innerHTML = '';
+    if (el.clearBlessings) el.clearBlessings.hidden = true;
+    return;
+  }
+  if (el.clearBlessings) el.clearBlessings.hidden = false;
+  if (el.clearBlessingHint) el.clearBlessingHint.textContent = 'Choose one to fly on — Continue skips the blessing.';
+  renderBlessingCards(wrap, (i) => {
+    if (S.mode !== 'legClear' || !S.pendingBlessings.length) return;
+    highlightBlessing(i);
+    if (S.audio) S.audio.uiTick(0);
+    if (applyBlessing(i)) continueFlight();
+  });
   syncBlessingSummary();
+}
+
+function renderDraftOptions() {
+  if (!el.draftOptions) return;
+  const dmod = dailyMod();
+  if (el.draftEyebrow) {
+    el.draftEyebrow.textContent = S.runMode === 'daily' ? `Daily Dusk · ${dmod.name} · choose a blessing` : 'Choose a blessing for this flight';
+  }
+  if (el.draftHint) el.draftHint.textContent = 'Pick one, or skip and fly plain. Keys 1–3 work too.';
+  renderBlessingCards(el.draftOptions, (i) => {
+    if (S.mode !== 'draft' || !S.pendingBlessings.length) return;
+    highlightBlessing(i);
+    if (S.audio) S.audio.uiTick(0);
+    confirmDraft(i);
+  });
 }
 
 function refreshTitleUi() {
@@ -1020,7 +1081,30 @@ const MODE_INTRO = {
   endless: 'The Long Dusk begins. There is no dawn out here — only the next leg.',
 };
 
-function startRun(mode = S.selectedMode || 'campaign') {
+function beginFlight() {
+  S.pausedRendered = false;
+  setMode('playing');
+  hideOverlays();
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  if (S.audio) S.audio.start();
+  const dmodStart = dailyMod();
+  const firstBlessing = S.blessings.length ? BLESSINGS[S.blessings[S.blessings.length - 1]] : null;
+  announce((MODE_INTRO[S.runMode] || MODE_INTRO.campaign) + (S.runMode === 'daily' ? ` Today’s twist: ${dmodStart.name}. ${dmodStart.blurb}` : '') + (firstBlessing ? ` Blessing: ${firstBlessing.name}.` : ''));
+  syncHud(true);
+  if (el.hint) {
+    setHint(firstBlessing ? `${firstBlessing.name} — ${firstBlessing.text}` : (S.coarse ? 'Drag to guide the flock' : 'Move to guide the flock'), 5.5);
+  }
+  spawnRingAt(S.worldW * 0.5, S.worldH * 0.47, 20, 190, 0.8, COLORS.gold, 0.6);
+}
+
+function confirmDraft(index = -1) {
+  if (S.mode !== 'draft') return;
+  if (index >= 0) applyBlessing(index);
+  else clearPendingBlessings();
+  beginFlight();
+}
+
+function startRun(mode = S.selectedMode || 'campaign', opts = {}) {
   const sim = S.sim;
   if (!sim) return;
   if (!(mode in MODE_KEYS)) mode = 'campaign';
@@ -1071,18 +1155,19 @@ function startRun(mode = S.selectedMode || 'campaign') {
   S.lastBossText = '';
   S.lastSummary = null;
   resetRuntimeVisuals();
-  setMode('playing');
-  hideOverlays();
-  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-  if (S.audio) S.audio.start();
-  const dmodStart = dailyMod();
-  announce((MODE_INTRO[mode] || MODE_INTRO.campaign) + (mode === 'daily' ? ` Today’s twist: ${dmodStart.name}. ${dmodStart.blurb}` : ''));
-  syncHud(true);
-  if (el.hint) {
-    const coarse = S.coarse;
-    setHint(coarse ? 'Drag to guide the flock' : 'Move to guide the flock', 5.5);
+  readPendingBlessings();
+  if (opts.draft && S.pendingBlessings.length) {
+    setMode('draft');
+    S.pausedRendered = false;
+    renderDraftOptions();
+    showOverlay('draft', el.btnDraftSkip);
+    if (el.draftHint) el.draftHint.textContent = 'Pick one, or skip and fly plain. Keys 1–3 work too.';
+    syncHud(true);
+    announce('Choose a blessing for this flight, or skip it.');
+    return;
   }
-  spawnRingAt(S.worldW * 0.5, S.worldH * 0.47, 20, 190, 0.8, COLORS.gold, 0.6);
+  clearPendingBlessings();
+  beginFlight();
 }
 
 function chordForLeg(leg) {
@@ -1096,11 +1181,7 @@ function continueFlight() {
   const sim = S.sim;
   if (S.pendingBlessings && S.pendingBlessings.length) {
     // Continue is an explicit skip: cards only apply when chosen (click/tap, 1-3, or gamepad A).
-    S.pendingBlessings = [];
-    S.selectedBlessing = -1;
-    if (el.blessingOptions) el.blessingOptions.innerHTML = '';
-    if (el.clearBlessings) el.clearBlessings.hidden = true;
-    syncBlessingSummary();
+    clearPendingBlessings();
   }
   sim.next();
   S.stats.set(sim.stats);
@@ -1323,19 +1404,7 @@ function enterClear() {
       ? 'Continue into the last light'
       : 'Continue into the first light';
   }
-  // Blessing offers come from the deterministic Blood RNG and arrive as 1-based codes.
-  const offers = [];
-  if (S.sim) {
-    for (let i = 0; i < 3; i++) {
-      const code = S.sim.blessingOption(i);
-      if (code > 0) {
-        const b = BLESSINGS[code - 1];
-        if (b) offers.push({ ...b, index: i });
-      }
-    }
-  }
-  S.pendingBlessings = offers;
-  S.selectedBlessing = -1;
+  readPendingBlessings();
   renderBlessingOptions();
   syncBlessingSummary();
   el.clearBirds.textContent = fmt(S.stats[4]);
@@ -1989,7 +2058,7 @@ function onKeyDown(e) {
     }
     return;
   }
-  if (e.code === 'Tab' && (S.mode === 'paused' || S.mode === 'legClear' || S.mode === 'victory' || S.mode === 'defeat')) {
+  if (e.code === 'Tab' && (S.mode === 'paused' || S.mode === 'legClear' || S.mode === 'victory' || S.mode === 'defeat' || S.mode === 'draft')) {
     trapFocus(e);
     return;
   }
@@ -2012,12 +2081,21 @@ function onKeyDown(e) {
     }
     return;
   }
-  if (S.mode === 'legClear' && S.pendingBlessings && S.pendingBlessings.length && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3')) {
+  if ((S.mode === 'legClear' || S.mode === 'draft') && S.pendingBlessings && S.pendingBlessings.length && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3')) {
     const idx = Number(e.code.slice(-1)) - 1;
     if (idx < S.pendingBlessings.length) {
       e.preventDefault();
-      if (applyBlessing(idx)) continueFlight();
+      if (S.mode === 'legClear') {
+        if (applyBlessing(idx)) continueFlight();
+      } else {
+        confirmDraft(idx);
+      }
     }
+    return;
+  }
+  if (S.mode === 'draft' && (e.code === 'Enter' || e.code === 'Space') && !onButton) {
+    e.preventDefault();
+    confirmDraft(-1);
     return;
   }
   if (S.mode === 'playing') {
@@ -2043,9 +2121,10 @@ function onKeyUp(e) {
 }
 
 function primaryAction() {
-  if (S.mode === 'title') startRun(S.selectedMode);
+  if (S.mode === 'draft') { confirmDraft(-1); return; }
+  if (S.mode === 'title') startRun(S.selectedMode, { draft: true });
   else if (S.mode === 'legClear') continueFlight();
-  else if (S.mode === 'victory' || S.mode === 'defeat') startRun(S.runMode);
+  else if (S.mode === 'victory' || S.mode === 'defeat') startRun(S.runMode, { draft: true });
 }
 
 function updateAimFromKeys(dt) {
@@ -2138,6 +2217,21 @@ function pollGamepad(dt) {
   // immediately fire a flare on the first flight frame.
   S.gamepadPrev.flare = pressed(0) || value(7) > 0.35;
 
+  if (S.mode === 'draft') {
+    if (edgeLeft || edgeRight) {
+      const n = S.pendingBlessings.length || 1;
+      const idx = S.selectedBlessing < 0 ? (edgeRight ? 0 : n - 1) : (S.selectedBlessing + (edgeRight ? 1 : -1) + n) % n;
+      highlightBlessing(idx);
+      if (S.audio) S.audio.uiTick(0);
+    }
+    if (edgeA) {
+      if (S.selectedBlessing < 0) highlightBlessing(0);
+      else confirmDraft(S.selectedBlessing);
+    } else if (edgeStart || edgeB) {
+      confirmDraft(-1);
+    }
+    return;
+  }
   if (S.mode === 'paused') {
     if (edgeA || edgeStart || edgePause) resumeGame();
     return;
@@ -2150,7 +2244,7 @@ function pollGamepad(dt) {
     }
     if (edgeA || edgeStart) {
       if (S.audio) S.audio.ensure();
-      startRun(S.selectedMode);
+      startRun(S.selectedMode, { draft: true });
     }
     return;
   }
@@ -2471,7 +2565,8 @@ function wireInput() {
   });
 
   // title controls
-  el.btnStart.addEventListener('click', () => { if (S.audio) S.audio.ensure(); startRun(S.selectedMode); });
+  el.btnStart.addEventListener('click', () => { if (S.audio) S.audio.ensure(); startRun(S.selectedMode, { draft: true }); });
+  if (el.btnDraftSkip) el.btnDraftSkip.addEventListener('click', () => { if (S.mode === 'draft') confirmDraft(-1); });
   for (const tab of el.modeTabs) {
     tab.addEventListener('click', () => selectMode(tab.dataset.mode));
     tab.addEventListener('keydown', (e) => {
@@ -2497,10 +2592,10 @@ function wireInput() {
 
   // overlays
   el.btnContinue.addEventListener('click', () => continueFlight());
-  el.btnAgain.addEventListener('click', () => startRun(S.runMode));
-  if (el.btnVictoryEndless) el.btnVictoryEndless.addEventListener('click', () => startRun('endless'));
+  el.btnAgain.addEventListener('click', () => startRun(S.runMode, { draft: true }));
+  if (el.btnVictoryEndless) el.btnVictoryEndless.addEventListener('click', () => startRun('endless', { draft: true }));
   el.btnVictoryTitle.addEventListener('click', () => returnToTitle());
-  el.btnRetry.addEventListener('click', () => startRun(S.runMode));
+  el.btnRetry.addEventListener('click', () => startRun(S.runMode, { draft: true }));
   el.btnDefeatTitle.addEventListener('click', () => returnToTitle());
   if (el.btnShareVictory) el.btnShareVictory.addEventListener('click', () => openShare(el.btnShareVictory));
   if (el.btnShareDefeat) el.btnShareDefeat.addEventListener('click', () => openShare(el.btnShareDefeat));
@@ -3210,7 +3305,7 @@ function frame(now) {
   // Polled before the paused check so a gamepad Start button can resume a paused flight.
   pollGamepad(rawDt);
 
-  if (S.mode === 'paused') {
+  if (S.mode === 'paused' || S.mode === 'draft') {
     // Draw one clean frame under the blur, then rest: a paused sky should not burn battery.
     if (!S.pausedRendered) {
       updateVisuals(0);
@@ -3362,6 +3457,7 @@ function installDebugApi() {
     get blessings() { return [...S.blessings]; },
     get pendingBlessings() { return S.pendingBlessings.map((b) => ({ id: b.id, name: b.name, index: b.index })); },
     get selectedBlessing() { return S.selectedBlessing; },
+    confirmDraft: (idx = -1) => confirmDraft(idx),
     get riseReady() { return (S.stats[32] || 0) > 0.5; },
     get bloomAura() { return S.stats[35] || 0; },
     get quality() { return S.quality; },
@@ -3397,7 +3493,7 @@ function installDebugApi() {
     get coarse() { return S.coarse; },
     get muted() { return S.muted; },
     get canvas() { return { w: el.canvas.width, h: el.canvas.height }; },
-    start: (mode) => startRun(mode || S.selectedMode || 'campaign'),
+    start: (mode) => startRun(mode || S.selectedMode || 'campaign', { skipDraft: true }),
     next: () => continueFlight(),
     pause: () => pauseGame(),
     resume: () => resumeGame(),

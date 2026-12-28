@@ -204,6 +204,20 @@
       </div>
     </section>
 
+    <!-- ── Pre-run blessing draft ────────────────────────────────────────────────────────── -->
+    <section id="draft-screen" class="overlay modal-overlay" role="dialog" aria-modal="true" aria-labelledby="draft-title" hidden>
+      <div class="panel panel-narrow">
+        <p class="eyebrow" id="draft-eyebrow">Choose a blessing</p>
+        <h2 id="draft-title" class="panel-title large">Shape this flight.</h2>
+        <p class="panel-note">One gift for the whole flight. Pick a card, press 1–3, or skip it and fly plain.</p>
+        <div id="draft-options" class="blessing-options" role="group" aria-label="Choose a blessing"></div>
+        <p id="draft-hint" class="clear-blessing-hint"></p>
+        <div class="panel-actions">
+          <button id="btn-draft-skip" class="btn btn-ghost" type="button">Skip blessing</button>
+        </div>
+      </div>
+    </section>
+
     <!-- ── Leg clear ─────────────────────────────────────────────────────────────────────── -->
     <section id="clear-screen" class="overlay modal-overlay" role="dialog" aria-modal="true" aria-labelledby="clear-title" hidden>
       <div class="panel">
@@ -311,7 +325,7 @@
               <li><b>Flare</b> — <kbd>Space</kbd>, <kbd>F</kbd>, click, quick tap, or gamepad <kbd>A</kbd>/<kbd>RT</kbd>. Flare a dive inside 148 units for a perfect flare (+150, longer stun).</li>
               <li><b>The Warden</b> — appears at 45% of leg III and every third Long Dusk leg. The first flare enrages it, the second drives it off. Undefeated, it circles the roost and pulls banked birds out every few seconds. Warden’s Bane makes a perfect Flare drive it off at once.</li>
               <li><b>Hunter packs</b> — goshawks, kestrels and quick merlins. Leg II brings a merlin; leg III adds a second goshawk; Long Dusk fields up to five regular hunters plus the Warden.</li>
-              <li><b>Blessings</b> — after each leg clear, pick 1 of 3 run-only gifts (click/tap a card, press 1–3, or gamepad D-pad + A; Continue skips the blessing). They can change fold, embers, roost, flares, Warden or wind.</li>
+              <li><b>Blessings</b> — draft 1 of 3 before leg I and after each leg clear (click/tap a card, press 1–3, or gamepad D-pad + A; Continue skips). Twelve rule-changers cover fold, embers, roost, flares, the Warden and wind.</li>
               <li><b>Magpies</b> — raiders steal embers from leg II; flare one to make it drop the cache. They never hurt the flock.</li>
               <li><b>Roost</b> — in leg III the great tree opens for the final 14 seconds. Sweep the star through its branches so at least 45% of the flock is roosted when the last light dies.</li>
               <li><b>Stay aloft</b> — if fewer than 200 starlings remain, or the roost is left unfilled at dawn, the run ends. Every hawk bite also takes a chain step and a second of chain timer (the Warden takes two).</li>
