@@ -6,7 +6,7 @@ import {
 } from './core.js';
 import { createGame } from './game.js';
 import { drawFrame, refreshArtCaches, buildModel, draftRankEffect, tutorialMessage } from './render.js';
-import { SKILLS, MIRROR_UPGRADES, BOSSES } from './content.js';
+import { SKILLS, MIRROR_UPGRADES, BOSSES, EVENTS } from './content.js';
 import { resetSprites } from './sprites.js';
 import { registerGeneratedBackground } from './art.js';
 import { registerHeroPose, registerThiefPose } from './hina.js';
@@ -63,7 +63,7 @@ const THIEF_ART = {
   cast: './assets/thief-cast.png',
   dash: './assets/thief-dash.png',
 };
-const ART_VERSION = '79';
+const ART_VERSION = '80';
 
 function loadImage(src) {
   return new Promise((resolve) => {
@@ -306,6 +306,16 @@ function updateSrStatus() {
       return `${i + 1}: ${sk.name}, ${lv ? 'level ' + lv + ' to ' + (lv + 1) : 'new'}, ${cleanDesc(sk.desc)}. ${draftRankEffect(c.id, lv + 1)}`;
     }).join('. ');
     txt = `Boon draft. Selected: ${s.name}, ${s.kind}, ${cur ? `level ${cur} to ${nextLv}` : 'new'}. ${cleanDesc(s.desc)}. ${draftRankEffect(sel.id, nextLv)}. Choices: ${choicesTxt}. Left and Right move, Enter or 1 to ${d.choices.length} select.`;
+  } else if (g.scene === 'shop' && g.shop) {
+    const sh = g.shop;
+    const sel = sh.cursor < sh.offers.length ? sh.offers[sh.cursor] : null;
+    const desc = sel ? (sel.kind === 'heal' ? 'Petal Tonic, heal 3 petals' : `${SKILLS[sel.id] ? SKILLS[sel.id].name : sel.id} rank up, ${SKILLS[sel.id] ? SKILLS[sel.id].desc : ''}`) : 'Leave the peddler and continue';
+    const list = sh.offers.map((o) => o.kind === 'heal' ? `Petal Tonic ${o.cost} gilt${o.sold ? ' sold' : ''}` : `${SKILLS[o.id] ? SKILLS[o.id].name : o.id} rank up ${o.cost} gilt${o.sold ? ' sold' : ''}`).join('; ');
+    txt = `Shop. ${g.progress.gilt || 0} gilt. Offers: ${list}. Selected: ${sel ? sel.kind === 'heal' ? 'Petal Tonic' : SKILLS[sel.id].name + ' rank up' : 'Leave'}, ${sel ? sel.sold ? 'sold' : sel.cost + ' gilt' : 'free'}. ${desc}. Up and Down select, Enter buy, Escape leave.`;
+  } else if (g.scene === 'event' && g.event) {
+    const ev = EVENTS[g.event.id] || Object.values(EVENTS)[0];
+    const o = ev.options[g.event.cursor || 0] || ev.options[0];
+    txt = `Event: ${ev.title}. ${ev.speaker}: ${ev.text} Selected: ${o.label}. ${o.desc}. Left and Right change, Enter confirm.`;
   } else if (g.scene === 'ending') {
     const mins = Math.floor(g.time / 60), secs = Math.floor(g.time % 60);
     const deaths = (g.progress && g.progress.deaths) || 0;

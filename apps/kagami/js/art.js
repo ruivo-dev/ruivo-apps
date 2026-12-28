@@ -15,7 +15,7 @@ export class Pen {
     this.canvas = document.createElement('canvas');
     this.canvas.width = w;
     this.canvas.height = h;
-    this.g = this.canvas.getContext('2d');
+    this.g = this.canvas.getContext('2d', { willReadFrequently: true });
     this.g.imageSmoothingEnabled = false;
   }
 
@@ -192,7 +192,7 @@ export function hexRgb(hex) {
 export function makeTint(canvas, color) {
   const c = document.createElement('canvas');
   c.width = canvas.width; c.height = canvas.height;
-  const g = c.getContext('2d');
+  const g = c.getContext('2d', { willReadFrequently: true });
   g.imageSmoothingEnabled = false;
   g.drawImage(canvas, 0, 0);
   g.globalCompositeOperation = 'source-in';

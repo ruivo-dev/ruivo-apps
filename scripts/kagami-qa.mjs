@@ -126,8 +126,8 @@ try {
       scene: g.scene, stage: g.stageIndex, kind: g.kind, enemies: g.enemies.filter((e) => !e.dead).length,
       tut: g.tutorialT, hp: g.player && g.player.hp, maxHp: g.player && g.player.maxHp,
     };
-    // Tutorial is a safe lesson: Enter skips through each prompt, then wave 1 arrives.
-    for (let k = 0; k < 3; k++) { __game.press('confirm'); __step(3); }
+    // Tutorial is a safe lesson: Enter skips through all six dojo prompts, then wave 1 arrives.
+    for (let k = 0; k < 6; k++) { __game.press('confirm'); __step(3); }
     const tutDone = g.tutorialDone && g.progress.tutorialDone;
     __step(45);
     return { mid, tutDone, enemies: g.enemies.filter((e) => !e.dead).length, hp: g.player && g.player.hp, scene: g.scene, stage: g.stageIndex };
@@ -1325,8 +1325,7 @@ try {
     const tutAfter = g.tutorialT;
     __game.hold('right', true); __step(2); __game.hold('right', false);
     const stepAfterMove = g.tutorialStep;
-    __game.press('confirm'); __step(2);
-    __game.press('confirm'); __step(2);
+    for (let k = 0; k < 5; k++) { __game.press('confirm'); __step(2); }
     const tutDone = g.tutorialDone && g.progress.tutorialDone;
     // reset progression side effects
     g.progress.meta.moon = 0; g.progress.meta.revive = 0; g.progress.meta.castCd = 0; g.progress.eliteClaims = [];
@@ -1347,8 +1346,8 @@ try {
     const art = await import('./js/art.js?qa=69');
     const icons = (await import('./js/sprites.js?qa=69')).getSprites().icons;
     const arr = Object.values(content.SKILLS);
-    const newActives = ['fox-swap', 'lotus-bloom', 'blade-flurry', 'thunder-seal'];
-    const skillsOk = arr.length === 21 && arr.filter((x) => x.kind === 'active').length === 12 && Object.keys(content.SKILLS).every((k) => icons[k]);
+    const newActives = ['fox-swap', 'lotus-bloom', 'blade-flurry', 'thunder-seal', 'star-needle', 'cinder-fan', 'mirror-bulwark'];
+    const skillsOk = arr.length === 32 && arr.filter((x) => x.kind === 'active').length === 15 && Object.keys(content.SKILLS).every((k) => icons[k]);
     const casts = {};
     for (const id of newActives) {
       __game.startStage(0); __step(2);
@@ -1411,8 +1410,8 @@ try {
     const introMid = { lock: g.stageIntro > 0.2, enemies: g.enemies.length, hp: g.player.hp, maxHp: g.player.maxHp };
     __step(170);
     const introEnd = { intro: g.stageIntro, enemies: g.enemies.length, tutorialT: g.tutorialT, hp: g.player.hp, maxHp: g.player.maxHp };
-    // Tutorial stays safe until completion (three Enter prompts).
-    for (let k = 0; k < 3; k++) { __game.press('confirm'); __step(3); }
+    // Tutorial stays safe until completion (six Enter prompts).
+    for (let k = 0; k < 6; k++) { __game.press('confirm'); __step(3); }
     const tutDoneNow = g.tutorialDone && g.progress.tutorialDone && g.enemies.length === 0 && g.player.hp === g.player.maxHp;
     __step(45);
     const afterTut = { enemies: g.enemies.length, hp: g.player.hp };
@@ -1449,7 +1448,7 @@ try {
       glyphs: core.hasGlyph('—') && core.hasGlyph('&') && core.hasGlyph('•'),
     };
   });
-  assert('21 skills (12 active / 9 passive) all have icons and the 4 new actives cast real fx/damage', p69.skillsOk && Object.values(p69.casts).every((c) => c.fxn > 0 && c.cd > 0), JSON.stringify({ ok: p69.skillsOk, casts: p69.casts }));
+  assert('32 skills (15 active / 17 passive incl. duos) all have icons and new actives cast real fx/damage', p69.skillsOk && Object.values(p69.casts).every((c) => c.fxn > 0 && c.cd > 0), JSON.stringify({ ok: p69.skillsOk, casts: p69.casts }));
   assert('new passives work: Fox Vigor HP, Quick Draw parry window, Thorn Petals, Cleave Mastery', p69.hp1 === p69.hp0 + 1 && p69.hp3 === p69.hp0 + 3 && p69.noQD !== 'parry' && p69.withQD === 'parry' && p69.thRes === 'parry' && p69.thDmg > 0 && p69.cMastery > p69.cBase, JSON.stringify({ hp: [p69.hp0, p69.hp1, p69.hp3], qd: [p69.noQD, p69.withQD], th: [p69.thRes, p69.thDmg], cleave: [p69.cBase, p69.cMastery] }));
   assert('Moon Siphon pays +15% clear Moon (92); lethal projectile kill with adds in flight never throws', p69.siphonPay === 92 && p69.killedClean, JSON.stringify({ pay: p69.siphonPay, clean: p69.killedClean }));
   assert('floor seams are continuously walkable across all multi-rect stages', p69.seamsOk === true, JSON.stringify({ seamsOk: p69.seamsOk }));
@@ -1922,10 +1921,107 @@ try {
   assert('Glass Bell stagger (including immune path) cancels wind-up telegraphs with zero ghost damage', p79.bell.hadTel && p79.bell.gone && p79.bell.hpLoss === 0, JSON.stringify(p79.bell));
   assert('dash-attack exit follows held movement input instead of snapping back toward a behind enemy', p79.dashAim && p79.dashAim.x > 0.7, JSON.stringify(p79.dashAim));
 
+  // 7l. 8.0 contracts: dojo actions, branching shop/event gates, new boons, telegraph grammar
+  const p80 = await E(async () => {
+    const g = __game.game;
+    const C = await import('./js/content.js');
+    const sr = () => document.getElementById('sr-status').textContent;
+    function clean() {
+      __game.startStage(0); __step(2);
+      g.stageIntro = 0; g.tutorialT = 0; g.waves = []; g.enemies.length = 0; g.boss = null; g.gates = []; g.clearPhase = null;
+      g.telegraphs.length = 0; g.projectiles.length = 0; g.texts.length = 0; g.fx.length = 0; g.timers.length = 0; g.zones.length = 0;
+      g.hitstop = 0; g.slowmo = 0; g.overlay = null; g.scene = 'play'; g.dialogue = null; g.shop = null; g.event = null;
+      g.progress.skills = []; g.progress.lv = {}; g.progress.meta.weapon = 'katana'; g.progress.gilt = 0; g.progress.pendingDraft = null; g.progress.clearedStage = null;
+      const p = g.player; p.x = 280; p.y = 300; p.vx = 0; p.vy = 0; p.state = 'idle'; p.stateT = 0; p.atk = null; p.face = 1; p.aimX = 1; p.aimY = 0;
+      p.inv = 999; p.hp = p.maxHp; p.maxHp = 8; p.buf = {}; p.combo = 0; p.comboT = 0; p.dashCharges = p.dashMax; p.cds = {};
+      __game.release(); __step(1); return p;
+    }
+    const out = {};
+    // Dojo action steps (heavy then dash)
+    let p = clean();
+    g.tutorialDone = false; g.progress.tutorialDone = false; g.tutorialStep = 2; g.tutorialT = 6;
+    __game.press('heavy'); __step(2); const stepH = g.tutorialStep;
+    g.tutorialStep = 3; g.tutorialT = 6; p.state = 'idle'; p.atk = null; p.buf = {};
+    __game.press('dash'); __step(2); const stepD = g.tutorialStep;
+    g.tutorialStep = 5; g.tutorialT = 6; __game.press('confirm'); __step(2);
+    out.dojo = { stepH, stepD, done: g.tutorialDone && g.progress.tutorialDone };
+
+    // New actives cast and new passives/duos apply.
+    p = clean(); g.progress.lv = {};
+    g.progress.skills = ['star-needle', 'cinder-fan', 'mirror-bulwark'];
+    const act = {};
+    for (const id of ['star-needle', 'cinder-fan', 'mirror-bulwark']) {
+      p.state = 'idle'; p.cds = {}; p.shield = 0; g.projectiles.length = 0; g.fx.length = 0; g.telegraphs.length = 0; p.x = 280; p.y = 300; p.aimX = 1; p.aimY = 0;
+      __game.debug.castSkill(p, id, 0);
+      let fx = 0;
+      for (let i = 0; i < 12; i++) { __step(1); if (g.projectiles.length || g.fx.length) fx++; }
+      act[id] = { fx, cd: +(p.cds[id] || 0).toFixed(2), shield: p.shield };
+    }
+    out.actives = act;
+    // Duo boons: eligible only after both prereqs; effects work.
+    p = clean(); g.progress.skills = ['petal-storm']; g.progress.lv = { 'petal-storm': 1, 'fox-vigor': 1, 'tempest-bloom': 1, 'mirror-barrage': 1, 'keen-edge': 2 };
+    p.hp = p.maxHp - 2; g.progress.hp = p.hp; p.state = 'idle'; p.cds = {}; g.projectiles.length = 0;
+    __game.debug.castSkill(p, 'petal-storm', 0);
+    __step(2);
+    out.duos = { hp: p.hp, maxHp: p.maxHp, bonusBlades: g.projectiles.filter((q) => q.team === 'player' && q.kind === 'blade').length, skills: Object.keys(C.SKILLS).length, events: Object.keys(C.EVENTS).length };
+
+    // Stage 2 gates: left SHOP vs right MOON; buying deducts grit and grants a skill; leaving advances.
+    g.progress.gilt = 0; g.progress.meta.moon = 0;
+    __game.startStage(2); __step(2); if (g.dialogue) { g.finishDialogue(); __step(2); }
+    g.stageIntro = 0; g.tutorialT = 0; g.waves = [[{ k: 'sumi', x: 420, y: 292 }]]; g.waveIndex = 0; g.waveDelay = 0; g.awaitingClear = false; g.clearedT = 0; g.enemies.length = 0; g.telegraphs.length = 0;
+    for (let i = 0; i < 260 && !(g.gates && g.gates.length); i++) { for (const e of g.enemies) if (!e.dead) __game.debug.damageEnemy(e, 99, { heavy: true, poise: 0 }); __step(1); }
+    const offerTypes = (g.gates || []).map((x) => x.type);
+    const spend0 = g.progress.gilt;
+    const shopGate = g.gates.find((x) => x.type === 'shop');
+    p = g.player; p.x = shopGate.x; p.y = shopGate.y; p.vx = 0; p.vy = 0; p.state = 'idle'; p.buf = {};
+    for (let i = 0; i < 90 && g.scene !== 'shop'; i++) __step(1);
+    const shopOpen = g.scene === 'shop' && Boolean(g.shop);
+    const shopSr = sr();
+    g.progress.gilt = 24; g.shop.cursor = 0; const first = g.shop.offers[0];
+    const beforeSkills = JSON.stringify(g.progress.lv);
+    __game.press('confirm'); __step(2);
+    const bought = { sold: first.sold, gilt: g.progress.gilt, changed: JSON.stringify(g.progress.lv) !== beforeSkills };
+    g.shop.cursor = g.shop.offers.length; __game.press('confirm'); __step(3);
+    const shopAfter = { scene: g.scene, stage: g.stageIndex };
+    out.shop = { offerTypes, spend0, shopOpen, shopSr, bought, shopAfter };
+
+    // Stage 4 gates: left EVENT vs right SPIRIT; event choice resolves and advances.
+    g.waves = [[{ k: 'sumi', x: 420, y: 292 }]]; g.waveIndex = 0; g.waveDelay = 0; g.awaitingClear = false; g.clearedT = 0; g.enemies.length = 0;
+    // startStage(4) auto-start? we are now at stage 3 after shop; skip to stage 4 arena clean
+    __game.startStage(4); __step(2); if (g.dialogue) { g.finishDialogue(); __step(2); }
+    g.stageIntro = 0; g.tutorialT = 0; g.waves = [[{ k: 'sumi', x: 420, y: 292 }]]; g.waveIndex = 0; g.waveDelay = 0; g.awaitingClear = false; g.clearedT = 0; g.enemies.length = 0; g.telegraphs.length = 0;
+    for (let i = 0; i < 260 && !(g.gates && g.gates.length); i++) { for (const e of g.enemies) if (!e.dead) __game.debug.damageEnemy(e, 99, { heavy: true, poise: 0 }); __step(1); }
+    const types4 = (g.gates || []).map((x) => x.type);
+    const evGate = g.gates.find((x) => x.type === 'event');
+    p = g.player; p.x = evGate.x; p.y = evGate.y; p.vx = 0; p.vy = 0; p.state = 'idle'; p.buf = {}; p.hp = p.maxHp - 1;
+    for (let i = 0; i < 90 && g.scene !== 'event'; i++) __step(1);
+    const evOpen = g.scene === 'event' && Boolean(g.event);
+    const evSr = sr();
+    __game.press('confirm'); __step(3);
+    const evAfter = { scene: g.scene, stage: g.stageIndex };
+    out.event = { types4, evOpen, evSr, evAfter };
+
+    // Telegraph grammar: normal melee gold, projectile teal, slam AOE red.
+    p = clean(); p.inv = 999;
+    const s1 = __game.debug.spawnEnemy('sumi', 338, 300); s1.rise = 0; s1.state = 'chase'; s1.cd = 0.01; s1.hp = 500; s1.maxHp = 500;
+    let meleeStyle = null;
+    for (let i = 0; i < 90 && !meleeStyle; i++) { __step(1); const t = g.telegraphs.find((x) => x.src === s1); if (t) meleeStyle = t.style; }
+    g.enemies.length = 0; g.telegraphs.length = 0;
+    const r1 = __game.debug.spawnEnemy('chochin', 330, 300); r1.rise = 0; r1.state = 'chase'; r1.cd = 0.01; r1.hp = 500; r1.maxHp = 500;
+    let projStyle = null;
+    for (let i = 0; i < 130 && !projStyle; i++) { __step(1); const t = g.telegraphs.find((x) => x.src === r1); if (t) projStyle = t.style; }
+    out.tel = { meleeStyle, projStyle };
+    clean();
+    return out;
+  });
+  assert('dojo action steps advance on heavy/dash/Enter and complete; new actives cast; duo passives heal/echo', p80.dojo.stepH === 3 && p80.dojo.stepD === 4 && p80.dojo.done && Object.values(p80.actives).every((a) => a.fx > 0 && a.cd > 0) && p80.actives['mirror-bulwark'].shield >= 1 && p80.duos.hp === p80.duos.maxHp - 1 && p80.duos.bonusBlades >= 1 && p80.duos.skills === 32 && p80.duos.events === 2, JSON.stringify({ dojo: p80.dojo, act: p80.actives, duos: p80.duos }));
+  assert('arena gates branch into SHOP vs region reward and EVENT vs SPIRIT; shop buy uses gilt and both rooms advance', p80.shop.offerTypes.join(',') === 'shop,moon' && p80.shop.shopOpen && /Shop\./.test(p80.shop.shopSr) && p80.shop.bought.sold && p80.shop.bought.changed && p80.shop.bought.gilt < 24 && p80.shop.shopAfter.scene === 'play' && p80.shop.shopAfter.stage === 3 && p80.shop.spend0 >= 5 && p80.event.types4.join(',') === 'event,spirit' && p80.event.evOpen && /Event:/.test(p80.event.evSr) && ['play', 'dialogue'].includes(p80.event.evAfter.scene) && p80.event.evAfter.stage === 5, JSON.stringify({ shop: p80.shop, ev: p80.event }));
+  assert('telegraph grammar is consistent: melee gold, projectile teal', p80.tel.meleeStyle === 'gold' && p80.tel.projStyle === 'ink', JSON.stringify(p80.tel));
+
   // 8. Dialogue budget: exactly two conversation trees
-  const dlg = await E(async () => { const m = await import('./js/content.js?qa=1'); return { keys: Object.keys(m.DIALOGUE), regions: m.REGIONS.length, skills: Object.keys(m.SKILLS).length, bosses: Object.keys(m.BOSSES).length }; });
+  const dlg = await E(async () => { const m = await import('./js/content.js?qa=1'); return { keys: Object.keys(m.DIALOGUE), regions: m.REGIONS.length, skills: Object.keys(m.SKILLS).length, bosses: Object.keys(m.BOSSES).length, events: Object.keys(m.EVENTS).length }; });
   assert('story budget is exactly two conversations', dlg.keys.length === 2 && dlg.keys.includes('cold_open') && dlg.keys.includes('thief'), JSON.stringify(dlg.keys));
-  assert('content scope: 3 regions, 3 bosses, 21 skills', dlg.regions === 3 && dlg.bosses === 3 && dlg.skills === 21, JSON.stringify(dlg));
+  assert('content scope: 3 regions, 3 bosses, 32 skills, 2 events', dlg.regions === 3 && dlg.bosses === 3 && dlg.skills === 32 && dlg.events === 2, JSON.stringify(dlg));
 
   // 9. Final boss -> ending -> title
   s = await E(() => {
@@ -2140,7 +2236,7 @@ try {
   });
   assert('BUILD model is truthful: effective cooldown, per-skill rank effects, passive meanings, weapon/mirror, all 9 passives kept', ux.model.arts[0].cd.toFixed(2) === '4.56' && ux.model.arts[0].desc.includes('petals') && ux.model.arts[0].effect.includes('DMG 36') && ux.model.passives.length === 7 && ux.model.passives.every((p) => p.desc && p.desc.length > 8) && ux.model.weapon.name === 'TESSEN FAN' && ux.model.mirror.some((m) => m.id === 'vit' && m.rank === 2) && ux.model.footer === 'ARTS 2/3 · PASSIVES 7' && ux.model9Count === 9 && ux.model9Footer === 'ARTS 2/3 · PASSIVES 9', JSON.stringify({ cd: ux.model.arts[0].cd, eff: ux.model.arts[0].effect, footer: ux.model.footer, m9: ux.model9Count }));
   assert('SR reports selected title/settings/pause entries, build details and draft names/effects', ux.titleSr1 !== ux.titleSr2 && /Selected:/.test(ux.titleSr1) && /Reduced Motion/.test(ux.settingsSr) && /Selected: Reduced Motion/.test(ux.settingsSr) && /Selected: Restart fight/.test(ux.pauseSr) && /Petal Storm level 3, cooldown 4\.56 seconds/.test(ux.pauseSr) && /Fox Vigor level 2/.test(ux.pauseSr) && /TESSEN FAN/.test(ux.pauseSr) && /Petal Vitality level 2/i.test(ux.pauseSr) && /W A S D move/.test(ux.pauseSr) && !ux.pauseSr.includes('petal-storm') && /Selected: Fox Vigor, passive, level 2 to 3/.test(ux.draftSr1) && /Fox Vigor/.test(ux.draftSr1) && /Glass Bell/.test(ux.draftSr2) && !ux.draftSr1.includes('fox-vigor'), JSON.stringify({ t1: ux.titleSr1, t2: ux.titleSr2, set: ux.settingsSr, p: ux.pauseSr.slice(0, 150), d1: ux.draftSr1.slice(0, 160), d2: ux.draftSr2.slice(0, 160) }));
-  assert('SR covers tutorial, gates, boss, ending, dead, hub mirror overlay and stays stable in normal play', /Tutorial\. WASD MOVE/.test(ux.tutSr1) && /Tutorial\. J ATTACK/.test(ux.tutSr2) && /Choose a gate/.test(ux.gatesSr) && /PASSIVE · FOX VIGOR/.test(ux.gatesSr) && /Near BOON/.test(ux.gatesSr) && /Boss THE BELL WIDOW\. Phase 1\. HP 100 percent/.test(ux.bossSr) && !/Enemies: 0/.test(ux.bossSr) && /Clears 3/.test(ux.endingSr) && /The sky remembers you/.test(ux.endingSr) && /Time 2:03/.test(ux.endingSr) && /Enter returns to the hall/.test(ux.deadSr) && /Escape goes to the title/.test(ux.deadSr) && /Depth 3 of 6/.test(ux.deadSr) && /Mirror of Night/.test(ux.hubMirrorSr) && /Selected: OPENING HAND/.test(ux.hubMirrorSr) && !/Mirror Hall\./.test(ux.hubMirrorSr) && ux.playSr1 === ux.playSr2 && !/Enemies:/.test(ux.playSr1), JSON.stringify({ t1: ux.tutSr1, t2: ux.tutSr2, gates: ux.gatesSr.slice(0, 120), boss: ux.bossSr, end: ux.endingSr.slice(0, 120), dead: ux.deadSr, hub: ux.hubMirrorSr.slice(0, 120), p1: ux.playSr1, p2: ux.playSr2 }));
+  assert('SR covers tutorial, gates, boss, ending, dead, hub mirror overlay and stays stable in normal play', /Tutorial\. DOJO 1\/6 · WASD MOVE/.test(ux.tutSr1) && /Tutorial\. DOJO 2\/6 · J LIGHT CHAIN/.test(ux.tutSr2) && /Choose a gate/.test(ux.gatesSr) && /PASSIVE · FOX VIGOR/.test(ux.gatesSr) && /Near BOON/.test(ux.gatesSr) && /Boss THE BELL WIDOW\. Phase 1\. HP 100 percent/.test(ux.bossSr) && !/Enemies: 0/.test(ux.bossSr) && /Clears 3/.test(ux.endingSr) && /The sky remembers you/.test(ux.endingSr) && /Time 2:03/.test(ux.endingSr) && /Enter returns to the hall/.test(ux.deadSr) && /Escape goes to the title/.test(ux.deadSr) && /Depth 3 of 6/.test(ux.deadSr) && /Mirror of Night/.test(ux.hubMirrorSr) && /Selected: OPENING HAND/.test(ux.hubMirrorSr) && !/Mirror Hall\./.test(ux.hubMirrorSr) && ux.playSr1 === ux.playSr2 && !/Enemies:/.test(ux.playSr1), JSON.stringify({ t1: ux.tutSr1, t2: ux.tutSr2, gates: ux.gatesSr.slice(0, 120), boss: ux.bossSr, end: ux.endingSr.slice(0, 120), dead: ux.deadSr, hub: ux.hubMirrorSr.slice(0, 120), p1: ux.playSr1, p2: ux.playSr2 }));
 
   // OS reduced-motion: runtime overlay only, never overwrites stored prefs,
   // reverts when OS clears, and locks the two rows while active.
@@ -2206,15 +2302,16 @@ try {
   await mobileCtx.close();
   assert('coarse landscape shows keyboard-required notice instead of a resize instruction', !mobileHint.portrait && mobileHint.display === 'block' && mobileHint.coarse && /KEYBOARD REQUIRED/.test(mobileHint.text) && !/RESIZE/.test(mobileHint.text), JSON.stringify(mobileHint));
 
-  // Tutorial prompt 3 accepts Q cast (instant cast) as completion.
+  // Dojo step 5 accepts Q cast (instant cast) then Enter finishes the legend step.
   const tutQ = await E(() => {
     const g = __game.game; __game.startStage(0); __step(2); g.stageIntro = 0; g.waves = []; g.enemies.length = 0;
-    g.tutorialDone = false; g.progress.tutorialDone = false; g.tutorialStep = 2; g.tutorialT = 6;
+    g.tutorialDone = false; g.progress.tutorialDone = false; g.tutorialStep = 4; g.tutorialT = 6;
     const p = g.player; p.state = 'idle'; p.castCd = 0;
-    __game.press('cast'); __step(2);
-    return { done: g.tutorialDone && g.progress.tutorialDone, step: g.tutorialStep, castCd: +(p.castCd || 0).toFixed(2) };
+    __game.press('cast'); __step(2); const stepAfter = g.tutorialStep;
+    __game.press('confirm'); __step(2);
+    return { done: g.tutorialDone && g.progress.tutorialDone, stepAfter, step: g.tutorialStep, castCd: +(p.castCd || 0).toFixed(2) };
   });
-  assert('tutorial final prompt advances on Q cast (instant cast) and completes', tutQ.done && tutQ.castCd > 0, JSON.stringify(tutQ));
+  assert('dojo cast step advances on Q instant cast and Enter finishes at the legend step', tutQ.stepAfter === 5 && tutQ.done && tutQ.castCd > 0, JSON.stringify(tutQ));
 
   // Draft effect lines fit the card and every drawn glyph exists; passive
   // descriptions fit 2 wrapped lines in the 2-column BUILD layout.

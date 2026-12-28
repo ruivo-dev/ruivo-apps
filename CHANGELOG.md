@@ -3,6 +3,26 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 8.0.0 — Mirror Pact (2026-12-28)
+
+- **Branching rooms**: arena gates now branch into BLOCK/room choices —
+  Shrine BOON vs REST, Bamboo **SHOP** (3 relics with new **gilt** currency)
+  vs MOON, Sanctum **EVENT** (2 narrative events with choices) vs SPIRIT;
+  boss stages dual boon pools. Arenas add a third wave; run clear grants
+  gilt; UI + SR for shop/event scenes.
+- **Boons 2.0**: 32 skills (15 active / 17 passive) incl. Star Needle,
+  Cinder Fan, Mirror Bulwark, Keen Edge, Flow State, Moon Vow, Dash Fang,
+  Parry Tempo and 3 duo boons (Tempest Bloom, Mirror Barrage, Storm Seal);
+  owner/rarity metadata + card tint; duo gating in drafts; icons aliased.
+- **Dojo onboarding**: 6-step player-paced tutorial (move → light chain →
+  heavy/hold cleave → dash/parry → cast/form → telegraph legend).
+- **Telegraph grammar**: gold = parryable, teal = projectile/deflect, red =
+  dodge-only across enemies/bosses; legend in map/pause/dojo.
+- **Weapon identities & boss armor**: fan lights slow + light3 resets dash;
+  odachi heavy/cleave +50% poise; light-chain hits deal 65% to unbroken
+  bosses; console readback warnings cut 300–800 → 0; ART_VERSION 80.
+- QA 137/137; footer `v8.0 · MIRROR PACT`.
+
 ## KAGAMI 7.9.0 — Reliable (2026-12-28)
 
 - **Combat P1s**: HEAVY wind-up 0.38s + CLEAVE hold threshold 0.15s (tap

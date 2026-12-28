@@ -30,6 +30,16 @@ export const REGIONS = [
         { k: 'sumi', x: 355, y: 310 },
         { k: 'tengu', x: 430, y: 126 },
       ],
+      [
+        { k: 'oni', x: 320, y: 180 },
+        { k: 'koi', x: 170, y: 140 },
+        { k: 'koi', x: 470, y: 140 },
+        { k: 'kasa', x: 130, y: 272, elite: true },
+        { k: 'nekomata', x: 250, y: 292 },
+        { k: 'nekomata', x: 430, y: 292 },
+        { k: 'chochin', x: 545, y: 250 },
+        { k: 'sumi', x: 85, y: 165 },
+      ],
     ],
     boss: 'bell_widow',
     hpMul: 1,
@@ -63,6 +73,16 @@ export const REGIONS = [
         { k: 'oni', x: 520, y: 266 },
         { k: 'nekomata', x: 455, y: 300 },
       ],
+      [
+        { k: 'oni', x: 330, y: 176, elite: true },
+        { k: 'tengu', x: 160, y: 130 },
+        { k: 'tengu', x: 500, y: 130 },
+        { k: 'koi', x: 120, y: 270 },
+        { k: 'koi', x: 540, y: 270 },
+        { k: 'nekomata', x: 240, y: 296 },
+        { k: 'nekomata', x: 420, y: 296 },
+        { k: 'kasa', x: 320, y: 112 },
+      ],
     ],
     boss: 'ink_crane',
     hpMul: 1.12,
@@ -94,6 +114,16 @@ export const REGIONS = [
         { k: 'kasa', x: 231, y: 190 },
         { k: 'koi', x: 401, y: 131 },
         { k: 'tengu', x: 260, y: 150 },
+      ],
+      [
+        { k: 'oni', x: 180, y: 220 },
+        { k: 'oni', x: 460, y: 220, elite: true },
+        { k: 'koi', x: 320, y: 130, elite: true },
+        { k: 'koi', x: 130, y: 300 },
+        { k: 'koi', x: 510, y: 300 },
+        { k: 'nekomata', x: 250, y: 300 },
+        { k: 'nekomata', x: 390, y: 300 },
+        { k: 'tengu', x: 320, y: 190 },
       ],
     ],
     boss: 'mirror_thief',
@@ -170,8 +200,8 @@ export const BOSSES = {
 // Weapon loadouts: three stat/moveset sidegrades cycled at the Mirror Hall rack.
 export const WEAPONS = {
   katana: { name: 'KATANA', dmg: 1, reach: 1, kb: 1, lunge: 1, move: 1, desc: 'BALANCED BLADE' },
-  fan: { name: 'TESSEN FAN', dmg: 0.94, reach: 0.98, kb: 0.9, lunge: 0.9, move: 1.12, desc: 'QUICK STEP · +12% MOVE' },
-  odachi: { name: 'ODACHI', dmg: 1.2, reach: 1.08, kb: 1.1, lunge: 0.78, move: 0.88, desc: 'LONG REACH · +20% DMG · SLOW STEP' },
+  fan: { name: 'TESSEN FAN', dmg: 0.94, reach: 0.98, kb: 0.9, lunge: 0.9, move: 1.12, desc: 'QUICK · DANCING LIGHTS SLOW · COMBO RESETS DASH' },
+  odachi: { name: 'ODACHI', dmg: 1.2, reach: 1.08, kb: 1.1, lunge: 0.78, move: 0.88, desc: 'LONG REACH · +20% DMG · HEAVY BREAKS GUARD' },
 };
 
 // ---------------------------------------------------------------------------
@@ -263,6 +293,85 @@ export const SKILLS = {
   'thorn-retaliate': {
     id: 'thorn-retaliate', name: 'Thorn Petals', kind: 'passive', tag: 'PETAL', color: '#ffe3ea', icon: 'thorn-retaliate',
     desc: 'Parry petal burst grows per rank.', fx: 'thorn',
+  },
+  'star-needle': {
+    id: 'star-needle', name: 'Star Needle', kind: 'active', tag: 'MIRROR', color: '#b4d3e6', icon: 'star-needle', cd: 5,
+    desc: 'Loose three piercing star needles.', fx: 'needle',
+  },
+  'cinder-fan': {
+    id: 'cinder-fan', name: 'Cinder Fan', kind: 'active', tag: 'JADE', color: '#ff8f66', icon: 'cinder-fan', cd: 6,
+    desc: 'A fan of foxfire bolts that slow foes.', fx: 'cinder',
+  },
+  'mirror-bulwark': {
+    id: 'mirror-bulwark', name: 'Mirror Bulwark', kind: 'active', tag: 'MIRROR', color: '#e9f5fc', icon: 'mirror-bulwark', cd: 8,
+    desc: 'A mirror ward blocks hits and blasts foes back.', fx: 'bulwark',
+  },
+  'keen-edge': {
+    id: 'keen-edge', name: 'Keen Edge', kind: 'passive', tag: 'BELL', color: '#f6c453', icon: 'keen-edge',
+    desc: 'All attacks deal +8% damage per rank.', fx: 'keen',
+  },
+  'flow-state': {
+    id: 'flow-state', name: 'Flow State', kind: 'passive', tag: 'MIRROR', color: '#b4d3e6', icon: 'flow-state',
+    desc: 'Art cooldowns -8% per rank.', fx: 'flow',
+  },
+  'moon-vow': {
+    id: 'moon-vow', name: 'Moon Vow', kind: 'passive', tag: 'MIRROR', color: '#ffe9a8', icon: 'moon-vow',
+    desc: 'Moonrise also restores 1 petal.', fx: 'vow',
+  },
+  'dash-fang': {
+    id: 'dash-fang', name: 'Dash Fang', kind: 'passive', tag: 'JADE', color: '#7fe0b8', icon: 'dash-fang',
+    desc: 'Dash attack deals +25% per rank.', fx: 'dashfang',
+  },
+  'parry-tempo': {
+    id: 'parry-tempo', name: 'Parry Tempo', kind: 'passive', tag: 'BELL', color: '#f6c453', icon: 'parry-tempo',
+    desc: 'Parry shaves 1s off every art cooldown.', fx: 'tempo',
+  },
+  'tempest-bloom': {
+    id: 'tempest-bloom', name: 'Tempest Bloom', kind: 'passive', tag: 'PETAL', color: '#ffe3ea', icon: 'tempest-bloom',
+    desc: 'DUO: Petal Storm heals 1 petal.', fx: 'tempest', duo: ['petal-storm', 'fox-vigor'],
+  },
+  'mirror-barrage': {
+    id: 'mirror-barrage', name: 'Mirror Barrage', kind: 'passive', tag: 'MIRROR', color: '#e9f5fc', icon: 'mirror-barrage',
+    desc: 'DUO: every art casts a bonus blade.', fx: 'barrage', duo: ['mirror-image', 'blade-flurry'],
+  },
+  'storm-seal': {
+    id: 'storm-seal', name: 'Storm Seal', kind: 'passive', tag: 'BELL', color: '#f6c453', icon: 'storm-seal',
+    desc: 'DUO: Thunder Seal detonates twice.', fx: 'stormseal', duo: ['thunder-seal', 'lotus-bloom'],
+  },
+};
+
+// Patron owner, rarity and duo metadata (drives card framing and draft pools).
+export const SKILL_META = {
+  'petal-storm': ['KIKU', 'common'], 'chain-draw': ['MIRROR', 'rare'], 'mirror-image': ['MIRROR', 'rare'],
+  'glass-bell': ['WIDOW', 'common'], 'foxfire-step': ['KIKU', 'common'], 'ink-tide': ['MIRROR', 'common'],
+  'plum-rain': ['KIKU', 'rare'], 'sakura-guard': ['KIKU', 'common'], 'twin-fang': ['KIKU', 'common'],
+  'mirror-heart': ['MIRROR', 'rare'], 'long-reach': ['WIDOW', 'common'], 'wind-step': ['KIKU', 'common'],
+  'fox-swap': ['KIKU', 'rare'], 'lotus-bloom': ['WIDOW', 'rare'], 'blade-flurry': ['MIRROR', 'common'],
+  'thunder-seal': ['WIDOW', 'rare'], 'fox-vigor': ['KIKU', 'common'], 'moon-siphon': ['MIRROR', 'rare'],
+  'quick-draw': ['WIDOW', 'common'], 'cleave-mastery': ['WIDOW', 'common'], 'thorn-retaliate': ['KIKU', 'common'],
+  'star-needle': ['MIRROR', 'rare'], 'cinder-fan': ['KIKU', 'rare'], 'mirror-bulwark': ['MIRROR', 'epic'],
+  'keen-edge': ['WIDOW', 'common'], 'flow-state': ['MIRROR', 'rare'], 'moon-vow': ['MIRROR', 'epic'],
+  'dash-fang': ['KIKU', 'common'], 'parry-tempo': ['WIDOW', 'rare'],
+  'tempest-bloom': ['KIKU', 'duo'], 'mirror-barrage': ['MIRROR', 'duo'], 'storm-seal': ['WIDOW', 'duo'],
+};
+
+// Short branching room events (scene='event').
+export const EVENTS = {
+  mirror_bargain: {
+    title: 'THE MIRROR BARGAIN', speaker: 'A VOICE IN THE GLASS',
+    text: 'A reflection offers power for a piece of your name.',
+    options: [
+      { label: 'ACCEPT · POWER FOR A PETAL', desc: 'Upgrade a skill rank · lose 1 petal' },
+      { label: 'REFUSE · KEEP YOUR NAME', desc: '+12 gilt' },
+    ],
+  },
+  lantern_fox: {
+    title: 'THE LANTERN FOX', speaker: 'A WHITE FOX',
+    text: 'A white fox guards a cracked lantern on the stair.',
+    options: [
+      { label: 'PRAY · MEND THE LANTERN', desc: 'Heal to full · +8 gilt' },
+      { label: 'TAKE · CLAIM ITS CHARM', desc: 'Gain a random boon' },
+    ],
   },
 };
 

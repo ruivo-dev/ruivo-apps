@@ -716,3 +716,22 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
   title, coarse top-right, art-fallback top-right + hides hint.
 - QA 134/134, 0 errors; noart clean; live smoke; docs redesign-7.9.md + KG-087.
 
+## 8.0 Mirror Pact layer
+- content.js: 32 SKILLS (15 active/17 passive; 3 actives + 5 passives + 3
+  duos added), SKILL_META owners/rarity, EVENTS (2), third arena waves per
+  region, WEAPONS identity descriptions.
+- game.js: gilt currency (newProgress/normalize/kill/clear/retry reset);
+  makeGates branches (stage 2 SHOP vs MOON, stage 4 EVENT vs SPIRIT);
+  openShop/updateShop/finishShop, openEvent/updateEvent/finishEvent scenes;
+  grantSkill helper; new castSkill cases + duo effects (Tempest, Barrage,
+  Storm Seal second blast) + flow-state cd; keen-edge/dash-fang/odachi poise/
+  fan slow/light3 dash refill; bossArmor lightChain x0.65; six-step dojo in
+  tutorial logic; telegraph styles gold/ink/aoe normalized.
+- render.js: drawShop/drawEvent scenes; drawDraft owner/rarity bands +
+  wrapped effect; tutorialMessage 6 dojo prompts; map/pause legend; pause
+  empty-arts copy + gilt; buildArtEffect/draftRankEffect new entries; footer
+  v8.0 · MIRROR PACT.
+- main.js: SR branches for shop/event; ART_VERSION 80. icons.js: aliases for
+  11 new skills. sprites/art/render readback contexts use
+  willReadFrequently:true (0 boot warnings). QA 137/137.
+

@@ -2,5 +2,5 @@ Package {
     name: "summit"
     version: "0.1.0"
     entry: "summit.boot"
-    ffi: Ffi { symbols: ["reset", "to_menu", "tick", "ping"] }
+    ffi: Ffi { symbols: ["reset", "to_menu", "tick", "world_data", "world_height", "center_x"] }
 }

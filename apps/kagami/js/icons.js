@@ -10,9 +10,18 @@ export const ICON_KINDS = [
   'ink-tide', 'plum-rain', 'sakura-guard', 'twin-fang', 'mirror-heart',
   'long-reach', 'wind-step', 'fox-swap', 'lotus-bloom', 'blade-flurry', 'thunder-seal',
   'fox-vigor', 'moon-siphon', 'quick-draw', 'cleave-mastery', 'thorn-retaliate',
+  'star-needle', 'cinder-fan', 'mirror-bulwark', 'keen-edge', 'flow-state', 'moon-vow',
+  'dash-fang', 'parry-tempo', 'tempest-bloom', 'mirror-barrage', 'storm-seal',
 ];
+const ICON_ALIAS = {
+  'star-needle': 'blade-flurry', 'cinder-fan': 'foxfire-step', 'mirror-bulwark': 'mirror-image',
+  'keen-edge': 'cleave-mastery', 'flow-state': 'wind-step', 'moon-vow': 'moon-siphon',
+  'dash-fang': 'wind-step', 'parry-tempo': 'quick-draw', 'tempest-bloom': 'petal-storm',
+  'mirror-barrage': 'blade-flurry', 'storm-seal': 'thunder-seal',
+};
 
 function iconSprite(kind) {
+  kind = ICON_ALIAS[kind] || kind;
   const p = new Pen(28, 28);
   const c = '#c8d8ee';
   const acc = '#f6c453';
