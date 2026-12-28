@@ -17,11 +17,20 @@
  *   - host pause/resume, crash summary/restart, zen no-crash/records,
  *     survival avalanche active, race field + rubber-band, telemetry
  *   - desktop 1280x720 and mobile 390x844 layouts + touch controls
+ *   - visual parity (Three.js render stack): renderer.info calls/tris sanity,
+ *     3D player + 5 rival flyer models (not chevron quads), all 7 maps' distinct
+ *     terrain + signature landmark geometry, Glassfall towers, Glacier ice,
+ *     live pause/summary/mobile frames, zero WebGL/console errors
  *   - zero page/console errors
  *
  * Uses window.__bloodSummit (existing host debug handle) plus its own fresh
  * WebAssembly rig for deterministic core tests; it never edits host files.
- * Pass --shots to save screenshots on failure. Exits 1 if any check fails.
+ * The test server appends a non-invasive wrapper to vendor/three.module.js to
+ * observe renderer/scene/camera if the host does not expose them (tests only).
+ * The 11 visual-parity checks are defensive: they fail with "render layer
+ * pending" until the Three.js render layer + host integration merge.
+ * Pass --shots to write audit screenshots (menu, 7 maps, race, pause, summary,
+ * mobile) to qa-shots/. Exits 1 if any check fails.
  */
 import http from "node:http";
 import fs from "node:fs";
@@ -58,6 +67,40 @@ const MIME = {
   ".json": "application/json",
   ".wasm": "application/wasm",
 };
+// Observe the Three.js renderer/scene from the test side without requiring the
+// host to expose internal objects: append a tiny non-invasive wrapper to the
+// served three.module.js that records the renderer, scene and camera passed to
+// WebGLRenderer.prototype.render. Zero behaviour change.
+const THREE_HOOK = `
+;globalThis.__qaThree = globalThis.__qaThree || {};
+(function () {
+  try {
+    var Orig = WebGLRenderer;
+    if (!Orig || Orig.__qaHooked) return;
+    var Wrapped = class extends Orig {
+      constructor() {
+        super(...arguments);
+        var self = this;
+        var orig = this.render;
+        this.render = function (scene, camera) {
+          try {
+            globalThis.__qaThree.renderer = self;
+            if (scene && scene.isScene) {
+              globalThis.__qaThree.scene = scene;
+              globalThis.__qaThree.scenes = globalThis.__qaThree.scenes || [];
+              if (globalThis.__qaThree.scenes.indexOf(scene) < 0) globalThis.__qaThree.scenes.push(scene);
+            }
+            if (camera) globalThis.__qaThree.camera = camera;
+          } catch (e) {}
+          return orig.apply(this, arguments);
+        };
+      }
+    };
+    Wrapped.__qaHooked = true;
+    WebGLRenderer = Wrapped;
+  } catch (e) {}
+})();
+`;
 const server = http.createServer((req, res) => {
   const u = decodeURIComponent(req.url.split("?")[0]);
   let f = path.resolve(dist, "." + u);
@@ -67,7 +110,16 @@ const server = http.createServer((req, res) => {
     res.end();
     return;
   }
-  res.writeHead(200, { "content-type": MIME[path.extname(f)] || "application/octet-stream", "cache-control": "no-store" });
+  const ct = MIME[path.extname(f)] || "application/octet-stream";
+  if (/\/three\.module\.js$/i.test(f)) {
+    try {
+      const src = fs.readFileSync(f, "utf8") + THREE_HOOK;
+      res.writeHead(200, { "content-type": ct, "cache-control": "no-store" });
+      res.end(src);
+      return;
+    } catch {}
+  }
+  res.writeHead(200, { "content-type": ct, "cache-control": "no-store" });
   fs.createReadStream(f).pipe(res);
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -1068,6 +1120,606 @@ function qaPrelude() {
     return out;
   };
 
+  // ---- visual parity probe ------------------------------------------------
+  // Discovers the Three.js renderer/scene without assuming exact host property
+  // names, then summarizes rendered geometry (calls/tris, player + rival flyer
+  // meshes, terrain, landmark, theme props) against Blood world_data.
+  const glEvents = [];
+  try {
+    const cv = document.querySelector("canvas");
+    if (cv) {
+      cv.addEventListener("webglcontextlost", () => glEvents.push("contextlost"), true);
+      cv.addEventListener("webglcontextcreationerror", (e) => glEvents.push("creationerror:" + (e?.statusMessage || "")), true);
+    }
+    window.__qaGlEvents = glEvents;
+  } catch {}
+
+  const safe = (o, k) => { try { return o == null ? undefined : o[k]; } catch { return undefined; } };
+  const isRenderer = (v) => {
+    try {
+      if (!v || typeof v !== "object") return false;
+      if (v.isWebGLRenderer === true) return true;
+      const info = safe(v, "info");
+      return !!(info && info.render && typeof v.render === "function" && v.domElement && typeof info.render.calls === "number");
+    } catch { return false; }
+  };
+  const isScene = (v) => {
+    try {
+      if (!v || typeof v !== "object") return false;
+      if (v.isScene === true) return true;
+      return v.isObject3D === true && typeof v.traverse === "function" && Array.isArray(v.children);
+    } catch { return false; }
+  };
+  const isObject3D = (v) => { try { return !!(v && v.isObject3D === true && typeof v.traverse === "function"); } catch { return false; } };
+
+  const find3D = () => {
+    const bs = safe(window, "__bloodSummit");
+    const cands = [];
+    const push = (v, label) => { if (v && (typeof v === "object" || typeof v === "function")) cands.push([v, label]); };
+    if (bs) {
+      for (const k of ["renderer", "scene", "camera", "three", "threeScene", "threeRenderer", "render", "view", "visuals", "stage", "engine", "gfx", "world", "worldView", "terrain", "actors", "models", "player", "playerModel", "playerMesh", "flyer", "rivals", "rivalModels", "racers", "pipeline", "composer"]) push(safe(bs, k), `__bloodSummit.${k}`);
+      let keys = [];
+      try { keys = Object.keys(bs); } catch {}
+      for (const k of keys) {
+        if (k === "core" || k === "save" || k === "run" || k === "state" || k === "ui") continue;
+        const v = safe(bs, k);
+        if (v && typeof v === "object") push(v, `__bloodSummit.${k}`);
+      }
+    }
+    for (const k of ["__qaThree", "__summitRush", "__bloodSummitThree", "__three", "__renderer", "__scene", "renderer", "scene"]) push(safe(window, k), `window.${k}`);
+    const seen = new Set();
+    let renderer = null, scene = null, camera = null;
+    let rendererSrc = "", sceneSrc = "", cameraSrc = "";
+    const consider = (v, src, depth) => {
+      if (!v || typeof v !== "object" || seen.has(v)) return;
+      seen.add(v);
+      if (!renderer && isRenderer(v)) { renderer = v; rendererSrc = src; }
+      if (!scene && isScene(v)) { scene = v; sceneSrc = src; }
+      if (!camera && safe(v, "isCamera") === true) { camera = v; cameraSrc = src; }
+      if (depth >= 2) return;
+      if (Array.isArray(v)) {
+        for (const x of v.slice(0, 16)) consider(x, src + "[]", depth + 1);
+        return;
+      }
+      const ks = ["renderer", "scene", "camera", "three", "gl", "ctx", "context", "view", "visuals", "stage", "world", "root", "player", "playerModel", "playerMesh", "flyer", "model", "group", "mesh", "racers", "rivals", "rivalModels", "models", "actors"];
+      for (const k of ks) {
+        let x;
+        try { x = v[k]; } catch { continue; }
+        if (x && typeof x === "object") consider(x, src + "." + k, depth + 1);
+      }
+    };
+    for (const [v, label] of cands) consider(v, label, 0);
+    if (scene && !camera) {
+      try { scene.traverse((o) => { if (!camera && o && o.isCamera) { camera = o; cameraSrc = "scene"; } }); } catch {}
+    }
+    return { bs, renderer, rendererSrc, scene, sceneSrc, camera, cameraSrc };
+  };
+
+  const qaMeshBaseTris = (mesh) => {
+    try {
+      const g = safe(mesh, "geometry");
+      if (!g) return 0;
+      const idx = safe(g, "index");
+      if (idx && typeof idx.count === "number") return Math.floor(idx.count / 3);
+      const pos = typeof g.getAttribute === "function" ? g.getAttribute("position") : null;
+      return pos && typeof pos.count === "number" ? Math.floor(pos.count / 3) : 0;
+    } catch { return 0; }
+  };
+  const qaMeshTris = (mesh) => {
+    let t = qaMeshBaseTris(mesh);
+    if (mesh && mesh.isInstancedMesh) t *= Math.max(0, mesh.count | 0);
+    return t;
+  };
+  const qaVisible = (o) => {
+    let p = o, guard = 0;
+    while (p && guard++ < 80) { if (p.visible === false) return false; p = p.parent; }
+    return true;
+  };
+  const qaWorldPos = (o) => {
+    try {
+      if (typeof o.updateWorldMatrix === "function") o.updateWorldMatrix(true, false);
+      const e = o.matrixWorld?.elements;
+      if (e) return [e[12], e[13], e[14]];
+    } catch {}
+    const p = safe(o, "position");
+    return [Number(safe(p, "x")) || 0, Number(safe(p, "y")) || 0, Number(safe(p, "z")) || 0];
+  };
+  const qaMatInfo = (mesh) => {
+    const mats = [];
+    try {
+      const m = mesh?.material;
+      if (Array.isArray(m)) mats.push(...m);
+      else if (m) mats.push(m);
+    } catch {}
+    return mats.map((m) => {
+      let color = null;
+      try { if (m && m.color && typeof m.color.getHex === "function") color = m.color.getHex(); } catch {}
+      return { type: String(safe(m, "type") || ""), color, name: String(safe(m, "name") || "") };
+    });
+  };
+  const qaGeoType = (mesh) => {
+    const g = safe(mesh, "geometry");
+    return String(safe(g, "type") || (g && g.isBufferGeometry ? "BufferGeometry" : "unknown"));
+  };
+  const qaStats = (root) => {
+    const st = { meshes: 0, tris: 0, baseTris: 0, instanced: 0, instances: 0, materials: 0, geoTypes: [], matTypes: [], colors: [], bbox: null, nodes: 0 };
+    if (!isObject3D(root)) return st;
+    const mats = new Set(), mtypes = new Set(), gtypes = new Set(), colors = [];
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity, bbOk = false;
+    try {
+      root.traverse((o) => {
+        if (!o) return;
+        st.nodes++;
+        if (!o.isMesh || !qaVisible(o)) return;
+        st.meshes++;
+        const base = qaMeshBaseTris(o);
+        st.baseTris += base;
+        st.tris += o.isInstancedMesh ? base * Math.max(0, o.count | 0) : base;
+        if (o.isInstancedMesh) { st.instanced++; st.instances += Math.max(0, o.count | 0); }
+        for (const m of qaMatInfo(o)) {
+          mats.add(m.type + ":" + m.color + ":" + m.name);
+          if (m.type) mtypes.add(m.type);
+          if (typeof m.color === "number") colors.push(m.color);
+        }
+        gtypes.add(qaGeoType(o));
+        try {
+          const g = o.geometry;
+          if (g && !o.isInstancedMesh) {
+            if (!g.boundingBox && typeof g.computeBoundingBox === "function") g.computeBoundingBox();
+            const bb = g.boundingBox;
+            const e = o.matrixWorld?.elements;
+            if (bb && e) {
+              for (const cx of [bb.min.x, bb.max.x]) for (const cy of [bb.min.y, bb.max.y]) for (const cz of [bb.min.z, bb.max.z]) {
+                const x = e[0] * cx + e[4] * cy + e[8] * cz + e[12];
+                const y = e[1] * cx + e[5] * cy + e[9] * cz + e[13];
+                const z = e[2] * cx + e[6] * cy + e[10] * cz + e[14];
+                if (x < minX) minX = x; if (x > maxX) maxX = x;
+                if (y < minY) minY = y; if (y > maxY) maxY = y;
+                if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+                bbOk = true;
+              }
+            }
+          }
+        } catch {}
+      });
+    } catch {}
+    st.materials = mats.size;
+    st.geoTypes = [...gtypes].slice(0, 10);
+    st.matTypes = [...mtypes].slice(0, 10);
+    st.colors = [...new Set(colors)].slice(0, 16);
+    if (bbOk) st.bbox = { w: +(maxX - minX).toFixed(2), h: +(maxY - minY).toFixed(2), d: +(maxZ - minZ).toFixed(2) };
+    st.tris = Math.round(st.tris);
+    st.baseTris = Math.round(st.baseTris);
+    return st;
+  };
+  const qaCollectInfo = (bs) => {
+    const cands = [];
+    const add = (v) => { if (v != null) cands.push(v); };
+    for (const k of ["renderInfo", "renderStats", "stats", "frameStats"]) {
+      const v = safe(bs, k);
+      add(v);
+      if (typeof v === "function") { try { add(v.call(bs)); } catch {} }
+    }
+    for (const holder of ["three", "render", "view", "visuals", "stage", "renderer"]) {
+      const h = safe(bs, holder);
+      if (!h || typeof h !== "object") continue;
+      for (const k of ["renderInfo", "stats", "info"]) {
+        const v = safe(h, k);
+        if (v && typeof v !== "function") add(v);
+      }
+    }
+    let calls = null, tris = null;
+    for (const c of cands) {
+      if (!c || typeof c !== "object") continue;
+      if (calls == null) {
+        for (const k of ["calls", "drawCalls", "draw_calls", "drawcall", "renderCalls"]) {
+          const v = Number(safe(c, k));
+          if (Number.isFinite(v) && v > 0) { calls = v; break; }
+        }
+      }
+      if (tris == null) {
+        for (const k of ["triangles", "tris", "trisPerFrame", "frameTris", "triangleCount"]) {
+          const v = Number(safe(c, k));
+          if (Number.isFinite(v) && v > 0) { tris = v; break; }
+        }
+      }
+      if (calls == null && tris == null) {
+        const info = safe(c, "info");
+        if (info) {
+          const r = safe(info, "render") || {};
+          const rc = Number(safe(r, "calls")), rt = Number(safe(r, "triangles"));
+          if (Number.isFinite(rc) && rc > 0) calls = rc;
+          if (Number.isFinite(rt) && rt > 0) tris = rt;
+        }
+      }
+    }
+    return { calls, tris };
+  };
+
+  const qaVisualProbe = (mapIdArg = null) => {
+    const { bs, renderer, rendererSrc, scene, sceneSrc, camera, cameraSrc } = find3D();
+    const out = {
+      ok: !!renderer && !!scene,
+      mapId: mapIdArg,
+      renderer: { found: !!renderer, src: rendererSrc, calls: null, triangles: null, points: null, lines: null, frame: null, geometries: null, textures: null, programs: null, contextLost: null, glError: null, canvas: null, aggCalls: null, aggTris: null },
+      scene: { found: !!scene, src: sceneSrc, camera: !!camera, cameraSrc, objects: 0, meshes: 0, groups: 0, instanced: 0, lights: 0, tris: 0, visibleMeshes: 0, materials: 0 },
+      glEvents: glEvents.slice(),
+      state: null,
+      hostTheme: null,
+      world: null,
+      terrain: { found: false, baseTris: 0, tris: 0, verts: 0, name: "", geoType: "", signature: "", explicit: "" },
+      landmark: { core: null, meta: [], nearOk: false, nearPoints: 0, nearTris: 0, named: [] },
+      flyers: [],
+      player: null,
+      rivals: { expected: 5, matched: 0, visibleCandidates: 0, matchedDetail: [] },
+      towers: { expected: 0, matched: 0, named: 0, namedInstances: 0, explicit: 0 },
+      ice: { expected: 0, matched: 0, named: 0, namedInstances: 0, explicit: 0, cool: 0 },
+      obstacles: { pillar: { expected: 0, matched: 0 }, rotor: { expected: 0, matched: 0 }, spire: { expected: 0, matched: 0 }, tower: { expected: 0, matched: 0 } },
+      notes: [],
+    };
+    try { out.state = hostOut(); } catch {}
+    const state = out.state;
+    let wd = null;
+    try {
+      let mid = mapIdArg;
+      if (mid == null) {
+        if (state && Number.isFinite(state.mapId)) mid = Math.round(state.mapId);
+        else if (safe(bs, "mapId") != null) mid = MAP_IDS.indexOf(String(safe(bs, "mapId")));
+      }
+      out.mapId = mid;
+      if (mid != null && mid >= 0 && mid <= 6) wd = hostWorldData(mid);
+    } catch (e) { out.notes.push("world_data: " + String(e?.message || e)); }
+    if (wd) out.landmark.core = { x: wd.landmark.x, y: wd.landmark.y, z: wd.landmark.z, gx: wd.landmark.gx, gy: wd.landmark.gy, gz: wd.landmark.gz, r: wd.landmark.r, kind: wd.landmark.kind };
+
+    if (renderer) {
+      try {
+        const info = renderer.info || {};
+        const r = info.render || {};
+        const m = info.memory || {};
+        out.renderer.calls = typeof r.calls === "number" ? r.calls : null;
+        out.renderer.triangles = typeof r.triangles === "number" ? r.triangles : null;
+        out.renderer.points = typeof r.points === "number" ? r.points : null;
+        out.renderer.lines = typeof r.lines === "number" ? r.lines : null;
+        out.renderer.frame = typeof r.frame === "number" ? r.frame : null;
+        out.renderer.geometries = typeof m.geometries === "number" ? m.geometries : null;
+        out.renderer.textures = typeof m.textures === "number" ? m.textures : null;
+        out.renderer.programs = info.programs ? info.programs.length : null;
+        let gl = null;
+        try { gl = typeof renderer.getContext === "function" ? renderer.getContext() : null; } catch {}
+        if (!gl) { const cv = safe(renderer, "domElement"); try { gl = cv ? cv.getContext("webgl2") || cv.getContext("webgl") : null; } catch {} }
+        if (gl) {
+          try { out.renderer.contextLost = typeof gl.isContextLost === "function" ? gl.isContextLost() : null; } catch {}
+          try {
+            if (typeof gl.getError === "function") {
+              const first = gl.getError();
+              let next = first, guard = 0;
+              while (next !== 0 && guard++ < 8) next = gl.getError();
+              out.renderer.glError = first;
+            }
+          } catch {}
+        }
+        const cv = safe(renderer, "domElement");
+        if (cv) out.renderer.canvas = { w: cv.width, h: cv.height, cssW: cv.clientWidth, cssH: cv.clientHeight };
+        const agg = qaCollectInfo(bs);
+        out.renderer.aggCalls = agg.calls;
+        out.renderer.aggTris = agg.tris;
+      } catch (e) { out.notes.push("renderer.info: " + String(e?.message || e)); }
+    }
+
+    const points = [];
+    const flyerNodes = [];
+    const landmarkNodes = [];
+    const towerNodes = [];
+    const iceNodes = [];
+    let sceneTris = 0;
+    const matSet = new Set();
+    const collectMeshPoints = (o, name) => {
+      if (!o || !o.isMesh || !qaVisible(o)) return;
+      const base = qaMeshBaseTris(o);
+      if (o.isInstancedMesh) {
+        try {
+          const arr = o.instanceMatrix?.array;
+          const n = Math.min(Math.max(0, o.count | 0), 600);
+          if (arr && arr.length >= n * 16) {
+            for (let i = 0; i < n; i++) {
+              const k = i * 16;
+              const x = arr[k + 12], y = arr[k + 13], z = arr[k + 14];
+              if (Number.isFinite(x) && Number.isFinite(z)) points.push({ x, z, kind: "instance", tris: base, name });
+            }
+          }
+        } catch {}
+      } else if (base >= 1) {
+        const p = qaWorldPos(o);
+        if (Number.isFinite(p[0]) && Number.isFinite(p[2])) points.push({ x: p[0], z: p[2], kind: "mesh", tris: base, name });
+      }
+    };
+    if (scene) {
+      try {
+        scene.updateMatrixWorld?.(true);
+        scene.traverse((o) => {
+          if (!o) return;
+          out.scene.objects++;
+          const isMesh = !!o.isMesh;
+          if (isMesh) {
+            out.scene.meshes++;
+            if (qaVisible(o)) {
+              out.scene.visibleMeshes++;
+              sceneTris += qaMeshTris(o);
+              for (const m of qaMatInfo(o)) matSet.add(m.type + ":" + m.color + ":" + m.name);
+            }
+          }
+          if (o.isGroup) out.scene.groups++;
+          if (o.isInstancedMesh) out.scene.instanced++;
+          if (o.isLight) out.scene.lights++;
+          const name = String(safe(o, "name") || "");
+          const ud = safe(o, "userData") || {};
+          const tagStr = [name, safe(ud, "kind"), safe(ud, "type"), safe(ud, "role"), safe(ud, "tag"), safe(ud, "model"), safe(ud, "name"), safe(ud, "label"), safe(ud, "category")].filter((x) => x != null && typeof x !== "object").join(" ");
+          const tag = tagStr.toLowerCase();
+          if (!qaVisible(o) || o.isScene) return;
+          if (isMesh) collectMeshPoints(o, name || tag.slice(0, 40));
+          const hasWings = Array.isArray(safe(ud, "wings")) && ud.wings.length >= 2;
+          const flyerByName = /(^|[^a-z])(flyer|player|rival|racer)([^a-z]|$)/i.test(name) || /flyer|rival|racer|player/.test(tag);
+          if ((hasWings || flyerByName) && isObject3D(o)) {
+            let parentFlyer = false;
+            let pp = o.parent, g = 0;
+            while (pp && g++ < 12) {
+              const pname = String(safe(pp, "name") || "");
+              const pud = safe(pp, "userData") || {};
+              if (/(flyer|player|rival|racer)/i.test(pname) || Array.isArray(safe(pud, "wings"))) { parentFlyer = true; break; }
+              pp = pp.parent;
+            }
+            if (!parentFlyer) flyerNodes.push(o);
+          }
+          if (/landmark|tarn|colossal|hanging|monolith|obelisk|cascade|crown|bore|needle gate/i.test(tag)) landmarkNodes.push(o);
+          if (/tower|city|building|skyscraper|facade|window|skybridge|street|mast/i.test(tag)) towerNodes.push(o);
+          if (/ice|spire|glacier|frost|serac|icicle|crystal|bore/i.test(tag)) iceNodes.push(o);
+        });
+      } catch (e) { out.notes.push("scene.walk: " + String(e?.message || e)); }
+    }
+    out.scene.tris = Math.round(sceneTris);
+    out.scene.materials = matSet.size;
+
+    // world wrapper metadata (three.js world reused from summit-rush)
+    try {
+      const w = safe(bs, "world");
+      if (w && typeof w === "object" && !Array.isArray(w)) {
+        const lm = safe(w, "landmarks");
+        const ct = safe(w, "cityTowers");
+        const sp = safe(w, "spires");
+        const t = safe(w, "terrain");
+        out.world = {
+          theme: safe(w, "theme") ?? null,
+          landmarks: Array.isArray(lm) ? lm.length : null,
+          landmarkKinds: Array.isArray(lm) ? lm.slice(0, 3).map((x) => ({ kind: safe(x, "kind") ?? null, name: safe(x, "name") ?? null, x: Number(safe(x, "x")), z: Number(safe(x, "z")) })) : [],
+          cityTowers: ct ? Math.max(0, ct.count | 0) : null,
+          spires: Array.isArray(sp) ? sp.length : (sp && typeof sp.count === "number" ? sp.count : null),
+          terrainObject: isObject3D(t),
+        };
+        if (Array.isArray(lm)) for (const m of lm) out.landmark.meta.push({ kind: safe(m, "kind") ?? null, name: safe(m, "name") ?? null, x: Number(safe(m, "x")), z: Number(safe(m, "z")) });
+      }
+    } catch {}
+    try {
+      const ht = safe(safe(bs, "info"), "theme");
+      if (ht != null) out.hostTheme = ht;
+    } catch {}
+
+    // ---- terrain: explicit world.terrain or largest non-instanced mesh by base tris
+    let bestTerrain = null, bestTerrainTris = 0;
+    if (scene) {
+      try {
+        scene.traverse((o) => {
+          if (!o || !o.isMesh || o.isInstancedMesh || !qaVisible(o)) return;
+          const bt = qaMeshBaseTris(o);
+          if (bt > bestTerrainTris) { bestTerrainTris = bt; bestTerrain = o; }
+        });
+      } catch {}
+      const explicit = safe(safe(bs, "world"), "terrain");
+      if (isObject3D(explicit) && isObject3D(explicit) && (safe(explicit, "isMesh") || safe(explicit, "children"))) {
+        if (safe(explicit, "isMesh")) { bestTerrain = explicit; bestTerrainTris = qaMeshBaseTris(explicit); out.terrain.explicit = "__bloodSummit.world.terrain"; }
+      }
+    }
+    if (bestTerrain) {
+      const st = qaStats(bestTerrain);
+      let verts = 0, sig = "";
+      try {
+        const g = bestTerrain.geometry;
+        const pos = typeof g?.getAttribute === "function" ? g.getAttribute("position") : null;
+        verts = pos && typeof pos.count === "number" ? pos.count : 0;
+        if (!g.boundingBox && typeof g.computeBoundingBox === "function") g.computeBoundingBox();
+        const bb = g.boundingBox;
+        const p0 = pos && pos.count > 0 ? [pos.getX(0), pos.getY(0), pos.getZ(0)] : [0, 0, 0];
+        const pMid = pos && pos.count > 3 ? [pos.getX(Math.floor(pos.count / 2)), pos.getY(Math.floor(pos.count / 2)), pos.getZ(Math.floor(pos.count / 2))] : [0, 0, 0];
+        sig = [verts, (bb ? bb.max.x - bb.min.x : 0).toFixed(1), (bb ? bb.max.y - bb.min.y : 0).toFixed(1), (bb ? bb.max.z - bb.min.z : 0).toFixed(1), p0.map((v) => (+v).toFixed(1)).join(","), pMid.map((v) => (+v).toFixed(1)).join(",")].join("|");
+      } catch {}
+      out.terrain = { found: true, baseTris: qaMeshBaseTris(bestTerrain), tris: st.tris, verts, name: String(safe(bestTerrain, "name") || ""), geoType: qaGeoType(bestTerrain), signature: sig, explicit: out.terrain.explicit };
+    }
+
+    // ---- landmark geometry near the Blood landmark gate
+    if (out.landmark.core) {
+      const lx = out.landmark.core.x, lz = out.landmark.core.z;
+      let nearPts = 0, nearTris = 0;
+      for (const p of points) {
+        if (Math.hypot(p.x - lx, p.z - lz) <= 260) { nearPts++; nearTris += p.tris; }
+      }
+      out.landmark.nearPoints = nearPts;
+      out.landmark.nearTris = Math.round(nearTris);
+      out.landmark.nearOk = nearPts >= 2 && nearTris >= 60;
+    }
+    {
+      const seen = new Set();
+      for (const o of landmarkNodes) {
+        if (seen.has(o)) continue;
+        seen.add(o);
+        const st = qaStats(o);
+        const p = qaWorldPos(o);
+        const meta = out.landmark.meta.find((m) => Number.isFinite(m.x) && Math.hypot(m.x - p[0], m.z - p[2]) < 300) || null;
+        out.landmark.named.push({ name: String(safe(o, "name") || ""), pos: p.map((v) => +v.toFixed(1)), dToCore: out.landmark.core ? +Math.hypot(p[0] - out.landmark.core.x, p[2] - out.landmark.core.z).toFixed(1) : null, meshes: st.meshes, tris: st.tris, instances: st.instances, metaKind: meta?.kind ?? null });
+        if (out.landmark.named.length >= 8) break;
+      }
+    }
+
+    // ---- flyer candidates
+    const flyers = [];
+    const pushFlyer = (o, explicit) => {
+      if (!isObject3D(o)) return;
+      if (flyers.some((f) => f.object === o)) return;
+      const st = qaStats(o);
+      const p = qaWorldPos(o);
+      const ud = safe(o, "userData") || {};
+      const playerPos = state ? [state.x, state.y, state.z] : null;
+      const dist = playerPos ? Math.hypot(p[0] - playerPos[0], p[1] - playerPos[1], p[2] - playerPos[2]) : null;
+      flyers.push({
+        object: o,
+        name: String(safe(o, "name") || ""),
+        tag: [String(safe(ud, "role") || ""), String(safe(ud, "kind") || ""), String(safe(ud, "type") || ""), String(safe(ud, "characterId") || ""), explicit || ""].join(" ").trim(),
+        explicit: explicit || "",
+        pos: p.map((v) => +v.toFixed(1)),
+        visible: qaVisible(o),
+        hasWings: Array.isArray(safe(ud, "wings")) && ud.wings.length >= 2,
+        dist: dist == null ? null : +dist.toFixed(1),
+        meshes: st.meshes,
+        tris: st.tris,
+        baseTris: st.baseTris,
+        materials: st.materials,
+        geoTypes: st.geoTypes,
+        matTypes: st.matTypes,
+        colors: st.colors,
+        bbox: st.bbox,
+        nodes: st.nodes,
+      });
+    };
+    for (const o of flyerNodes) pushFlyer(o, "");
+    if (bs) {
+      const addExplicit = (v, label) => {
+        if (isObject3D(v)) pushFlyer(v, label);
+        else if (Array.isArray(v)) {
+          for (const x of v.slice(0, 16)) {
+            const g = isObject3D(x) ? x : isObject3D(safe(x, "group")) ? safe(x, "group") : isObject3D(safe(x, "model")) ? safe(x, "model") : isObject3D(safe(x, "mesh")) ? safe(x, "mesh") : null;
+            if (g) pushFlyer(g, label + "[]");
+          }
+        }
+      };
+      for (const k of ["playerModel", "playerMesh", "flyer", "playerObject", "rivalModels", "rivalsModels", "racers", "rivalObjects"]) addExplicit(safe(bs, k), "__bloodSummit." + k);
+      addExplicit(safe(safe(bs, "models"), "player"), "__bloodSummit.models.player");
+      addExplicit(safe(safe(bs, "models"), "rivals"), "__bloodSummit.models.rivals");
+    }
+    // drop descendants of another flyer candidate (keep outermost group)
+    const isDesc = (child, parent) => {
+      let p = child?.parent, g = 0;
+      while (p && g++ < 24) { if (p === parent) return true; p = p.parent; }
+      return false;
+    };
+    const topFlyers = flyers.filter((f) => !flyers.some((g) => g !== f && g.object && isDesc(f.object, g.object)));
+    let player = topFlyers.find((f) => f.visible && /player/i.test(f.name + " " + f.tag + " " + f.explicit));
+    if (!player) {
+      const pool = topFlyers.filter((f) => f.visible && f.meshes >= 3);
+      let best = null, bestD = Infinity;
+      for (const f of pool.length ? pool : topFlyers) {
+        if (!f.visible) continue;
+        const d = f.dist == null ? Infinity : f.dist;
+        if (d < bestD) { bestD = d; best = f; }
+      }
+      player = best || null;
+    }
+    out.player = player ? { ...player, object: undefined } : null;
+    out.flyers = topFlyers.slice(0, 14).map((f) => ({ ...f, object: undefined }));
+
+    // ---- rival flyer models: match visible flyer models to 5 Blood rival slots
+    let rivalPositions = [];
+    try {
+      const rows = hostRivals();
+      if (Array.isArray(rows)) rivalPositions = rows.map((r) => ({ x: r.x, z: r.z }));
+    } catch {}
+    if (!rivalPositions.length && wd && Array.isArray(wd.rivals)) rivalPositions = wd.rivals.map((r) => ({ x: r.x, z: r.z }));
+    let candidates = topFlyers.filter((f) => f.visible && f !== player && f.meshes >= 3 && !(player && isDesc(f.object, player.object)));
+    if (candidates.length < 5 && scene) {
+      // generic top-level multi-mesh groups near rival slots (renderer renamed models)
+      const extra = [];
+      try {
+        for (const o of scene.children || []) {
+          if (!isObject3D(o) || o === scene || !qaVisible(o)) continue;
+          const st = qaStats(o);
+          if (st.meshes >= 5 && st.meshes <= 120 && st.tris >= 80) {
+            const p = qaWorldPos(o);
+            extra.push({ object: o, name: String(safe(o, "name") || ""), tag: "scene-child", explicit: "", pos: p.map((v) => +v.toFixed(1)), visible: true, hasWings: false, dist: null, meshes: st.meshes, tris: st.tris, materials: st.materials, geoTypes: st.geoTypes, matTypes: st.matTypes, colors: st.colors, bbox: st.bbox });
+          }
+        }
+      } catch {}
+      const known = new Set(candidates.map((f) => f.object));
+      for (const f of extra) if (!known.has(f.object) && !(player && f.object === player.object)) candidates.push(f);
+    }
+    const matched = [];
+    for (const rp of rivalPositions.slice(0, 5)) {
+      let best = null, bestD = Infinity;
+      for (const f of candidates) {
+        if (matched.includes(f)) continue;
+        const d = Math.hypot(f.pos[0] - rp.x, f.pos[2] - rp.z);
+        if (d < bestD) { bestD = d; best = f; }
+      }
+      if (best && bestD <= 600) matched.push(best);
+    }
+    out.rivals = {
+      expected: 5,
+      matched: matched.length,
+      visibleCandidates: candidates.length,
+      matchedDetail: matched.map((f) => ({ name: f.name, pos: f.pos, meshes: f.meshes, tris: f.tris, materials: f.materials, bbox: f.bbox })),
+    };
+
+    // ---- obstacle placement evidence (Blood world_data coords vs scene geometry)
+    if (wd) {
+      const groups = { pillar: [], rotor: [], spire: [], tower: [] };
+      const names = ["pillar", "rotor", "spire", "tower"];
+      for (const ob of wd.obstacles) {
+        const k = names[Math.round(ob.kind)];
+        if (k && groups[k]) groups[k].push(ob);
+      }
+      const match = (list, tol) => list.filter((ob) => points.some((p) => Math.abs(p.x - ob.x) <= tol && Math.abs(p.z - ob.z) <= tol)).length;
+      const tolOf = (k) => (k === "tower" ? 120 : k === "spire" ? 90 : 70);
+      for (const k of names) out.obstacles[k] = { expected: groups[k].length, matched: match(groups[k], tolOf(k)) };
+      out.towers.expected = groups.tower.length;
+      out.towers.matched = out.obstacles.tower.matched;
+      out.ice.expected = groups.spire.length;
+      out.ice.matched = out.obstacles.spire.matched;
+    }
+    const summarizeNodes = (nodes) => {
+      const seen = new Set();
+      let count = 0, instances = 0, tris = 0;
+      for (const o of nodes) {
+        if (seen.has(o)) continue;
+        seen.add(o);
+        const st = qaStats(o);
+        count++;
+        instances += o.isInstancedMesh ? Math.max(0, o.count | 0) : Math.max(1, st.meshes);
+        tris += st.tris;
+      }
+      return { count, instances, tris };
+    };
+    const tw = summarizeNodes(towerNodes);
+    out.towers.named = tw.count;
+    out.towers.namedInstances = tw.instances;
+    out.towers.explicit = out.world?.cityTowers || 0;
+    out.towers.tris = tw.tris;
+    const ic = summarizeNodes(iceNodes);
+    out.ice.named = ic.count;
+    out.ice.namedInstances = ic.instances;
+    out.ice.explicit = out.world?.spires || 0;
+    out.ice.tris = ic.tris;
+    // cool/blue material colors anywhere in the scene (ice = high blue)
+    let cool = 0;
+    try {
+      if (scene) scene.traverse((o) => {
+        if (!o || !o.isMesh || !qaVisible(o)) return;
+        for (const m of qaMatInfo(o)) {
+          if (typeof m.color !== "number") continue;
+          const r = (m.color >> 16) & 255, g = (m.color >> 8) & 255, b = m.color & 255;
+          if (b > r + 18 && b > 110 && b >= g - 10) cool++;
+        }
+      });
+    } catch {}
+    out.ice.cool = cool;
+    return out;
+  };
+
   window.__qa = {
     frames,
     isShown,
@@ -1130,6 +1782,8 @@ function qaPrelude() {
     touchButtons,
     touchCenter,
     recordSnapshot,
+    visualProbe: qaVisualProbe,
+    glEvents: () => glEvents.slice(),
     MAP_IDS,
     MAP_NAMES,
     MODE_IDS,
@@ -1247,6 +1901,67 @@ async function ensureUnlocked(page) {
     maps = await page.evaluate(() => window.__qa.maps());
   }
   return { res, maps };
+}
+
+async function visualProbe(page, mapId = null) {
+  return page.evaluate(async (mid) => {
+    await window.__qa.frames(2);
+    return window.__qa.visualProbe(mid);
+  }, mapId);
+}
+async function saveShot(page, name) {
+  const dir = path.join(repo, "qa-shots");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `blood-summit-${name}.jpg`);
+  await page.screenshot({ path: file, type: "jpeg", quality: 82 });
+  return file;
+}
+// Hide DOM chrome for one frame, screenshot the pure canvas, analyze luminance
+// spread / colour buckets in-browser, then restore the UI.
+async function canvasPixelStats(page) {
+  await page.evaluate(async () => {
+    const hidden = [];
+    for (const el of document.body.children) {
+      if (el.tagName === "CANVAS") continue;
+      hidden.push([el, el.style.visibility]);
+      el.style.visibility = "hidden";
+    }
+    window.__qaHiddenEls = hidden;
+    await window.__qa.frames(2);
+  });
+  const buf = await page.screenshot({ type: "png" });
+  const stats = await page.evaluate(async (b64) => {
+    for (const [el, v] of window.__qaHiddenEls || []) el.style.visibility = v || "";
+    window.__qaHiddenEls = [];
+    try {
+      const img = new Image();
+      img.src = "data:image/png;base64," + b64;
+      await img.decode();
+      const W = 80, H = 45;
+      const c = document.createElement("canvas");
+      c.width = W; c.height = H;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, W, H);
+      const d = ctx.getImageData(0, 0, W, H).data;
+      let sum = 0, sum2 = 0, dark = 0, r = 0, g = 0, b = 0;
+      const buckets = new Set();
+      const n = W * H;
+      for (let i = 0; i < d.length; i += 4) {
+        const R = d[i], G = d[i + 1], B = d[i + 2];
+        const lum = 0.2126 * R + 0.7152 * G + 0.0722 * B;
+        sum += lum; sum2 += lum * lum;
+        if (lum < 8) dark++;
+        r += R; g += G; b += B;
+        buckets.add(((R >> 4) << 8) | ((G >> 4) << 4) | (B >> 4));
+      }
+      const mean = sum / n;
+      const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+      return { mean: +mean.toFixed(1), std: +std.toFixed(1), darkFrac: +(dark / n).toFixed(2), unique: buckets.size, rgb: [Math.round(r / n), Math.round(g / n), Math.round(b / n)] };
+    } finally {
+      await window.__qa.frames(2);
+    }
+  }, buf.toString("base64"));
+  return stats;
 }
 
 // ------------------------------------------------------------------ static wasm
@@ -2250,6 +2965,176 @@ try {
     await sleep(40);
   });
 
+  // ---- 14b. visual parity: Three.js render stack fed by Blood world_data
+  const LANDMARK_KINDS = ["iceLake", "colossalArch", "hangingGlacier", "monolith", "iceCascade", "glassCrown", "iceBore"];
+  const LANDMARK_WORD = [/tarn|ice.?lake/i, /arch|needle/i, /hanging|giant/i, /monolith|obelisk/i, /cascade|weeping/i, /crown/i, /bore/i];
+  const probeStable = async (pg, idx) => {
+    let p = null;
+    for (let k = 0; k < 5; k++) {
+      if (k) await sleep(320);
+      p = await visualProbe(pg, idx);
+      if ((p.renderer?.found && p.terrain?.found) || !p.renderer?.found) break;
+    }
+    return p;
+  };
+  await group("visual parity (Blood simulation + Three.js render stack)", async () => {
+    await page.evaluate(() => window.__qa.ensureMenu());
+    await sleep(120);
+    if (shots) await saveShot(page, "menu");
+    await ensureUnlocked(page);
+    await page.evaluate(() => window.__qa.ensureMenu());
+    const mapResults = [];
+    for (let i = 0; i < MAP_IDS.length; i++) {
+      const id = MAP_IDS[i];
+      const errBefore = errors.length;
+      const start = await startRunViaUi(page, id, "descent");
+      await waitOut(page, (o) => o.mode === 1 && Math.round(o.mapId) === i, 3500);
+      await sleep(i === 0 ? 700 : 520);
+      const probe = await probeStable(page, i);
+      const stats = await canvasPixelStats(page);
+      if (shots) await saveShot(page, id);
+      const errDelta = errors.length - errBefore;
+      mapResults.push({ id, idx: i, started: !!start.out, probe, stats, errDelta, glEvents: probe.glEvents || [] });
+      await page.evaluate(() => window.__qa.ensureMenu());
+      await sleep(60);
+    }
+    const peak = mapResults[0];
+    const rInfo = peak.probe.renderer || {};
+    const sInfo = peak.probe.scene || {};
+    const aggCalls = rInfo.aggCalls;
+    const aggTris = rInfo.aggTris;
+    const callsNum = Number.isFinite(aggCalls) ? aggCalls : rInfo.calls;
+    const trisNum = Number.isFinite(aggTris) ? aggTris : rInfo.triangles;
+    const callsSane = Number.isFinite(callsNum) && callsNum >= 1 && callsNum <= 900;
+    const trisSane = Number.isFinite(trisNum) && trisNum >= 2 && trisNum <= 9000000;
+    const rFound = !!rInfo.found && !!sInfo.found;
+    check(
+      "visual: Three.js renderer + scene exposed with sane draw calls/triangles",
+      rFound && callsSane && trisSane && rInfo.contextLost !== true && rInfo.glError === 0 && (rInfo.geometries ?? 0) >= 5 && sInfo.meshes >= 10 && (sInfo.tris ?? 0) >= 2000 && (aggCalls == null || (aggCalls >= 3 && aggCalls <= 900)),
+      rFound
+        ? `renderer ${rInfo.src} info calls ${rInfo.calls} tris ${rInfo.triangles} (agg calls ${aggCalls ?? "n/a"} tris ${aggTris ?? "n/a"}) geos ${rInfo.geometries} tex ${rInfo.textures} glErr ${rInfo.glError} lost ${rInfo.contextLost}; scene ${sInfo.src} objs ${sInfo.objects} meshes ${sInfo.meshes} instanced ${sInfo.instanced} tris ${sInfo.tris} mats ${sInfo.materials}`
+        : `Three.js renderer/scene not exposed on window.__bloodSummit (renderer ${!!rInfo.found}, scene ${!!sInfo.found}) — render layer pending`,
+    );
+    const pl = peak.probe.player;
+    const plOk = !!pl && pl.visible && pl.meshes >= 6 && pl.tris >= 100 && pl.materials >= 3 && Array.isArray(pl.geoTypes) && pl.geoTypes.length >= 2 && pl.bbox && pl.bbox.w >= 0.6 && pl.bbox.h >= 0.15 && pl.bbox.d >= 0.5;
+    check(
+      "visual: 3D player flyer model is a multi-mesh sculpted flyer (not a chevron quad)",
+      plOk,
+      pl
+        ? `"${pl.name}" @ ${pl.pos.join(",")} meshes ${pl.meshes} tris ${pl.tris} mats ${pl.materials} geo [${pl.geoTypes.join(",")}] mat [${pl.matTypes.slice(0, 5).join(",")}] bbox ${pl.bbox ? `${pl.bbox.w}x${pl.bbox.h}x${pl.bbox.d}` : "n/a"} wings ${pl.hasWings} dist ${pl.dist}`
+        : `no 3D flyer model in scene (flyer candidates ${peak.probe.flyers?.length || 0}); scene ${rFound ? "present" : "missing"}`,
+    );
+    const terrainDetail = mapResults.map((r) => `${r.id}:${r.probe.terrain?.found ? `${r.probe.terrain.baseTris}t/${r.probe.terrain.verts}v` : "MISSING"}`).join(" ");
+    const terrainSigs = new Set(mapResults.map((r) => r.probe.terrain?.signature).filter(Boolean));
+    const terrainAll = mapResults.length === 7 && mapResults.every((r) => r.started && r.probe.terrain?.found && r.probe.terrain.baseTris >= 1500 && r.probe.terrain.verts >= 500 && r.probe.terrain.signature);
+    check(
+      "visual: all 7 maps render distinct terrain geometry from Blood world_height",
+      terrainAll && terrainSigs.size === 7,
+      `${terrainDetail}; distinct terrain signatures ${terrainSigs.size}/7`,
+    );
+    const kindFor = (r) => {
+      const kinds = [...(r.probe.landmark?.meta || []).map((m) => m.kind), ...(r.probe.landmark?.named || []).map((n) => n.metaKind)].filter((v) => v != null);
+      const names = [...(r.probe.landmark?.meta || []).map((m) => m.name), ...(r.probe.landmark?.named || []).map((n) => n.name)].filter(Boolean).join(" ");
+      const all = kinds.join(" ") + " " + names;
+      return {
+        matched: kinds.some((k) => String(k).toLowerCase() === LANDMARK_KINDS[r.idx].toLowerCase() || Number(k) === r.idx) || LANDMARK_WORD[r.idx].test(all) || (!kinds.length && !names),
+        label: all.trim().slice(0, 36),
+      };
+    };
+    const landmarkOk = mapResults.every((r) => r.probe.landmark?.nearOk && r.probe.landmark.nearPoints >= 2 && r.probe.landmark.nearTris >= 60 && (r.probe.landmark.meta?.length > 0 || r.probe.landmark.named?.length > 0 || r.probe.landmark.nearPoints >= 4) && kindFor(r).matched);
+    check(
+      "visual: all 7 maps render their signature landmark geometry near the Blood landmark gate",
+      landmarkOk,
+      mapResults.map((r) => {
+        const lm = r.probe.landmark || {};
+        return `${r.id}:${lm.nearOk ? `${lm.nearPoints}pt/${lm.nearTris}t` : "MISSING"}${lm.meta?.length ? `:${lm.meta[0].kind || lm.meta[0].name || "meta"}` : ""}`;
+      }).join(" "),
+    );
+    const pixAll = mapResults.every((r) => r.stats && r.stats.std >= 8 && r.stats.unique >= 12 && r.stats.darkFrac <= 0.8);
+    const webglAll = mapResults.every((r) => r.probe.renderer?.found && r.probe.renderer.calls >= 1 && r.probe.renderer.triangles >= 2 && r.probe.renderer.glError === 0 && r.probe.renderer.contextLost !== true && r.errDelta === 0 && !(r.glEvents || []).includes("contextlost") && !(r.glEvents || []).some((e) => /creationerror/.test(e)));
+    check(
+      "visual: all 7 maps draw non-blank frames with no WebGL errors, context loss or console errors",
+      pixAll && webglAll,
+      mapResults.map((r) => `${r.id}:std${r.stats?.std}/u${r.stats?.unique}/rgb${r.stats?.rgb?.join(".")}/calls${r.probe.renderer?.calls ?? "n/a"}/gl${r.probe.renderer?.glError ?? "n/a"}/err${r.errDelta}`).join(" "),
+    );
+    // Glassfall city towers
+    const gf = mapResults[5].probe;
+    const tw = gf.towers || {};
+    const towerOk = (tw.expected || 0) >= 20 && ((tw.matched || 0) >= Math.max(12, Math.ceil((tw.expected || 0) * 0.6)) || (tw.explicit || 0) >= 20 || (tw.namedInstances || 0) >= 20 || (tw.named || 0) >= 8);
+    check(
+      "visual: Glassfall renders 3D city towers at Blood tower obstacle positions",
+      towerOk && (gf.renderer?.found || false),
+      `expected ${tw.expected ?? 0}, matched at Blood coords ${tw.matched ?? 0}, explicit world.cityTowers ${tw.explicit ?? 0}, named ${tw.named ?? 0}/${tw.namedInstances ?? 0} inst, tris ${tw.tris ?? 0}, theme host ${gf.hostTheme} world ${gf.world?.theme ?? "n/a"}`,
+    );
+    // Glacier ice
+    const gl = mapResults[6].probe;
+    const ic = gl.ice || {};
+    const iceOk = (ic.expected || 0) >= 20 && ((ic.matched || 0) >= Math.max(14, Math.ceil((ic.expected || 0) * 0.55)) || (ic.explicit || 0) >= 20 || (ic.namedInstances || 0) >= 20 || (ic.named || 0) >= 8) && (gl.renderer?.found || false);
+    check(
+      "visual: Glacier renders ice spires/ice geometry at Blood ice obstacle positions",
+      iceOk,
+      `expected ${ic.expected ?? 0}, matched at Blood coords ${ic.matched ?? 0}, explicit world.spires ${ic.explicit ?? 0}, named ${ic.named ?? 0}/${ic.namedInstances ?? 0} inst, cool-blue meshes ${ic.cool ?? 0}, tris ${ic.tris ?? 0}, theme host ${gl.hostTheme} world ${gl.world?.theme ?? "n/a"}`,
+    );
+    // race rival flyer models
+    const raceStart = await startRunViaUi(page, "gale", "race");
+    await waitOut(page, (o) => o.mode === 3, 3000);
+    await sleep(900);
+    const rp = await probeStable(page, 4);
+    const rPix = await canvasPixelStats(page);
+    if (shots) await saveShot(page, "race");
+    const rDet = rp.rivals?.matchedDetail || [];
+    const rModelsOk = rDet.length === 5 && rDet.every((m) => m.meshes >= 6 && m.tris >= 100 && m.materials >= 3);
+    let minGap = Infinity;
+    for (let a = 0; a < rDet.length; a++) for (let b = a + 1; b < rDet.length; b++) {
+      const d = Math.hypot(rDet[a].pos[0] - rDet[b].pos[0], rDet[a].pos[2] - rDet[b].pos[2]);
+      if (d < minGap) minGap = d;
+    }
+    check(
+      "visual: race shows 5 rival 3D flyer models (plus player) with distinct positions",
+      !!raceStart.out && raceStart.out.mode === 3 && rp.rivals?.matched === 5 && rModelsOk && rDet.length === 5 && minGap > 1 && rp.renderer?.found && rPix.std >= 8 && rPix.unique >= 12,
+      rp.rivals
+        ? `matched ${rp.rivals.matched}/5 candidates ${rp.rivals.visibleCandidates}; ${rDet.map((m) => `"${m.name || "?"}" ${m.meshes}m/${m.tris}t/${m.materials}mat@${m.pos[0]},${m.pos[2]}`).join(" | ")}; min gap ${Number.isFinite(minGap) ? minGap.toFixed(1) : "n/a"}m; player ${rp.player ? `${rp.player.name}` : "missing"}; calls ${rp.renderer?.calls ?? "n/a"}`
+        : `race probe missing (mode ${raceStart.out?.mode})`,
+    );
+    // pause: rendered frame stays alive behind pause overlay
+    await page.evaluate(() => window.__qa.ensureMenu());
+    await sleep(60);
+    const pStart = await startRunViaUi(page, "peak", "descent");
+    await waitOut(page, (o) => o.mode === 1 && o.time > 0.08, 2500);
+    await page.evaluate(() => window.__qa.findPauseButton()?.click());
+    await waitEval(page, () => window.__qa.pauseVisible(), null, 1500);
+    await sleep(220);
+    const pp = await visualProbe(page, 0);
+    const pPix = await canvasPixelStats(page);
+    if (shots) await saveShot(page, "pause");
+    check(
+      "visual: pause keeps a live non-blank Three.js frame behind the overlay",
+      !!pStart.out && pp.renderer?.found && pp.renderer.calls >= 1 && pp.renderer.glError === 0 && pPix.std >= 8 && pPix.unique >= 12,
+      `pause shown ${await page.evaluate(() => window.__qa.pauseVisible())}, renderer ${pp.renderer?.found} calls ${pp.renderer?.calls ?? "n/a"} glErr ${pp.renderer?.glError ?? "n/a"}, pixels std ${pPix.std} unique ${pPix.unique} rgb ${pPix.rgb?.join(".")}`,
+    );
+    await page.evaluate(() => window.__qa.clickResume());
+    await sleep(120);
+    await page.evaluate(() => window.__qa.ensureMenu());
+    await sleep(60);
+    // summary: crash backdrop stays rendered
+    const sStart = await startRunViaUi(page, "peak", "descent");
+    await waitOut(page, (o) => o.mode === 1 && o.time > 0.08, 2500);
+    await page.evaluate(() => window.__qa.dropHost());
+    const sumShown = await waitEval(page, () => window.__qa.summaryVisible(), null, 5000);
+    await sleep(250);
+    const sp = await visualProbe(page, 0);
+    const sPix = await canvasPixelStats(page);
+    const sReport = await page.evaluate(() => window.__qa.summaryReport());
+    if (shots) await saveShot(page, "summary");
+    check(
+      "visual: crash summary keeps rendered backdrop + readable summary panel",
+      !!sStart.out && sumShown && sReport.visible && sReport.againFound && sp.renderer?.found && sp.renderer.calls >= 1 && sp.renderer.glError === 0 && sPix.std >= 8 && sPix.unique >= 12,
+      `summary ${sumShown} title "${sReport.title}" again ${sReport.againFound}, renderer ${sp.renderer?.found} calls ${sp.renderer?.calls ?? "n/a"} glErr ${sp.renderer?.glError ?? "n/a"}, pixels std ${sPix.std} unique ${sPix.unique}`,
+    );
+    await page.evaluate(() => window.__qa.ensureMenu());
+    await sleep(60);
+  });
+
   // ---- 15. mobile 390x844 layout + touch controls
   await group("mobile 390x844", async () => {
     mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
@@ -2299,6 +3184,17 @@ try {
       "mobile touch controls: tapping ROLL sends a trick to the Blood core",
       !!tap && tap.hit && (tap.out.type === 1 || tap.out.best > 0 || tap.out.flash > 0),
       tap ? `button "${tap.roll}" -> ${JSON.stringify(tap.out)}` : "no roll touch button found",
+    );
+    const mProbe = await visualProbe(mobile, 0);
+    const mPix = await canvasPixelStats(mobile);
+    if (shots) await saveShot(mobile, "mobile");
+    const mp = mProbe.player;
+    check(
+      "mobile 390x844: Three.js frame renders non-blank with player flyer model and no WebGL errors",
+      mProbe.renderer?.found && mProbe.scene?.found && mProbe.renderer.calls >= 1 && mProbe.renderer.glError === 0 && mProbe.renderer.contextLost !== true && mPix.std >= 8 && mPix.unique >= 12 && !!mp && mp.meshes >= 6 && mp.tris >= 100 && !(mProbe.glEvents || []).includes("contextlost"),
+      mProbe.renderer?.found
+        ? `renderer calls ${mProbe.renderer.calls} tris ${mProbe.renderer.triangles} glErr ${mProbe.renderer.glError}; pixels std ${mPix.std} unique ${mPix.unique} rgb ${mPix.rgb?.join(".")}; player ${mp ? `"${mp.name}" ${mp.meshes}m/${mp.tris}t` : "missing"}`
+        : `Three.js renderer not exposed on mobile (pixels std ${mPix.std} unique ${mPix.unique}, player ${mp ? mp.meshes + "m" : "missing"})`,
     );
     await mobileCtx.close();
     mobileCtx = null;
