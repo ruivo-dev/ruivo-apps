@@ -379,7 +379,7 @@ pub fn ring_at(map_id: u32, i: u64) -> Ring {
 // signature silhouette while keeping the 40-slot catalog, kind parity
 // (rotors/pillars/spires/towers), rotor radius/spin bounds and the static
 // obstacle grounding rule (`y == terrain_y(map, x, z)`).
-pub fn obs_at(map_id: u32, i: u64) -> Obs {
+priv fn obs_at_raw(map_id: u32, i: u64) -> Obs {
     let m = course(map_id)
     let fi = i.to_f32()
     let is_rotor = if m.theme == 1u32 {
@@ -554,6 +554,68 @@ pub fn obs_at(map_id: u32, i: u64) -> Obs {
         let r = if is_tooth { 13.0 + (i % 3u64).to_f32() * 2.0 } else { 18.0 + (i % 4u64).to_f32() * 3.0 }
         Obs { x, y, z, r, top, phase: 0.0, spin: 0.0, kind: 2u32 }
     }
+}
+
+// Carve fair ring-center clearance without changing counts, kinds, radii,
+// spins or z ordering: static obstacles nudge sideways off the ring line;
+// nearby rotors shift vertically (clear of hub + drift radius).
+priv fn obs_ring_clear(map_id: u32, o: Obs) -> Obs {
+    let m = course(map_id)
+    let sp = ring_spacing(m)
+    let lmi = landmark_ring_index(m)
+    let jf = std.f32.round((-260.0 - o.z) / sp)
+    let cand: [u32; 4] = [
+        std.f32.clamp(jf - 1.0, 0.0, 31.0).to_u32(),
+        std.f32.clamp(jf, 0.0, 31.0).to_u32(),
+        std.f32.clamp(jf + 1.0, 0.0, 31.0).to_u32(),
+        lmi
+    ]
+    let x = o.x
+    let y = o.y
+    let c = center_x_calc(map_id, o.z)
+    let ci = 0u64
+    while ci < 4u64 {
+        let idx = cand[ci]
+        let rz = if idx == lmi {
+            m.landmark_z + (if m.landmark == 4u32 { 70.0 } else { 0.0 })
+        } else {
+            -260.0 - idx.to_f32() * sp
+        }
+        if std.f32.abs(o.z - rz) < 55.0 {
+            let rg = ring_at(map_id, idx.to_u64())
+            let dx = x - rg.x
+            let need_x = o.r + rg.r + 12.0
+            if o.kind == 1u32 {
+                let safe_x = need_x + 22.0 * m.width + 4.0
+                let need_y = o.r + rg.r + 10.0 + 13.0 + 4.0 + 2.0
+                if std.f32.abs(dx) < safe_x && std.f32.abs(y - rg.y) < need_y {
+                    let base_y = terrain_y(map_id, x, o.z)
+                    let low = rg.y - need_y
+                    let high = rg.y + need_y
+                    if low >= base_y + 56.0 && low <= base_y + 190.0 && std.f32.abs(low - y) <= std.f32.abs(high - y) {
+                        y = low
+                    } else {
+                        y = high
+                    }
+                }
+            } else if std.f32.abs(dx) < need_x {
+                let dir = if dx >= 0.0 { 1.0 } else { -1.0 }
+                let nx = rg.x + dir * need_x
+                if std.f32.abs(nx - c) > 305.0 {
+                    x = rg.x - dir * need_x
+                } else {
+                    x = nx
+                }
+            }
+        }
+        ci += 1u64
+    }
+    let ny = if o.kind == 1u32 { y } else { terrain_y(map_id, x, o.z) }
+    Obs { x, y: ny, z: o.z, r: o.r, top: o.top, phase: o.phase, spin: o.spin, kind: o.kind }
+}
+
+pub fn obs_at(map_id: u32, i: u64) -> Obs {
+    obs_ring_clear(map_id, obs_at_raw(map_id, i))
 }
 
 pub fn hazard_at(map_id: u32, i: u64) -> Hazard {
@@ -2084,4 +2146,25 @@ test "all seven obstacle layouts are distinct with varied spread and height prof
     assert max_tops[5] > 350.0
     assert spreads[6] > spreads[3]
     assert max_tops[6] < max_tops[3]
+}
+
+test "every ring center is clear of all obstacle hit volumes on all seven maps" {
+    for map in 0..7u64 {
+        let map_id = map.to_u32()
+        let m = course(map_id)
+        for ri in 0..32u64 {
+            let rg = ring_at(map_id, ri)
+            for oi in 0..40u64 {
+                let o = obs_at(map_id, oi)
+                if std.f32.abs(rg.z - o.z) >= 55.0 { continue }
+                if o.kind == 1u32 {
+                    let dx = std.f32.max(0.0, std.f32.abs(rg.x - o.x) - 22.0 * m.width)
+                    let dy = std.f32.max(0.0, std.f32.abs(rg.y - o.y) - 13.0)
+                    assert std.f32.hypot(dx, dy) >= o.r + rg.r + 10.0
+                } else {
+                    assert std.f32.hypot(rg.x - o.x, rg.z - o.z) >= o.r + rg.r + 10.0
+                }
+            }
+        }
+    }
 }
