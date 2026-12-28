@@ -101,10 +101,22 @@ pub fn hazard_strength(m: Course) -> f32 {
 
 // -------------------------------------------------------------- terrain
 
+priv fn gauss1(x: f32, c: f32, w: f32) -> f32 {
+    let q = (x - c) / w
+    let r = 1.0 / (1.0 + q * q)
+    r * r
+}
+
 pub fn center_x_calc(map_id: u32, z: f32) -> f32 {
     let m = course(map_id)
-    std.f32.sin(z * 0.0013 + m.phase * 0.2) * 88.0 * m.bend
-        + std.f32.sin(z * 0.0031 + 1.2 + m.phase) * 34.0 * m.twist
+    let len = -m.finish_z
+    let s = std.f32.clamp(-z / len, 0.0, 1.0)
+    let runout = std.f32.smoothstep(0.70, 1.0, s)
+    let map_swing = if m.id == 5u32 { 1.28 } else { 1.0 }
+    let swing = (1.0 - 0.28 * runout) * map_swing
+    (std.f32.sin(z * 0.0024 + m.phase * 0.55 + 0.4) * 218.0 * m.bend
+        + std.f32.sin(z * 0.0047 + 1.7 + m.phase * 1.25) * 95.0 * m.twist
+        + std.f32.sin(z * 0.0088 + 3.1 + m.phase * 1.9) * 30.0 * (0.7 + 0.3 * m.twist)) * swing
 }
 
 @export("center_x")
@@ -115,12 +127,132 @@ pub fn base_y(z: f32) -> f32 { 1500.0 + z * 0.088 }
 pub fn terrain_y(map_id: u32, x: f32, z: f32) -> f32 {
     let m = course(map_id)
     let c = center_x_calc(m.id, z)
-    let d = std.f32.abs(x - c)
-    let v = std.f32.sin(z * 0.006 + m.phase) * 16.0 + std.f32.sin(x * 0.013 + z * 0.004) * 10.0
-    let wall = (0.00048 + 0.00018 * m.ridge) * d * d + (0.055 + 0.045 * m.ridge) * d
-    let ridge = std.f32.sin(x * 0.0045 + z * 0.0032 + m.phase) * 55.0 * m.spur * std.f32.smoothstep(100.0, 520.0, d)
-        + std.f32.sin(x * 0.011 - z * 0.006) * 22.0 * m.spur * std.f32.smoothstep(40.0, 240.0, d)
-    base_y(z) + v + wall + ridge * m.ridge
+    let sd = x - c
+    let d = std.f32.abs(sd)
+    let len = -m.finish_z
+    let s = std.f32.clamp(-z / len, 0.0, 1.0)
+
+    // Three acts along z: drop-in headwall chute, mid chute/bowl, runout.
+    let head = 1.0 - std.f32.smoothstep(0.0, 760.0, -z)
+    let runout = std.f32.smoothstep(0.70, 1.0, s)
+    let drop_in = std.f32.smoothstep(0.0, 190.0, -z)
+
+    let is_needle = m.id == 1u32
+    let is_hollow = m.id == 2u32
+    let is_redhorn = m.id == 3u32
+    let is_gale = m.id == 4u32
+    let is_glass = m.id == 5u32
+    let is_glacier = m.id == 6u32
+    let is_peak = m.id == 0u32
+
+    // Phase-keyed spur / gully stations along the course.
+    let z0 = -(0.16 + 0.025 * std.f32.sin(m.phase * 1.3 + 0.5)) * len
+    let z1 = -(0.34 + 0.030 * std.f32.sin(m.phase * 1.7 + 1.0)) * len
+    let z2 = -(0.53 + 0.030 * std.f32.sin(m.phase * 2.1 + 2.0)) * len
+    let z3 = -(0.77 + 0.025 * std.f32.sin(m.phase * 1.5 + 3.0)) * len
+    let bw = 150.0 + 35.0 * m.width
+    let b0 = gauss1(z, z0, bw)
+    let b1 = gauss1(z, z1, bw * 1.12)
+    let b2 = gauss1(z, z2, bw * 0.96)
+    let b3 = gauss1(z, z3, bw * 1.15)
+
+    // Mid-course bowl (Hollow Giant bowl, Peak amphitheatre, Glacier basin).
+    let bowl_span = len * (if is_hollow { 0.17 } else if is_peak { 0.13 } else if is_glacier { 0.14 } else { 0.09 })
+    let bowl = gauss1(z, -len * (0.44 + 0.03 * std.f32.sin(m.phase)), bowl_span)
+
+    // Valley floor half-width keyed to width/spur + archetype + acts.
+    let base_floor = (82.0 * m.width + 6.0)
+        * (if is_hollow { 1.12 } else if is_glacier { 1.38 } else if is_needle { 0.88 } else if is_redhorn { 0.92 } else if is_gale { 0.95 } else if is_glass { 1.05 } else { 1.0 })
+    let spine = 0.20 * m.spur * (b0 - 0.85 * b1 + 0.80 * b2 - 0.65 * b3)
+    let bowl_widen = bowl * (if is_hollow { 0.55 } else if is_peak { 0.26 } else if is_glacier { 0.20 } else { 0.14 })
+    let floor_w = std.f32.clamp(
+        base_floor * (1.0 - 0.24 * head) * (1.0 + 0.55 * runout * m.width) * (1.0 + spine + bowl_widen),
+        46.0, 420.0)
+
+    // Wall run + height keyed to ridge/width/lift, acts and archetype.
+    let wall_run = (520.0 * (0.85 + 0.15 * m.width))
+        * (if is_needle { 0.78 } else if is_glass { 1.42 } else if is_glacier { 0.72 } else if is_redhorn { 0.90 } else if is_hollow { 1.05 } else if is_peak { 1.06 } else { 1.0 })
+    let wall_h = (235.0 + 8.0 * (m.lift - 26.0)) * m.ridge
+        * (if is_peak { 1.12 } else if is_hollow { 1.05 } else if is_gale { 1.08 } else if is_needle { 1.06 } else if is_glass { 0.70 } else if is_glacier { 0.92 } else { 1.0 })
+        * (1.0 + 0.22 * head) * (1.0 - 0.42 * runout)
+
+    let t_raw = std.f32.clamp((d - floor_w) / wall_run, 0.0, 1.0)
+    // Redhorn: continuous terraced risers/benches.
+    let t_ter = std.f32.clamp(t_raw + 0.040 * std.f32.sin(t_raw * 18.849556), 0.0, 1.0)
+    let rise_t = if is_glacier {
+        std.f32.smoothstep(0.08, 0.84, t_raw)
+    } else if is_needle {
+        std.f32.smoothstep(0.0, 0.88, t_raw)
+    } else if is_redhorn {
+        std.f32.smoothstep(0.0, 1.0, t_ter)
+    } else {
+        std.f32.smoothstep(0.0, 1.0, t_raw)
+    }
+    let wall = wall_h * rise_t
+
+    // Ridged multi-sine walls (crests/gullies) keyed to spur/phase.
+    let wall_mask = std.f32.smoothstep(floor_w * 0.62, floor_w + wall_run * 0.62, d)
+    let rid1 = 1.0 - std.f32.abs(std.f32.sin(x * 0.0052 + z * 0.0036 + m.phase))
+    let rid2 = 1.0 - std.f32.abs(std.f32.sin(x * 0.0113 - z * 0.0062 + m.phase * 1.7 + 1.3))
+    let ridge_term = (rid1 * 44.0 + rid2 * 18.0 - 10.0) * m.spur * wall_mask * (1.0 - 0.35 * runout)
+
+    // Archetype wall detail: Needle jagged fins, Redhorn spires, Glacier seracs.
+    let detail_mask = std.f32.smoothstep(150.0, 330.0, d)
+    let jag_base = 1.0 - std.f32.abs(std.f32.sin(x * 0.017 + z * 0.007 + m.phase * 2.1))
+    let jag = if is_needle { jag_base * jag_base * 38.0 * wall_mask * detail_mask * (1.0 - 0.30 * runout) } else { 0.0 }
+    let spire_base = 1.0 - std.f32.abs(std.f32.sin(x * 0.012 + z * 0.005 + m.phase * 1.3 + 0.7))
+    let spire = if is_redhorn { spire_base * spire_base * 52.0 * wall_mask * detail_mask * (1.0 - 0.45 * runout) } else { 0.0 }
+    let serac_base = 1.0 - std.f32.abs(std.f32.sin(x * 0.013 - z * 0.004 + m.phase * 1.1 + 2.1))
+    let serac = if is_glacier { serac_base * serac_base * 26.0 * wall_mask * detail_mask * (1.0 - 0.20 * runout) } else { 0.0 }
+
+    // Gale twin ridge/notch crests on both valley sides.
+    let gale_valley = 0.72 + 0.28 * std.f32.sin(z * 0.0041 + m.phase)
+    let gale_gate = std.f32.smoothstep(floor_w + 90.0, floor_w + 280.0, d)
+    let twin = if is_gale {
+        wall_mask * gale_gate * gale_valley * (
+            110.0 * gauss1(d, floor_w + 270.0, 190.0)
+            + 150.0 * gauss1(d, floor_w + 700.0, 280.0)
+            - 95.0 * gauss1(d, floor_w + 485.0, 150.0)
+        )
+    } else { 0.0 }
+
+    // Asymmetric one-sided spurs (positive) and gullies (carved) along z.
+    let side_a: f32 = if std.f32.sin(m.phase * 1.1 + 0.4) >= 0.0 { 1.0 } else { -1.0 }
+    let side_b: f32 = if std.f32.sin(m.phase * 1.9 + 2.2) >= 0.0 { 1.0 } else { -1.0 }
+    let lobe_mask = std.f32.smoothstep(floor_w * 0.85, floor_w + 130.0, d)
+    let lobe_amp = 56.0 * m.spur * (1.0 - 0.35 * runout)
+        * (if is_glass { 0.55 } else if is_glacier { 0.85 } else { 1.0 })
+    let q_sp0 = (sd - side_a * (floor_w + 125.0)) / 135.0
+    let q_gu1 = (sd - side_b * (floor_w + 175.0)) / 86.0
+    let q_sp2 = (sd - side_b * (floor_w + 120.0)) / 135.0
+    let q_gu3 = (sd - side_a * (floor_w + 170.0)) / 90.0
+    let r_sp0 = 1.0 / (1.0 + q_sp0 * q_sp0)
+    let r_gu1 = 1.0 / (1.0 + q_gu1 * q_gu1)
+    let r_sp2 = 1.0 / (1.0 + q_sp2 * q_sp2)
+    let r_gu3 = 1.0 / (1.0 + q_gu3 * q_gu3)
+    let lobes = lobe_amp * lobe_mask * (
+        b0 * r_sp0 * r_sp0
+        - 0.72 * b1 * r_gu1 * r_gu1
+        + b2 * r_sp2 * r_sp2
+        - 0.66 * b3 * r_gu3 * r_gu3
+    )
+
+    // Far skyline ridges beyond the playable walls.
+    let outer = std.f32.smoothstep(520.0, 1350.0, d)
+    let outer_bank = if is_glass { 0.50 } else if is_hollow { 1.05 } else if is_glacier { 0.85 } else { 1.0 }
+    let op1 = 1.0 - std.f32.abs(std.f32.sin(x * 0.0022 + z * 0.0016 + m.phase * 0.8))
+    let op2 = 0.5 + 0.5 * std.f32.sin(x * 0.0039 - z * 0.0024 + m.phase * 1.4)
+    let outer_peaks = outer * outer_bank * ((op1 - 0.32) * (150.0 + 90.0 * m.ridge) + op2 * 75.0 * m.ridge)
+
+    // Base grade + drop-in headwall + start lip + floor relief.
+    let base = base_y(z)
+        - (46.0 + 5.0 * m.difficulty.to_f32()) * drop_in
+        + 13.0 * gauss1(z, -36.0, 115.0)
+    let floor_roll = std.f32.sin(z * 0.0048 + m.phase) * 12.0
+        + std.f32.sin(z * 0.0117 + m.phase * 1.3 + 1.0) * 5.0
+        + std.f32.sin(x * 0.009 + z * 0.0035 + m.phase * 0.7) * 5.0
+
+    base + floor_roll + wall + ridge_term + jag + spire + serac + twin + lobes + outer_peaks
 }
 
 @export("world_height")
