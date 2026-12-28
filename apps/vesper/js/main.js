@@ -13,6 +13,7 @@ const FLARE_COOLDOWN = 5.0;
 const FLARE_RADIUS = 235.0;
 const PERFECT_RADIUS = 148.0;
 const MAX_BIRDS = 2400;
+const CLOUDHERD_PEAK = 1850;
 const MAX_SPRITES = 1100;
 const SPRITE_STRIDE = 14;
 const FX = {
@@ -24,7 +25,7 @@ const FOLD_FLAG = 8;
 const PLUMAGES = {
   ember: { name: 'Ember', unlock: 'Default plumage', swatch: '#ffb45a', warm: [1.0, 0.60, 0.26], hot: [1.0, 0.87, 0.60], coral: [1.0, 0.34, 0.20] },
   rose: { name: 'Rose', unlock: 'Reach dawn once', swatch: '#ff8fa3', warm: [1.0, 0.55, 0.48], hot: [1.0, 0.86, 0.80], coral: [0.96, 0.30, 0.44] },
-  tide: { name: 'Tide', unlock: 'Grow the flock to 2,000', swatch: '#69e0d0', warm: [0.42, 0.84, 0.86], hot: [0.88, 0.98, 0.96], coral: [0.30, 0.60, 0.92] },
+  tide: { name: 'Tide', unlock: 'Grow the flock to 1,850', swatch: '#69e0d0', warm: [0.42, 0.84, 0.86], hot: [0.88, 0.98, 0.96], coral: [0.30, 0.60, 0.92] },
   dawn: { name: 'Dawn', unlock: 'Keep flying for 4 legs in Long Dusk', swatch: '#ffe6a0', warm: [1.0, 0.78, 0.46], hot: [1.0, 0.97, 0.84], coral: [1.0, 0.52, 0.34] },
 };
 const PLUMAGE_ORDER = ['ember', 'rose', 'tide', 'dawn'];
@@ -124,7 +125,9 @@ const el = {
   defeatEyebrow: $('defeat-eyebrow'),
   defeatSep: $('defeat-sep'),
   defeatLeg: $('defeat-leg'),
+  defeatScoreLabel: $('defeat-score-label'),
   defeatBestLabel: $('defeat-best-label'),
+  defeatEmbersLabel: $('defeat-embers-label'),
   defeatTitle: $('defeat-title'),
   defeatNote: $('defeat-note'),
   defeatStats: $('defeat-stats'),
@@ -1017,7 +1020,7 @@ function computeMedals(summary) {
   const { mode, victory, peak, embers, spawned, eaten, perfects, leg } = summary;
   const list = [];
   if (victory) list.push({ id: 'dawn', name: 'Dawnbringer', detail: 'Reached the roost at dawn.' });
-  if (peak >= 2000) list.push({ id: 'cloud', name: 'Cloudherd', detail: 'Grew the flock to 2,000 starlings.' });
+  if (peak >= CLOUDHERD_PEAK) list.push({ id: 'cloud', name: 'Cloudherd', detail: `Grew the flock to ${fmt(CLOUDHERD_PEAK)} starlings.` });
   if (embers >= 100) list.push({ id: 'chain', name: 'Chainkeeper', detail: 'Gathered 100 embers in one flight.' });
   if (spawned >= 12 && embers / spawned >= 0.92) list.push({ id: 'ember', name: 'Emberheart', detail: 'Caught at least 92% of the embers that appeared.' });
   if (perfects >= 8) list.push({ id: 'quick', name: 'Quick Hands', detail: 'Landed 8 perfect flares.' });
@@ -1044,6 +1047,7 @@ function buildSummary(victory) {
     flares: st[15] | 0,
     perfects: st[25] | 0,
     roosted: st[27] | 0,
+    defeatCause: st[31] | 0,
     seed: S.currentRunSeed,
     newBest: false,
     medals: [],
@@ -1077,7 +1081,7 @@ function recordRunEnd(victory) {
     newBest = score > oldScore;
   }
   if (victory) grantUnlock('rose');
-  if (peak >= 2000) grantUnlock('tide');
+  if (peak >= CLOUDHERD_PEAK) grantUnlock('tide');
   if (mode === 'endless' && leg >= 4) grantUnlock('dawn');
   S.newBest = newBest;
   const summary = buildSummary(victory);
@@ -1192,6 +1196,7 @@ function enterDefeat() {
   const st = S.stats;
   const mode = S.runMode;
   const leg = st[1] | 0;
+  const roostFail = mode !== 'endless' && summary.defeatCause === 2;
   setMode('defeat');
   S.flareQueued = false;
   S.aimActive = false;
@@ -1214,17 +1219,41 @@ function enterDefeat() {
     if (el.defeatSep) el.defeatSep.hidden = false;
     if (el.defeatLeg) { el.defeatLeg.hidden = false; el.defeatLeg.textContent = `${LEG_ROMAN[leg - 1] || 'I'} · ${LEG_NAMES[(leg - 1) % 3] || 'Blue hour'}`; }
     if (el.defeatBestLabel) el.defeatBestLabel.textContent = 'Best flight';
-    el.defeatTitle.textContent = 'The sky went quiet.';
-    el.defeatNote.textContent = 'A murmuration needs a few hundred wings to hold its shape. With the flock thinned below 200, the last stragglers scatter into the dark — but the ridge will be here when you come back.';
+    if (roostFail) {
+      el.defeatTitle.textContent = 'The branches stayed too empty.';
+      el.defeatNote.textContent = 'The last light went out before enough of the flock reached the roost. Dawn needs at least 45% of the flock safe in the branches — 80% brings it early. Without them, the night takes the rest.';
+    } else {
+      el.defeatTitle.textContent = 'The sky went quiet.';
+      el.defeatNote.textContent = 'A murmuration needs a few hundred wings to hold its shape. With the flock thinned below 200, the last stragglers scatter into the dark — but the ridge will be here when you come back.';
+    }
     el.defeatBest.textContent = fmt(summary.best);
     if (el.defeatLegsRow) el.defeatLegsRow.hidden = true;
   }
+  if (el.defeatScoreLabel) el.defeatScoreLabel.textContent = 'Flight score';
+  if (el.defeatEmbersLabel) el.defeatEmbersLabel.textContent = 'Embers gathered';
+  el.defeatScore.classList.add('gold');
+  el.defeatEmbers.classList.remove('gold');
   el.defeatScore.textContent = fmt(st[3]);
   el.defeatEmbers.textContent = fmt(st[13]);
+  if (roostFail) {
+    const flock = summary.flock | 0;
+    const roosted = summary.roosted | 0;
+    const pct = flock > 0 ? Math.floor((roosted * 100) / flock) : 0;
+    if (el.defeatScoreLabel) el.defeatScoreLabel.textContent = 'Starlings aloft';
+    if (el.defeatBestLabel) el.defeatBestLabel.textContent = 'In the branches';
+    if (el.defeatEmbersLabel) el.defeatEmbersLabel.textContent = 'Dawn needs';
+    el.defeatScore.textContent = fmt(flock);
+    el.defeatBest.textContent = `${pct}%`;
+    el.defeatEmbers.textContent = '45%';
+    el.defeatScore.classList.remove('gold');
+    el.defeatEmbers.classList.add('gold');
+    const roostPct = flock > 0 ? Math.floor((roosted * 100) / flock) : 0;
+    el.defeatNote.textContent = `The last light went out with ${fmt(roosted)} of ${fmt(flock)} starlings (${roostPct}%) safe in the roost. Dawn needs at least 45% in the branches — 80% brings it early. Without them, the night takes the rest.`;
+  }
   renderMedals(el.defeatMedals, summary.medals, el.defeatMedalNote);
   renderUnlocks(el.defeatUnlocks, summary.newUnlocks);
   showOverlay('defeat', el.btnRetry);
-  announce(`Nightfall. Score ${fmt(st[3])}.${summary.newBest ? ' A new best.' : ''}`);
+  announce(`${roostFail ? 'Nightfall. The roost was not filled.' : 'Nightfall.'} Score ${fmt(st[3])}.${summary.newBest ? ' A new best.' : ''}`);
 }
 
 function returnToTitle() {
@@ -1460,8 +1489,8 @@ function processEvents(count) {
         burstRoostOpen(x, y);
         if (audio) audio.roostOpen();
         if (playing) {
-          setHint(S.coarse ? 'Roost open — sweep the star through the branches' : 'Roost open — sweep the star through the branches', 5.0);
-          announce('The roost is open. Lead the flock into the branches before the last light goes.');
+          setHint(S.coarse ? 'Roost open — fill the branches to 45% (80% = early dawn)' : 'Roost open — fill the branches to 45% for dawn (80% breaks it early)', 5.5);
+          announce('The roost is open. Fill at least 45% of the branches before the last light; 80% brings dawn early.');
         }
         break;
       }
@@ -1774,7 +1803,7 @@ function pollGamepad(dt) {
   // Share sits over the result screen: B or Start closes it first.
   if (S.shareOpen) {
     S.gamepadFold = false;
-    S.gamepadPrev.flare = pressed(0) || pressed(1) || value(7) > 0.35;
+    S.gamepadPrev.flare = pressed(0) || value(7) > 0.35;
     if (edgeB || edgeStart) closeShare();
     return;
   }
@@ -1797,7 +1826,7 @@ function pollGamepad(dt) {
       S.aimSource = 'pad';
     }
     S.gamepadFold = pressed(4) || pressed(5) || value(6) > 0.25;
-    const flareNow = pressed(0) || pressed(1) || value(7) > 0.35;
+    const flareNow = pressed(0) || value(7) > 0.35;
     if (edge('flare', flareNow)) S.flareQueued = true;
     if (edgePause || edgeStart) pauseGame();
     return;
@@ -1806,7 +1835,7 @@ function pollGamepad(dt) {
   S.gamepadFold = false;
   // Keep track of a held button across a screen change so starting with A does not
   // immediately fire a flare on the first flight frame.
-  S.gamepadPrev.flare = pressed(0) || pressed(1) || value(7) > 0.35;
+  S.gamepadPrev.flare = pressed(0) || value(7) > 0.35;
 
   if (S.mode === 'paused') {
     if (edgeA || edgeStart || edgePause) resumeGame();
@@ -2220,8 +2249,9 @@ function syncHud(force = false) {
   const windAmt = s[19] || 0;
 
   const key = `${phase}|${leg}|${s[3]}|${count}|${combo}|${s[11]}|${s[20]}|${s[22]}|${s[28]}`;
-  el.duskFill.style.transform = `scaleX(${progress.toFixed(4)})`;
-  el.duskMarker.style.left = `${(progress * 100).toFixed(2)}%`;
+  const barProgress = roostOpen ? roostProg : progress;
+  el.duskFill.style.transform = `scaleX(${barProgress.toFixed(4)})`;
+  el.duskMarker.style.left = `${(barProgress * 100).toFixed(2)}%`;
   if (force || S.lastStats !== key) {
     S.lastStats = key;
     const legBase = ((leg - 1) % 3);
@@ -2255,7 +2285,7 @@ function syncHud(force = false) {
 
   // Roost countdown / progress
   if (el.roostGoalLabel) {
-    const goal = roostOpen ? 'In the branches' : 'Roost in';
+    const goal = roostOpen ? 'Branches · pass 45%' : 'Roost in';
     if (force || el.roostGoalLabel.textContent !== goal) el.roostGoalLabel.textContent = goal;
   }
   el.duskBar.classList.toggle('roost-open', roostOpen && phase === PHASE.PLAYING);
@@ -2263,9 +2293,9 @@ function syncHud(force = false) {
   if (force || timeText !== S.lastTimeText) {
     S.lastTimeText = timeText;
     setText(el.timeLeft, timeText);
-    el.duskBar.setAttribute('aria-valuenow', String(Math.round(progress * 100)));
+    el.duskBar.setAttribute('aria-valuenow', String(Math.round(barProgress * 100)));
     el.duskBar.setAttribute('aria-valuetext', roostOpen
-      ? `Roost open. ${Math.round(roostProg * 100)} percent of the flock safe in the branches.`
+      ? `Roost open. ${Math.round(roostProg * 100)} percent of the flock safe in the branches. 45 percent needed for dawn; 80 percent brings dawn early.`
       : `${Math.round(progress * 100)} percent of this leg of dusk, ${timeLeft} seconds to the roost`);
   }
 

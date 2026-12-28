@@ -266,6 +266,10 @@ test "a flock too small to hold together ends the run in defeat" {
     s.count = DEFEAT_FLOOR
     let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
     assert s.phase == PHASE_DEFEAT
+    assert s.defeat_cause == 1u32
+    let st: [f32; 32] = [0.0; 32]
+    pack_stats(s, mut st)
+    assert st[31] == 1.0
     assert count_fx(fx, FX_DEFEAT) == 1u32
     // Input can no longer score or flare in defeat.
     let score = s.score
@@ -662,6 +666,10 @@ test "the roost must actually be filled before dawn on leg three" {
     }
     assert s.roosted * 100u32 < s.count * ROOST_DEFEAT_PCT
     assert s.phase == PHASE_DEFEAT
+    assert s.defeat_cause == 2u32
+    let st: [f32; 32] = [0.0; 32]
+    pack_stats(s, mut st)
+    assert st[31] == 2.0
     assert count_fx(fx, FX_DEFEAT) == 1u32
 }
 

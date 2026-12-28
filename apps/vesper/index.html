@@ -54,6 +54,8 @@
             <div class="dusk-fill" id="dusk-fill"></div>
             <i class="dusk-tick" style="left:33.333%"></i>
             <i class="dusk-tick" style="left:66.667%"></i>
+            <i class="dusk-goal-mark hold" id="dusk-goal-hold" style="left:45%"></i>
+            <i class="dusk-goal-mark early" id="dusk-goal-early" style="left:80%"></i>
             <div class="dusk-marker" id="dusk-marker"></div>
           </div>
         </div>
@@ -163,7 +165,7 @@
             <span class="plumage-dot" style="background:#ff8fa3"></span><span class="plumage-name">Rose</span>
             <svg class="plumage-lock" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M8 11V8a4 4 0 0 1 8 0v3M6.5 11h11v8.5h-11z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
           </button>
-          <button class="plumage-btn" type="button" data-plumage="tide" aria-pressed="false" aria-label="Tide plumage — locked. Grow the flock to 2,000." title="Tide — grow the flock to 2,000">
+          <button class="plumage-btn" type="button" data-plumage="tide" aria-pressed="false" aria-label="Tide plumage — locked. Grow the flock to 1,850." title="Tide — grow the flock to 1,850">
             <span class="plumage-dot" style="background:#69e0d0"></span><span class="plumage-name">Tide</span>
             <svg class="plumage-lock" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M8 11V8a4 4 0 0 1 8 0v3M6.5 11h11v8.5h-11z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
           </button>
@@ -257,9 +259,9 @@
         <h2 id="defeat-title" class="panel-title">The sky went quiet.</h2>
         <p class="panel-note" id="defeat-note">A murmuration needs a few hundred wings to hold its shape. With the flock thinned below 200, the last stragglers scatter into the dark — but the ridge will be here when you come back.</p>
         <dl class="stat-grid three" id="defeat-stats">
-          <div><dt>Flight score</dt><dd id="defeat-score" class="gold">0</dd></div>
+          <div><dt id="defeat-score-label">Flight score</dt><dd id="defeat-score" class="gold">0</dd></div>
           <div><dt id="defeat-best-label">Best flight</dt><dd id="defeat-best">0</dd></div>
-          <div><dt>Embers gathered</dt><dd id="defeat-embers">0</dd></div>
+          <div><dt id="defeat-embers-label">Embers gathered</dt><dd id="defeat-embers">0</dd></div>
           <div id="defeat-legs-row" hidden><dt>Legs kept</dt><dd id="defeat-legs">0</dd></div>
         </dl>
         <div id="defeat-medals" class="medals" role="group" aria-label="Medals earned" hidden></div>

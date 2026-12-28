@@ -344,6 +344,24 @@ kbd {
   height: 10px;
   background: rgba(255, 243, 216, 0.3);
 }
+.dusk-goal-mark {
+  position: absolute;
+  top: -5px;
+  width: 2px;
+  height: 12px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--gold);
+  box-shadow: 0 0 8px rgba(255, 180, 90, 0.85);
+  opacity: 0;
+}
+.dusk-goal-mark.early {
+  top: -3px;
+  height: 8px;
+  background: rgba(255, 243, 216, 0.92);
+  box-shadow: 0 0 8px rgba(255, 243, 216, 0.65);
+}
+.roost.roost-open .dusk-goal-mark { opacity: 1; }
 .dusk-marker {
   position: absolute;
   top: 50%;
@@ -1875,7 +1893,33 @@ kbd {
 
   .title-overlay.title-overlay { align-items: flex-start; }
   .title-copy { padding-top: calc(var(--safe-t) + clamp(24px, 15vh, 104px)); }
+}
+
+/* Short portrait / tablet title: keep the Start button above the fold; the how-to lives in pause. */
+@media (max-height: 720px) and (max-width: 960px), (max-height: 720px) and (max-aspect-ratio: 1.05/1) {
   .how, .title-foot { display: none; }
+}
+
+/* 720p desktop / laptop title: keep a compact three-column how-to instead of hiding it. */
+@media (max-height: 720px) and (min-width: 961px) and (min-aspect-ratio: 1.05/1) {
+  .title-overlay.title-overlay { align-items: flex-start; }
+  .title-copy {
+    padding-top: calc(var(--safe-t) + clamp(18px, 4.4vh, 36px));
+    padding-bottom: calc(var(--safe-b) + 16px);
+  }
+  .title-word { margin: 8px 0 8px -0.04em; font-size: clamp(3.8rem, 12vh, 6.2rem); }
+  .lede { font-size: clamp(0.92rem, 1.12vw, 1.02rem); line-height: 1.48; }
+  .mode-tabs { margin-top: 11px; }
+  .mode-tab { padding: 6px 12px 5px; }
+  .title-actions { margin-top: 12px; }
+  .plumage-picker { margin-top: 9px; }
+  .how { margin-top: 14px; }
+  .how li { padding: 10px 14px 0 0; }
+  .how li + li { padding-left: 14px; }
+  .how-num { margin-bottom: 4px; }
+  .how h2 { font-size: 1.1rem; }
+  .how p { font-size: 11px; line-height: 1.4; }
+  .title-foot { display: none; }
 }
 
 @media (max-height: 420px) and (orientation: landscape) {
@@ -1948,4 +1992,23 @@ kbd {
   .panel-note { -webkit-line-clamp: 1; }
   .panel-title.large { font-size: clamp(1.7rem, 9.4vh, 2.2rem); }
   .panel-title { font-size: clamp(1.5rem, 8.4vh, 2rem); }
+}
+
+/* Tiny portrait results: fit all actions and the share link above the fold. */
+@media (max-width: 420px) {
+  .panel-title.large { font-size: clamp(2.25rem, 10.5vw, 3.1rem); margin-bottom: 8px; }
+  .panel-note { margin-bottom: 10px; font-size: 0.86rem; line-height: 1.4; }
+  .stat-grid.six { margin-bottom: 8px; }
+  .stat-grid.six > div { padding: 6px 4px; }
+  .stat-grid.six dt { margin-bottom: 3px; font-size: 7.5px; letter-spacing: 0.08em; }
+  .stat-grid.six dd { font-size: 1.06rem; }
+  .medals { gap: 4px; margin-bottom: 6px; }
+  .medal { padding: 3px 6px 2px; font-size: 8.5px; gap: 3px; }
+  .unlock-note { margin-bottom: 6px; font-size: 9px; line-height: 1.35; }
+  .new-best { margin-bottom: 8px; font-size: 9.5px; }
+  .panel-actions { flex-wrap: wrap; gap: 6px; }
+  .panel-actions .btn { flex: 1 1 calc(50% - 3px); min-height: 42px; padding: 0 8px; font-size: 11px; gap: 6px; }
+  .panel-actions .btn-primary { flex: 1 1 100%; min-height: 46px; font-size: 13px; }
+  .share-row { margin-top: 5px; }
+  .share-row .link-btn { padding: 4px 6px; font-size: 11px; }
 }

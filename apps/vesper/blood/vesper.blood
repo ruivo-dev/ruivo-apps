@@ -152,6 +152,7 @@ pub struct State {
     perfects: u32
     boss_hits: u32
     boss_defeated: u32
+    defeat_cause: u32
     roost_open: u32
     roosted: u32
     hawk_spawns: u32
@@ -222,6 +223,7 @@ pub fn blank_state() -> State {
         perfects: 0
         boss_hits: 0
         boss_defeated: 0
+        defeat_cause: 0
         roost_open: 0
         roosted: 0
         hawk_spawns: 0
@@ -439,6 +441,7 @@ fn setup_leg(mut s: State, leg: u32, fresh: bool, mut fx: [f32]) {
     s.shape_cool = 0.0
     s.boss_hits = 0
     s.boss_defeated = 0
+    s.defeat_cause = 0u32
     s.roost_open = 0
     s.roosted = 0
     s.hawk_spawns = 0
@@ -523,6 +526,7 @@ fn world_init(mut s: State, seed: u32, w: f32, h: f32) {
     s.shape_kind = 0
     s.boss_hits = 0
     s.boss_defeated = 0
+    s.defeat_cause = 0u32
     s.roost_open = 0
     s.roosted = 0
     s.hawk_spawns = 0
@@ -605,6 +609,7 @@ fn world_start_mode(mut s: State, mode: u32, mut fx: [f32]) {
     s.leg_bonus = 0
     s.shape_kind = 0
     s.boss_defeated = 0
+    s.defeat_cause = 0u32
     s.time = 0.0
     s.wisp_vx = 0.0
     s.wisp_vy = 0.0
@@ -1694,6 +1699,7 @@ priv fn substep(mut s: State, dt: f32, aim_x: f32, aim_y: f32, aim_active: bool,
         s.leg_time += dt
         if s.count <= DEFEAT_FLOOR {
             s.phase = PHASE_DEFEAT
+            s.defeat_cause = 1u32
             clear_motes(mut s)
             emit(mut fx, FX_DEFEAT, s.wisp_x, s.wisp_y, s.score.to_f32())
         } else if s.leg_time >= s.leg_duration {
@@ -1701,6 +1707,7 @@ priv fn substep(mut s: State, dt: f32, aim_x: f32, aim_y: f32, aim_active: bool,
             // the night takes what is left of the murmur.
             if s.roost_open == 1u32 && s.run_mode != MODE_ENDLESS && s.leg >= LEG_COUNT && s.roosted * 100u32 < s.count * ROOST_DEFEAT_PCT {
                 s.phase = PHASE_DEFEAT
+                s.defeat_cause = 2u32
                 clear_motes(mut s)
                 emit(mut fx, FX_DEFEAT, s.wisp_x, s.wisp_y, s.score.to_f32())
             } else {
@@ -1782,7 +1789,7 @@ fn pack_stats(s: State, mut out: [f32]) {
     out[28] = s.boss_hits.to_f32()
     out[29] = if s.shape_timer > 0.45 { s.shape_kind.to_f32() } else { 0.0 }
     out[30] = s.embers_spawned.to_f32()
-    out[31] = 0.0
+    out[31] = s.defeat_cause.to_f32()
 }
 
 // ── Public ABI wrappers ───────────────────────────────────────────────────────────────────────

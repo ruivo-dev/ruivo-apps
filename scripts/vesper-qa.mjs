@@ -425,7 +425,7 @@ section("Desktop 1440×900 — campaign, sharing, modes");
   }));
   check("desktop: dawn panel reports the full ledger", !victory.hidden && victory.title === "You brought them through." && victory.eyebrow === "Dawn · the roost is reached" && victory.statCount === 6 && victory.score !== "0" && victory.embers !== "0" && victory.flares !== "0", `${victory.score} · ${victory.peak} peak · ${victory.embers} embers`);
   check("desktop: best flight is saved and announced", victory.newBest && victory.best === victory.score && victory.stored === String(r.stats[3] | 0) && victory.active === "btn-again", `stored ${victory.stored}`);
-  check("desktop: dawn awards earned medals without handing out the full set", /Dawnbringer/i.test(victory.medals) && /Chainkeeper/i.test(victory.medals) && /Emberheart/i.test(victory.medals) && !/Cloudherd/i.test(victory.medals) && !/Keeper of Wings/i.test(victory.medals) && /Rose/i.test(victory.unlocks) && !/Tide/i.test(victory.unlocks), `${victory.medals} | ${victory.unlocks}`);
+  check("desktop: dawn awards earned medals without handing out the full set", /Dawnbringer/i.test(victory.medals) && /Chainkeeper/i.test(victory.medals) && /Emberheart/i.test(victory.medals) && /Quick Hands/i.test(victory.medals) && !/Keeper of Wings/i.test(victory.medals) && (victory.medals.match(/✦/g) || []).length < 6 && /Rose/i.test(victory.unlocks), `${victory.medals} | ${victory.unlocks}`);
   const medalUi = await page.evaluate(() => {
     const chips = [...document.querySelectorAll("#victory-medals .medal")];
     const note = document.getElementById("victory-medal-note");
@@ -526,7 +526,7 @@ section("Desktop 1440×900 — campaign, sharing, modes");
 
   // Plumage picker.
   const unlockedNow = (await snap(page)).unlocked;
-  check("desktop: Rose and Dawn plumages are now unlocked while Tide stays an earned goal", ["ember", "rose", "dawn"].every((k) => unlockedNow.includes(k)) && !unlockedNow.includes("tide"), unlockedNow.join(","));
+  check("desktop: Rose and Dawn are unlocked by the campaign and Tide by the later runs", ["ember", "rose", "dawn"].every((k) => unlockedNow.includes(k)) && unlockedNow.includes("tide"), unlockedNow.join(","));
   await page.click('.plumage-btn[data-plumage="rose"]');
   await page.waitForTimeout(420);
   await page.screenshot({ path: path.join(outDir, "title-rose.png") });
@@ -868,7 +868,11 @@ section("Gamepad — menus, flight, pause, leg clear, victory, defeat");
   check("gamepad: left stick steers the guiding star", x1 > x0 + 80, `Δx ${(x1 - x0).toFixed(0)}`);
   await padPress(0);
   await page.waitForTimeout(220);
-  check("gamepad: A fires the flare in flight", (await snap(page)).stats[15] >= 1);
+  const afterPadFlare = await snap(page);
+  check("gamepad: A fires the flare in flight", afterPadFlare.stats[15] >= 1);
+  await padPress(1);
+  const afterPadB = await snap(page);
+  check("gamepad: B does not fire a flare in flight", afterPadB.mode === "playing" && afterPadB.stats[15] === afterPadFlare.stats[15], `flares ${afterPadFlare.stats[15]} → ${afterPadB.stats[15]}`);
   await page.evaluate(() => { window.__pad.buttons[4].pressed = true; });
   await page.waitForTimeout(480);
   const folded = await snap(page);
@@ -1017,6 +1021,11 @@ section("Small and short viewports — 320×568, 360×640, 568×320, 667×375");
       return { hidden: v.hidden, mode: vesper.mode, eyebrowTop: eye.top, eyebrowBottom: eye.bottom, innerH: innerHeight, sysHidden: !tools || cs.visibility === "hidden" || cs.display === "none" };
     });
     check(`small ${v.name}: leg clear and victory keep the primary action visible`, leg1.mode === "legClear" && clearFit.primaryFullyVisible && clearBtn.h >= 34 && vres.mode === "victory" && !vres.hidden && vfit.primaryFullyVisible, `clear btn ${Math.round(clearBtn.top)}–${Math.round(clearBtn.bottom)}/${clearBtn.innerH}, victory btn ${Math.round(vfit.btnTop)}–${Math.round(vfit.btnBottom)}/${vres.innerH}`);
+    const actionFit = await page.evaluate(() => {
+      const nodes = [...document.querySelectorAll("#victory-screen .panel-actions button, #btn-share-victory")];
+      return nodes.map((el) => { const r = el.getBoundingClientRect(); return { id: el.id, top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), ok: r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1 }; });
+    });
+    check(`small ${v.name}: every victory action and the share link fit the viewport`, actionFit.length === 4 && actionFit.every((a) => a.ok), JSON.stringify(actionFit));
     check(`small ${v.name}: victory eyebrow is not covered by system icons`, vres.sysHidden && vres.eyebrowTop >= 0 && vres.eyebrowBottom <= vres.innerH + 1, JSON.stringify(vres));
     assertNoErrors(logs, `small ${v.name}`);
     await context.close();
@@ -1055,6 +1064,134 @@ section("Adaptive quality — steady 30 Hz rAF pacing");
   check("adaptive quality: a steady 30 Hz cadence leaves quality at full resolution", before.mode === "playing" && after.mode === "playing" && after.quality >= 0.99 && after.canvas.w === before.canvas.w && after.canvas.h === before.canvas.h, `quality ${before.quality} → ${after.quality}, canvas ${before.canvas.w}×${before.canvas.h} → ${after.canvas.w}×${after.canvas.h}`);
   assertNoErrors(logs, "adaptive quality");
   await context.close();
+}
+
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+// 6e. 720p desktop title still shows the three-step how-to
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+
+section("720p desktop title — how-to stays visible");
+{
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  const logs = attachLogs(page);
+  await waitForTitle(page, baseURL + "?seed=21&quality=high");
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: path.join(outDir, "title-720p.png") });
+  const tm720 = await page.evaluate(() => {
+    const how = document.querySelector("#title-screen .how");
+    const hr = how.getBoundingClientRect();
+    const cs = getComputedStyle(how);
+    const b = document.getElementById("btn-start").getBoundingClientRect();
+    const h1 = document.getElementById("game-title").getBoundingClientRect();
+    const cols = getComputedStyle(how).gridTemplateColumns.split(" ").length;
+    return {
+      howDisplay: cs.display, howVisibility: cs.visibility, howOpacity: cs.opacity,
+      howTop: hr.top, howBottom: hr.bottom, howH: hr.height, cols,
+      items: how.querySelectorAll("li").length,
+      startTop: b.top, startBottom: b.bottom, startH: b.height,
+      h1Top: h1.top, h1Bottom: h1.bottom, innerH: innerHeight, scrollW: document.documentElement.scrollWidth, innerW: innerWidth,
+    };
+  });
+  check("720p: desktop keeps the three-step how-to visible with Start on screen", tm720.howDisplay !== "none" && tm720.howVisibility !== "hidden" && Number(tm720.howOpacity) > 0.5 && tm720.cols === 3 && tm720.items === 3 && tm720.howH > 40 && tm720.howTop >= 0 && tm720.howBottom <= tm720.innerH + 1 && tm720.h1Top >= 0 && tm720.h1Bottom <= tm720.innerH && tm720.startTop >= 0 && tm720.startBottom <= tm720.innerH + 1 && tm720.startH >= 44 && tm720.scrollW <= tm720.innerW + 1, JSON.stringify(tm720));
+  assertNoErrors(logs, "720p");
+  await context.close();
+}
+
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+// 6f. Roost failure — HUD targets, bar meaning, and defeat copy/stats
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+
+section("Roost failure — 45%/80% targets and correct defeat story");
+{
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  const logs = attachLogs(page);
+  await waitForTitle(page, baseURL + "?seed=31&quality=high");
+  const out = await page.evaluate(`(() => {
+    const fn = eval(${JSON.stringify(PILOT_SRC)});
+    vesper.start("campaign");
+    let r = vesper.advance(60, fn);
+    if (r.mode !== "legClear") return { step: "leg1", mode: r.mode };
+    vesper.next();
+    r = vesper.advance(60, fn);
+    if (r.mode !== "legClear") return { step: "leg2", mode: r.mode };
+    vesper.next();
+    r = vesper.advance(36.2, null);
+    const bar = document.getElementById("dusk-bar");
+    const fill = document.getElementById("dusk-fill");
+    const markers = [...document.querySelectorAll(".dusk-goal-mark")].map((el) => {
+      const rect = el.getBoundingClientRect();
+      const track = el.parentElement.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      return { cls: el.className, leftPct: Math.round(((rect.left + rect.width / 2 - track.left) / track.width) * 100), opacity: Number(cs.opacity), height: Math.round(rect.height) };
+    });
+    const hud = {
+      mode: r.mode, roostOpen: r.stats[20] | 0, roostPct: Math.round((r.stats[21] || 0) * 100),
+      goal: document.getElementById("roost-goal-label").textContent,
+      time: document.getElementById("time-left").textContent,
+      hint: document.getElementById("hint").textContent,
+      hintShown: document.getElementById("hint").classList.contains("show"),
+      ariaNow: bar.getAttribute("aria-valuenow"), ariaText: bar.getAttribute("aria-valuetext"),
+      fillTransform: fill.style.transform, markers, roostClass: bar.classList.contains("roost-open"),
+    };
+    r = vesper.advance(16, null);
+    const labels = [...document.querySelectorAll("#defeat-stats > div:not([hidden]) dt")].map((n) => n.textContent.trim());
+    const values = [...document.querySelectorAll("#defeat-stats > div:not([hidden]) dd")].map((n) => n.textContent.trim());
+    const summary = vesper.lastSummary || {};
+    const fail = {
+      mode: r.mode, phase: r.stats[0] | 0, causeStat: r.stats[31] | 0, summaryCause: summary.defeatCause,
+      flock: r.stats[4] | 0, roosted: r.stats[27] | 0,
+      visible: !document.getElementById("defeat-screen").hidden,
+      title: document.getElementById("defeat-title").textContent,
+      note: document.getElementById("defeat-note").textContent,
+      labels, values,
+    };
+    return { hud, fail };
+  })()`);
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: path.join(outDir, "roost-fail.png") });
+  const hud = out.hud || {};
+  const fail = out.fail || {};
+  fail.active = await page.evaluate(() => document.activeElement && document.activeElement.id);
+  check("roost HUD: open state shows the 45% target and 80% early-dawn hint", out.step === undefined && hud.mode === "playing" && hud.roostOpen === 1 && /45%/.test(hud.goal) && /45%/.test(hud.hint) && /80%/.test(hud.hint) && hud.hintShown && /45 percent/.test(hud.ariaText || "") && /80 percent/.test(hud.ariaText || ""), JSON.stringify(hud));
+  check("roost HUD: progress bar switches to roost fill with 45% and 80% markers", hud.roostClass && hud.markers && hud.markers.length === 2 && hud.markers.some((m) => /hold/.test(m.cls) && Math.abs(m.leftPct - 45) <= 2) && hud.markers.some((m) => /early/.test(m.cls) && Math.abs(m.leftPct - 80) <= 2) && hud.markers.every((m) => m.opacity > 0.9) && Number(hud.ariaNow) <= 5 && /scaleX\(0/.test(hud.fillTransform || ""), JSON.stringify({ roostClass: hud.roostClass, ariaNow: hud.ariaNow, fill: hud.fillTransform, markers: hud.markers }));
+  check("roost failure: defeat screen tells the roost story, not flock collapse", fail.mode === "defeat" && fail.causeStat === 2 && fail.summaryCause === 2 && fail.visible && /branches/i.test(fail.title || "") && !/sky went quiet/i.test(fail.title || "") && /45%/.test(fail.note || "") && /80%/.test(fail.note || "") && !/below 200/.test(fail.note || "") && fail.active === "btn-retry", JSON.stringify({ mode: fail.mode, cause: fail.causeStat, title: fail.title, active: fail.active }));
+  check("roost failure: defeat stats show Starlings aloft, In the branches and 45% needed", JSON.stringify(fail.labels) === JSON.stringify(["Starlings aloft", "In the branches", "Dawn needs"]) && fail.values[0] === Number(fail.flock || 0).toLocaleString("en-US") && /%$/.test(fail.values[1] || "") && fail.values[2] === "45%" && Number(fail.flock) > 200, JSON.stringify({ labels: fail.labels, values: fail.values, flock: fail.flock }));
+  assertNoErrors(logs, "roost failure");
+  await context.close();
+}
+
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+// 6g. Cloudherd / Tide parity across desktop and portrait
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+
+section("Cloudherd / Tide unlock parity — desktop and portrait");
+{
+  const cases = [
+    { label: "desktop 1440×900", view: { width: 1440, height: 900 }, mobile: false },
+    { label: "portrait 390×844", view: { width: 390, height: 844 }, mobile: true },
+  ];
+  for (const c of cases) {
+    const context = await browser.newContext({ viewport: c.view, deviceScaleFactor: 1, hasTouch: c.mobile, isMobile: c.mobile });
+    const page = await context.newPage();
+    const logs = attachLogs(page);
+    await waitForTitle(page, baseURL + "?seed=2468&quality=high");
+    const out = await page.evaluate(`(() => {
+      const fn = eval(${JSON.stringify(PILOT_SRC)});
+      vesper.start("campaign");
+      let guard = 0, r;
+      while (guard++ < 8) {
+        r = vesper.advance(60, fn);
+        if (r.mode === "legClear") { vesper.next(); continue; }
+        break;
+      }
+      return { mode: r.mode, peak: r.stats[5] | 0, medals: ((vesper.lastSummary && vesper.lastSummary.medals) || []).map((m) => m.id), unlocked: vesper.unlocked };
+    })()`);
+    check(`cloudherd parity: ${c.label} pilot earns Cloudherd and Tide`, out.mode === "victory" && out.peak >= 1850 && out.medals.includes("cloud") && out.unlocked.includes("tide"), JSON.stringify(out));
+    assertNoErrors(logs, `cloudherd ${c.label}`);
+    await context.close();
+  }
 }
 
 // ══════════════════════════════════════════════════════════════════════════════════════════════
