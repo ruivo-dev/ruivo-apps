@@ -5,33 +5,34 @@
 /// value is an `f32` so the JS side can view the same bytes without conversion.
 namespace vesper
 
-const MAX_BIRDS: u64 = 2400
-const MAX_HAWKS: u64 = 4
-const MAX_MOTES: u64 = 8
-const GRID_CELLS: u64 = 4096
+const MAX_BIRDS: u64 = 4800
+const MAX_HAWKS: u64 = 6
+const MAX_MOTES: u64 = 12
+const GRID_CELLS: u64 = 8192
 const GRID_CELL: f32 = 26.0
 
 const LEG_COUNT: u32 = 3
-const START_BIRDS: u32 = 360
-const EMBER_BIRDS: u32 = 8
-const COMET_BIRDS: u32 = 18
+const START_BIRDS: u32 = 420
+const ATTRACT_BIRDS: u32 = 760
+const EMBER_BIRDS: u32 = 14
+const COMET_BIRDS: u32 = 32
 const DEFEAT_FLOOR: u32 = 200
-const ATTRACT_CAP: u32 = 780
+const ATTRACT_CAP: u32 = 1400
 const COMBO_WINDOW: f32 = 4.2
 const COMBO_MAX: u32 = 8
-const FLARE_RADIUS: f32 = 235.0
+const FLARE_RADIUS: f32 = 282.0
 const FLARE_COOLDOWN: f32 = 5.0
 const HAWK_STUN: f32 = 3.3
-const PERFECT_RADIUS: f32 = 148.0
+const PERFECT_RADIUS: f32 = 178.0
 const ROOST_WINDOW: f32 = 14.0
-const ROOST_RADIUS: f32 = 50.0
-const ROOST_LURE: f32 = 105.0
+const ROOST_RADIUS: f32 = 60.0
+const ROOST_LURE: f32 = 126.0
 const ROOST_DEFEAT_PCT: u32 = 45
 const ROOST_EARLY_PCT: u32 = 80
 const SHAPE_TIME: f32 = 6.0
 const SHAPE_COOLDOWN: f32 = 9.0
 const SHAPE_GUARD: f32 = 0.55
-const WIND_HALF: f32 = 112.0
+const WIND_HALF: f32 = 134.0
 const BOSS_HITS_TO_DRIVE: u32 = 2
 
 const MODE_CAMPAIGN: u32 = 0
@@ -113,11 +114,11 @@ pub struct Mote {
 /// Flat C layout: the three entity arrays come first so JS can read them at fixed offsets.
 @repr(C)
 pub struct State {
-    birds: [Bird; 2400]
-    hawks: [Hawk; 4]
-    motes: [Mote; 8]
-    grid_head: [i32; 4096]
-    grid_next: [i32; 2400]
+    birds: [Bird; 4800]
+    hawks: [Hawk; 6]
+    motes: [Mote; 12]
+    grid_head: [i32; 8192]
+    grid_next: [i32; 4800]
     rng: u32
     count: u32
     phase: u32
@@ -184,11 +185,11 @@ fn blank_mote() -> Mote {
 /// A zeroed world for tests and callers that want to own the buffer.
 pub fn blank_state() -> State {
     State {
-        birds: [blank_bird(); 2400]
-        hawks: [blank_hawk(); 4]
-        motes: [blank_mote(); 8]
-        grid_head: [-1; 4096]
-        grid_next: [-1; 2400]
+        birds: [blank_bird(); 4800]
+        hawks: [blank_hawk(); 6]
+        motes: [blank_mote(); 12]
+        grid_head: [-1; 8192]
+        grid_next: [-1; 4800]
         rng: 1
         count: 0
         phase: 0
@@ -202,8 +203,8 @@ pub fn blank_state() -> State {
         leg_start_count: 0
         leg_bonus: 0
         seed_base: 0
-        w: 1600.0
-        h: 900.0
+        w: 1728.0
+        h: 1080.0
         time: 0.0
         leg_time: 0.0
         leg_duration: 42.0
@@ -494,8 +495,8 @@ fn world_init(mut s: State, seed: u32, w: f32, h: f32) {
     clear_entities(mut s)
     s.rng = if seed == 0u32 { 0x9e37_79b9u32 } else { seed }
     s.seed_base = seed
-    s.w = if w > 100.0 { w } else { 1600.0 }
-    s.h = if h > 100.0 { h } else { 900.0 }
+    s.w = if w > 100.0 { w } else { 1728.0 }
+    s.h = if h > 100.0 { h } else { 1080.0 }
     s.phase = PHASE_ATTRACT
     s.leg = 0
     s.run_mode = MODE_CAMPAIGN
@@ -542,7 +543,7 @@ fn world_init(mut s: State, seed: u32, w: f32, h: f32) {
     s.wisp_vy = 0.0
     s.aim_prev_x = cx
     s.aim_prev_y = cy
-    add_birds(mut s, 560u32, cx, cy, 170.0)
+    add_birds(mut s, ATTRACT_BIRDS, cx, cy, 190.0)
     s.peak = s.count
 }
 
@@ -635,6 +636,7 @@ fn world_next(mut s: State, mut fx: [f32]) {
 // ── Wisp, flare, and phase timers ─────────────────────────────────────────────────────────────
 
 fn update_wisp(mut s: State, dt: f32, aim_x: f32, aim_y: f32, aim_active: bool) {
+    let ws = s.h / 900.0
     let ox = s.wisp_x
     let oy = s.wisp_y
     let nx = ox
@@ -690,10 +692,10 @@ fn update_wisp(mut s: State, dt: f32, aim_x: f32, aim_y: f32, aim_active: bool) 
     if s.phase == PHASE_PLAYING && s.wind_strength > 0.01 && s.roost_open == 0u32 && aim_active && s.steer_heat > 0.12 {
         let l1 = wind_lane_y(s.h, s.time, 1u32)
         let l2 = wind_lane_y(s.h, s.time, 2u32)
-        let f1 = 1.0 - (ny - l1).abs() / 150.0
-        let f2 = 1.0 - (ny - l2).abs() / 150.0
-        if f1 > 0.0 { nx += s.wind_strength * 66.0 * f1 * dt }
-        if f2 > 0.0 { nx -= s.wind_strength * 66.0 * f2 * dt }
+        let f1 = 1.0 - (ny - l1).abs() / (150.0 * ws)
+        let f2 = 1.0 - (ny - l2).abs() / (150.0 * ws)
+        if f1 > 0.0 { nx += s.wind_strength * 66.0 * ws * f1 * dt }
+        if f2 > 0.0 { nx -= s.wind_strength * 66.0 * ws * f2 * dt }
     }
     // Keep the guiding star a little inside the sky so the whole flock stays in view.
     let margin_x = clampf(s.w * 0.075, 30.0, 120.0)
@@ -707,8 +709,8 @@ fn update_wisp(mut s: State, dt: f32, aim_x: f32, aim_y: f32, aim_active: bool) 
     // Smoothed star velocity is fed forward to the flock, so the murmur travels with the
     // light instead of trailing half a screen behind it.
     let safe_dt = if dt > 0.001 { dt } else { 0.001 }
-    let vx = clampf((nx - ox) / safe_dt, -900.0, 900.0)
-    let vy = clampf((ny - oy) / safe_dt, -900.0, 900.0)
+    let vx = clampf((nx - ox) / safe_dt, -900.0 * ws, 900.0 * ws)
+    let vy = clampf((ny - oy) / safe_dt, -900.0 * ws, 900.0 * ws)
     let kv = clampf(dt * 16.0, 0.0, 1.0)
     s.wisp_vx += (vx - s.wisp_vx) * kv
     s.wisp_vy += (vy - s.wisp_vy) * kv
@@ -719,6 +721,7 @@ fn update_wisp(mut s: State, dt: f32, aim_x: f32, aim_y: f32, aim_active: bool) 
 }
 
 fn trigger_flare(mut s: State, mut fx: [f32]) {
+    let ws = s.h / 900.0
     let ox = s.wisp_x
     let oy = s.wisp_y
     s.flare_cooldown = FLARE_COOLDOWN
@@ -736,7 +739,7 @@ fn trigger_flare(mut s: State, mut fx: [f32]) {
             let d2 = dx * dx + dy * dy
             if d2 < r2 && d2 > 1.0 {
                 let d = d2.sqrt()
-                let push = (1.0 - d / FLARE_RADIUS) * 150.0
+                let push = (1.0 - d / FLARE_RADIUS) * 150.0 * ws
                 b.vx += dx / d * push
                 b.vy += dy / d * push
                 s.birds[i] = b
@@ -752,19 +755,22 @@ fn trigger_flare(mut s: State, mut fx: [f32]) {
             let dx = hw.x - ox
             let dy = hw.y - oy
             let d = (dx * dx + dy * dy).sqrt() + 0.001
-            if d < FLARE_RADIUS + 45.0 {
+            if d < FLARE_RADIUS + 45.0 * ws {
                 let perfect = hw.state == HAWK_DIVE && d < PERFECT_RADIUS
                 let is_boss = k == 3u64
+                let is_merlin = k == 2u64
                 hw.state = HAWK_STUNNED
                 let esc = if s.run_mode == MODE_ENDLESS {
                     let c = cycle_of(s)
                     if c < 5u32 { c } else { 5u32 }
                 } else { 0u32 }
                 let stun_scale = 1.0 - esc.to_f32() * 0.055
-                hw.timer = (HAWK_STUN + if perfect { 1.15 } else { 0.0 }) * stun_scale + if is_boss { 0.25 } else { 0.0 }
+                let species_scale = if is_merlin { 0.78 } else { 1.0 }
+                hw.timer = (HAWK_STUN + if perfect { 1.15 } else { 0.0 }) * stun_scale * species_scale + if is_boss { 0.25 } else { 0.0 }
                 hw.eaten = 0.0
-                hw.vx += dx / d * if is_boss { 220.0 } else { 260.0 }
-                hw.vy += dy / d * if is_boss { 220.0 } else { 260.0 }
+                let push = if is_boss { 220.0 } else { 260.0 } * ws
+                hw.vx += dx / d * push
+                hw.vy += dy / d * push
                 emit(mut fx, FX_STUN, hw.x, hw.y, d)
                 if perfect {
                     s.perfects += 1u32
@@ -901,13 +907,14 @@ fn step_birds(mut s: State, dt: f32, mut fx: [f32]) {
     if n == 0 {
         return
     }
+    let ws = s.h / 900.0
     let cols = grid_cols(s.w)
     let rows = grid_rows(s.h)
     let cells = cols * rows
     let limit = if cells > GRID_CELLS.to_i32() { GRID_CELLS.to_i32() } else { cells }
-    let base_orbit = orbit_radius(s.count)
+    let base_orbit = orbit_radius(s.count) * ws
     let orbit = base_orbit * (1.0 - 0.36 * s.fold)
-    let swirl_base: f32 = 140.0
+    let swirl_base: f32 = 140.0 * ws
     let t = s.time
     let wx = s.wisp_x
     let wy = s.wisp_y
@@ -916,9 +923,9 @@ fn step_birds(mut s: State, dt: f32, mut fx: [f32]) {
     let fold = s.fold
     let shape_on = s.shape_timer > 0.45 && s.roost_open == 0u32
     let shape_span = fmin3(base_orbit * 3.1, w * 0.42, h * 0.38)
-    let shape_mx = shape_span * 1.08 + 6.0
+    let shape_mx = shape_span * 1.08 + 6.0 * ws
     let shape_cx = clampf(wx, shape_mx, w - shape_mx)
-    let shape_cy = clampf(wy, shape_span * 0.78 + 70.0, h - shape_span * 0.82 - 56.0)
+    let shape_cy = clampf(wy, shape_span * 0.78 + 70.0 * ws, h - shape_span * 0.82 - 56.0 * ws)
     let shape_kind_active = if s.shape_kind == 2u32 { 2u32 } else { 1u32 }
     let roost_on = s.roost_open == 1u32
     let roost_dx = wx - s.roost_x
@@ -927,7 +934,7 @@ fn step_birds(mut s: State, dt: f32, mut fx: [f32]) {
     let roost_lure = roost_on && (roost_dx * roost_dx + roost_dy * roost_dy) < ROOST_LURE * ROOST_LURE
     let local_scale: f32 = if shape_on { 0.32 } else if roost_lure { 0.62 } else { 1.0 }
     let star_speed = (s.wisp_vx * s.wisp_vx + s.wisp_vy * s.wisp_vy).sqrt()
-    let chase = clampf(star_speed * 1.05, 0.0, 420.0)
+    let chase = clampf(star_speed * 1.05, 0.0, 420.0 * ws)
     let lane1 = wind_lane_y(h, t, 1u32)
     let lane2 = wind_lane_y(h, t, 2u32)
     let wind_on = s.wind_strength > 0.01 && roost_on == false && shape_on == false
@@ -937,7 +944,7 @@ fn step_birds(mut s: State, dt: f32, mut fx: [f32]) {
         if b.pad >= 0.5 {
             // Roosted birds wheel in the branches, safe from the hunt.
             let ang = b.seed * std.f32.TAU + t * (1.0 + b.seed * 0.85)
-            let rad = 16.0 + 48.0 * b.seed
+            let rad = (16.0 + 48.0 * b.seed) * ws
             let tx = s.roost_x + ang.cos() * rad
             let ty = s.roost_y + ang.sin() * rad * 0.72
             let k = clampf(dt * 2.4, 0.0, 1.0)
@@ -1024,13 +1031,13 @@ fn step_birds(mut s: State, dt: f32, mut fx: [f32]) {
                 let rdx = s.roost_x - b.x
                 let rdy = s.roost_y - b.y
                 let rd = (rdx * rdx + rdy * rdy).sqrt() + 0.001
-                let pull = 76.0 + clampf(rd * 0.32, 0.0, 106.0)
+                let pull = (76.0 + clampf(rd * 0.32, 0.0, 106.0)) * ws
                 s.wisp_vx * 0.35 + rdx / rd * pull
             } else {
                 let wobble = 1.0 + 0.09 * (t * 0.62 + b.seed * 19.0).sin()
                 let preferred = orbit * (0.48 + 0.88 * b.seed * (1.0 - 0.46 * fold)) * wobble
                 let tangent_speed = (swirl_base + (b.seed - 0.5) * 64.0 + (b.seed * 23.0 - t * 0.35).sin() * 19.0) * (1.0 + 0.30 * fold)
-                let radial_goal = clampf((preferred - d) * 1.22, -84.0 * (1.0 - 0.25 * fold), 48.0)
+                let radial_goal = clampf((preferred - d) * 1.22, -84.0 * ws * (1.0 - 0.25 * fold), 48.0 * ws)
                 ry_out * tangent_speed + rx_out * radial_goal + s.wisp_vx * 0.94
             }
             let desire_y: f32 = if shape_on {
@@ -1040,13 +1047,13 @@ fn step_birds(mut s: State, dt: f32, mut fx: [f32]) {
                 let rdx2 = s.roost_x - b.x
                 let rdy2 = s.roost_y - b.y
                 let rd2 = (rdx2 * rdx2 + rdy2 * rdy2).sqrt() + 0.001
-                let pull2 = 76.0 + clampf(rd2 * 0.32, 0.0, 106.0)
+                let pull2 = (76.0 + clampf(rd2 * 0.32, 0.0, 106.0)) * ws
                 s.wisp_vy * 0.35 + rdy2 / rd2 * pull2
             } else {
                 let wobble2 = 1.0 + 0.09 * (t * 0.62 + b.seed * 19.0).sin()
                 let preferred2 = orbit * (0.48 + 0.88 * b.seed * (1.0 - 0.46 * fold)) * wobble2
                 let tangent2 = (swirl_base + (b.seed - 0.5) * 64.0 + (b.seed * 23.0 - t * 0.35).sin() * 19.0) * (1.0 + 0.30 * fold)
-                let radial2 = clampf((preferred2 - d) * 1.22, -84.0 * (1.0 - 0.25 * fold), 48.0)
+                let radial2 = clampf((preferred2 - d) * 1.22, -84.0 * ws * (1.0 - 0.25 * fold), 48.0 * ws)
                 -rx_out * tangent2 + ry_out * radial2 + s.wisp_vy * 0.94
             }
             let steer_gain: f32 = if shape_on { 2.6 } else if roost_lure { 2.15 } else { 3.7 }
@@ -1054,12 +1061,12 @@ fn step_birds(mut s: State, dt: f32, mut fx: [f32]) {
             let ay_orbit = (desire_y - b.vy) * steer_gain
 
             // A slow moving breeze keeps the ribbon alive.
-            let ax_breeze = (b.y * 0.011 + t * 0.43 + b.seed * 8.0).sin() * 4.5
-            let ay_breeze = (b.x * 0.013 - t * 0.37 + b.seed * 5.0).cos() * 4.5
+            let ax_breeze = (b.y * 0.011 + t * 0.43 + b.seed * 8.0).sin() * 4.5 * ws
+            let ay_breeze = (b.x * 0.013 - t * 0.37 + b.seed * 5.0).cos() * 4.5 * ws
 
             // Soft walls: the edge of the sky turns the flock back.
-            let m = 74.0
-            let top_m = 92.0
+            let m = 74.0 * ws
+            let top_m = 92.0 * ws
             let ax_wall: f32 = if b.x < m { (m - b.x) * 0.085 } else if b.x > w - m { -(b.x - (w - m)) * 0.085 } else { 0.0 }
             let ay_wall: f32 = if b.y < top_m { (top_m - b.y) * 0.085 } else if b.y > h - m { -(b.y - (h - m)) * 0.085 } else { 0.0 }
 
@@ -1074,10 +1081,10 @@ fn step_birds(mut s: State, dt: f32, mut fx: [f32]) {
                     let hdy = b.y - hw.y
                     let hd2 = hdx * hdx + hdy * hdy
                     let boss_pad = if hi == 3u64 { 1.25 } else { 1.0 }
-                    let reach = (if hw.state == HAWK_DIVE { 132.0 } else { 104.0 }) * boss_pad
+                    let reach = (if hw.state == HAWK_DIVE { 132.0 } else { 104.0 }) * boss_pad * ws
                     if hd2 < reach * reach && hd2 > 1.0 {
                         let hd = hd2.sqrt()
-                        let strength = (1.0 - hd / reach) * (if hw.state == HAWK_DIVE { 235.0 } else { 150.0 }) * boss_pad
+                        let strength = (1.0 - hd / reach) * (if hw.state == HAWK_DIVE { 235.0 } else { 150.0 }) * boss_pad * ws
                         ax_hawk += hdx / hd * strength
                         ay_hawk += hdy / hd * strength
                     }
@@ -1091,12 +1098,12 @@ fn step_birds(mut s: State, dt: f32, mut fx: [f32]) {
                 let f2 = 1.0 - (b.y - lane2).abs() / WIND_HALF
                 let c1 = if f1 > 0.0 { f1 * f1 } else { 0.0 }
                 let c2 = if f2 > 0.0 { f2 * f2 } else { 0.0 }
-                (c1 - c2) * s.wind_strength * 270.0
+                (c1 - c2) * s.wind_strength * 270.0 * ws
             } else {
                 0.0
             }
             let ay_wind: f32 = if wind_on {
-                (b.x * 0.012 + t * 1.6 + b.seed * 5.0).sin() * s.wind_strength * 18.0
+                (b.x * 0.012 + t * 1.6 + b.seed * 5.0).sin() * s.wind_strength * 18.0 * ws
             } else {
                 0.0
             }
@@ -1107,9 +1114,9 @@ fn step_birds(mut s: State, dt: f32, mut fx: [f32]) {
             let nvy = b.vy + ay * dt
             let sp = (nvx * nvx + nvy * nvy).sqrt() + 0.0001
             // Fast-moving star, fast-moving flock: starlings can sprint when their guide sweeps.
-            let top = 292.0 + chase + fold * 62.0 + if shape_on { 46.0 } else if d > orbit + 130.0 { 24.0 } else { 0.0 }
+            let top = (292.0 + fold * 62.0 + if shape_on { 46.0 } else if d > orbit + 130.0 * ws { 24.0 } else { 0.0 }) * ws + chase
             let capped = if sp > top { top } else { sp }
-            let floored = if capped < 72.0 { 72.0 } else { capped }
+            let floored = if capped < 72.0 * ws { 72.0 * ws } else { capped }
             let scale = floored / sp
             let bvx = nvx * scale
             let bvy = nvy * scale
@@ -1164,6 +1171,7 @@ fn active_comet_count(s: State) -> u32 {
 }
 
 fn spawn_mote(mut s: State) {
+    let ws = s.h / 900.0
     let slot: i64 = -1
     let m: u64 = 0
     while m < MAX_MOTES {
@@ -1180,7 +1188,7 @@ fn spawn_mote(mut s: State) {
     // Occasional comet: a fast ember that crosses the whole valley and is worth far more.
     if active_comet_count(s) == 0u32 && rnd(mut s) < 0.16 {
         let dir = if rnd(mut s) < 0.5 { 1.0 } else { -1.0 }
-        let sx = if dir > 0.0 { 42.0 } else { s.w - 42.0 }
+        let sx = if dir > 0.0 { 42.0 * ws } else { s.w - 42.0 * ws }
         let sy = rnd_range(mut s, s.h * 0.20, s.h * 0.76)
         s.motes[idx] = Mote {
             x: sx
@@ -1189,8 +1197,8 @@ fn spawn_mote(mut s: State) {
             phase: rnd(mut s) * std.f32.TAU
             age: 0.0
             size: 2.0
-            vx: dir * rnd_range(mut s, 52.0, 78.0)
-            vy: rnd_range(mut s, -9.0, 9.0)
+            vx: dir * rnd_range(mut s, 52.0, 78.0) * ws
+            vy: rnd_range(mut s, -9.0, 9.0) * ws
         }
         s.embers_spawned += 1u32
         return
@@ -1200,10 +1208,10 @@ fn spawn_mote(mut s: State) {
     let pick_x: f32 = s.w * 0.5
     let pick_y: f32 = s.h * 0.5
     let best: f32 = -1.0
-    let low_x = if s.w > 260.0 { 70.0 } else { 28.0 }
-    let high_x = if s.w > 260.0 { s.w - 70.0 } else { s.w - 28.0 }
-    let low_y = if s.h > 360.0 { 112.0 } else { 54.0 }
-    let high_y = if s.h > 360.0 { s.h - 108.0 } else { s.h - 58.0 }
+    let low_x = if s.w > 260.0 * ws { 70.0 * ws } else { 28.0 * ws }
+    let high_x = if s.w > 260.0 * ws { s.w - 70.0 * ws } else { s.w - 28.0 * ws }
+    let low_y = if s.h > 360.0 * ws { 112.0 * ws } else { 54.0 * ws }
+    let high_y = if s.h > 360.0 * ws { s.h - 108.0 * ws } else { s.h - 58.0 * ws }
     let tries: u32 = 0
     while tries < 18u32 {
         let px = rnd_range(mut s, low_x, high_x)
@@ -1211,13 +1219,13 @@ fn spawn_mote(mut s: State) {
         let dx = px - s.wisp_x
         let dy = py - s.wisp_y
         let d = (dx * dx + dy * dy).sqrt()
-        let score = if d < 135.0 { d } else if d > 470.0 { 300.0 } else { 500.0 - (d - 300.0).abs() }
+        let score = if d < 135.0 * ws { d } else if d > 470.0 * ws { 300.0 } else { 500.0 - (d - 300.0 * ws).abs() }
         if score > best {
             best = score
             pick_x = px
             pick_y = py
         }
-        if d > 165.0 && d < 440.0 && tries >= 2u32 {
+        if d > 165.0 * ws && d < 440.0 * ws && tries >= 2u32 {
             pick_x = px
             pick_y = py
             break
@@ -1247,7 +1255,7 @@ fn collect_mote(mut s: State, idx: u64, mut fx: [f32]) {
     let comet = mo.size > 1.5
     if s.phase == PHASE_ATTRACT {
         if s.count < ATTRACT_CAP {
-            add_birds(mut s, if comet { 16u32 } else { 7u32 }, mx, my, 24.0)
+            add_birds(mut s, if comet { 26u32 } else { 12u32 }, mx, my, 26.0)
         }
         emit(mut fx, FX_EMBER, mx, my, 0.0)
         return
@@ -1310,7 +1318,7 @@ fn step_motes(mut s: State, dt: f32, mut fx: [f32]) {
         s.mote_timer -= dt
         if s.mote_timer <= 0.0 {
             let leg = if s.leg < 4u32 { s.leg } else { 4u32 }
-            let cap: u32 = if s.phase == PHASE_ATTRACT { 5u32 } else { 4u32 + leg }
+            let cap: u32 = if s.phase == PHASE_ATTRACT { 8u32 } else { 5u32 + leg }
             if active_mote_count(s) < cap {
                 spawn_mote(mut s)
                 let interval: f32 = if s.phase == PHASE_ATTRACT { 1.35 } else { 2.15 - leg.to_f32() * 0.19 }
@@ -1347,7 +1355,7 @@ fn step_motes(mut s: State, dt: f32, mut fx: [f32]) {
                     if f1 > 0.0 { mo.x += s.wind_strength * 46.0 * f1 * dt }
                     if f2 > 0.0 { mo.x -= s.wind_strength * 46.0 * f2 * dt }
                 }
-                if mo.x < 8.0 || mo.x > s.w - 8.0 || mo.y < 70.0 || mo.y > s.h - 50.0 {
+                if mo.x < 8.0 || mo.x > s.w - 8.0 || mo.y < 84.0 || mo.y > s.h - 60.0 {
                     mo.active = 0.0
                     mo.age = 0.0
                 }
@@ -1357,7 +1365,8 @@ fn step_motes(mut s: State, dt: f32, mut fx: [f32]) {
                 // Only the guiding star gathers light: a resting flock cannot play the game for you.
                 let wdx = s.wisp_x - mo.x
                 let wdy = s.wisp_y - mo.y
-                let wr = if comet { 44.0 } else { 36.0 }
+                let ws = s.h / 900.0
+                let wr = (if comet { 44.0 } else { 36.0 }) * ws
                 if wdx * wdx + wdy * wdy < wr * wr {
                     collect_mote(mut s, m, mut fx)
                 }
@@ -1367,7 +1376,33 @@ fn step_motes(mut s: State, dt: f32, mut fx: [f32]) {
     }
 }
 
-// ── Goshawks ──────────────────────────────────────────────────────────────────────────────────
+// ── Raptors: goshawks, kestrels, merlins and the Warden ──────────────────────────────────────
+// Slots: 0 goshawk, 1 kestrel, 2 merlin, 3 Warden, 4 goshawk, 5 kestrel.
+
+fn hawk_is_kestrel(idx: u64) -> bool {
+    idx == 1u64 || idx == 5u64
+}
+
+fn hawk_is_merlin(idx: u64) -> bool {
+    idx == 2u64
+}
+
+fn hawk_is_warden(idx: u64) -> bool {
+    idx == 3u64
+}
+
+fn regular_target_for(s: State) -> u32 {
+    if s.leg <= 1u32 {
+        1u32
+    } else if s.leg <= 2u32 {
+        3u32
+    } else if s.leg <= 3u32 {
+        4u32
+    } else {
+        let cyc = cycle_of(s)
+        if cyc >= 2u32 { 5u32 } else { 4u32 }
+    }
+}
 
 fn deactivate_hawk(mut s: State, idx: u64) {
     let hw = s.hawks[idx]
@@ -1382,25 +1417,30 @@ fn deactivate_hawk(mut s: State, idx: u64) {
 }
 
 fn spawn_hawk(mut s: State, idx: u64) {
-    let kestrel = idx == 1u64
+    let kestrel = hawk_is_kestrel(idx)
+    let merlin = hawk_is_merlin(idx)
+    let ws = s.h / 900.0
     let side = rnd(mut s)
-    let fx: f32 = if side < 0.25 { -24.0 } else if side < 0.5 { s.w + 24.0 } else { rnd_range(mut s, 40.0, s.w - 40.0) }
-    let fy: f32 = if side >= 0.5 && side < 0.75 { -24.0 } else if side >= 0.75 { s.h + 24.0 } else { rnd_range(mut s, 60.0, s.h - 60.0) }
+    let fx: f32 = if side < 0.25 { -24.0 * ws } else if side < 0.5 { s.w + 24.0 * ws } else { rnd_range(mut s, 40.0 * ws, s.w - 40.0 * ws) }
+    let fy: f32 = if side >= 0.5 && side < 0.75 { -24.0 * ws } else if side >= 0.75 { s.h + 24.0 * ws } else { rnd_range(mut s, 60.0 * ws, s.h - 60.0 * ws) }
     let dx = s.wisp_x - fx
     let dy = s.wisp_y - fy
     let d = (dx * dx + dy * dy).sqrt() + 0.001
-    let timer: f32 = if kestrel {
+    let timer: f32 = if merlin {
+        rnd_range(mut s, 0.65, 1.0)
+    } else if kestrel {
         rnd_range(mut s, 1.0, 1.6)
     } else if s.leg == 1u32 && s.hawk_spawns == 0u32 {
         rnd_range(mut s, 2.5, 3.1)
     } else {
         rnd_range(mut s, 1.3, 1.9)
     }
+    let start_speed: f32 = (if merlin { 170.0 } else if kestrel { 110.0 } else { 130.0 }) * ws
     s.hawks[idx] = Hawk {
         x: fx
         y: fy
-        vx: dx / d * if kestrel { 110.0 } else { 130.0 }
-        vy: dy / d * if kestrel { 110.0 } else { 130.0 }
+        vx: dx / d * start_speed
+        vy: dy / d * start_speed
         state: HAWK_STALK
         timer
         seed: rnd(mut s)
@@ -1410,16 +1450,18 @@ fn spawn_hawk(mut s: State, idx: u64) {
 }
 
 fn spawn_boss(mut s: State, mut fx: [f32]) {
+    let ws = s.h / 900.0
     let bx = s.w * 0.5 + rnd_range(mut s, -s.w * 0.2, s.w * 0.2)
-    let by = -44.0
+    let by = -44.0 * ws
     let dx = s.wisp_x - bx
     let dy = s.wisp_y - by
     let d = (dx * dx + dy * dy).sqrt() + 0.001
+    let speed = 170.0 * ws
     s.hawks[3] = Hawk {
-        x: clampf(bx, 60.0, s.w - 60.0)
+        x: clampf(bx, 60.0 * ws, s.w - 60.0 * ws)
         y: by
-        vx: dx / d * 170.0
-        vy: dy / d * 170.0
+        vx: dx / d * speed
+        vy: dy / d * speed
         state: HAWK_STALK
         timer: 1.25
         seed: rnd(mut s)
@@ -1458,9 +1500,11 @@ fn eat_from_flock(mut s: State, possible: u32, x: f32, y: f32, mut fx: [f32]) ->
     if s.shape_timer > SHAPE_GUARD {
         return false
     }
+    let ws = s.h / 900.0
     let n = s.count.to_u64()
     let best_idx: i64 = -1
-    let best_d2: f32 = 19.0 * 19.0
+    let bite_r = 19.0 * ws
+    let best_d2: f32 = bite_r * bite_r
     let i: u64 = 0
     while i < n {
         let b = s.birds[i]
@@ -1487,19 +1531,20 @@ fn eat_from_flock(mut s: State, possible: u32, x: f32, y: f32, mut fx: [f32]) ->
 }
 
 fn step_hawks(mut s: State, dt: f32, mut fx: [f32]) {
-    // Regular hunters occupy slots 0 (goshawk) and 1 (kestrel); slot 3 is the Warden.
+    let ws = s.h / 900.0
     if s.phase == PHASE_PLAYING {
         s.hawk_timer -= dt
-        let extra_hunter = s.run_mode == MODE_ENDLESS && s.leg >= 4u32
-        let regular_target: u32 = if s.leg == 1u32 { 1u32 } else if extra_hunter { 3u32 } else { 2u32 }
+        let regular_target = regular_target_for(s)
         let active_count: u32 = 0
         let free_slot: i64 = -1
         let kk: u64 = 0
-        while kk < 3u64 {
-            if s.hawks[kk].state > 0.0 {
-                active_count += 1u32
-            } else if free_slot < 0 {
-                free_slot = kk.to_i64()
+        while kk < MAX_HAWKS {
+            if kk != 3u64 {
+                if s.hawks[kk].state > 0.0 {
+                    active_count += 1u32
+                } else if free_slot < 0 {
+                    free_slot = kk.to_i64()
+                }
             }
             kk += 1
         }
@@ -1507,7 +1552,7 @@ fn step_hawks(mut s: State, dt: f32, mut fx: [f32]) {
         let esc_clamped = if esc_c < 5u32 { esc_c } else { 5u32 }
         if active_count < regular_target && s.hawk_timer <= 0.0 && free_slot >= 0 {
             spawn_hawk(mut s, free_slot.to_u64())
-            s.hawk_timer = 5.0 - esc_clamped.to_f32() * 0.35
+            s.hawk_timer = 4.4 - esc_clamped.to_f32() * 0.32
         }
         if boss_leg(s) && s.boss_defeated == 0u32 && s.hawks[3].state <= 0.0 {
             let progress = s.leg_time / s.leg_duration
@@ -1518,112 +1563,131 @@ fn step_hawks(mut s: State, dt: f32, mut fx: [f32]) {
     }
 
     let t = s.time
-    let base_orbit = orbit_radius(s.count)
+    let base_orbit = orbit_radius(s.count) * ws
     let esc_cycle = cycle_of(s)
     let esc_speed_c = if esc_cycle < 6u32 { esc_cycle } else { 6u32 }
     let esc_bite_c = if esc_cycle < 5u32 { esc_cycle } else { 5u32 }
-    let speed_scale = 1.0 + esc_speed_c.to_f32() * 0.05
+    let speed_scale = (1.0 + esc_speed_c.to_f32() * 0.05) * ws
     let pace_scale = 1.0 + esc_bite_c.to_f32() * 0.045
     let k: u64 = 0
     while k < MAX_HAWKS {
-        if k != 2u64 || (s.run_mode == MODE_ENDLESS && s.leg >= 4u32) {
-            let hw = s.hawks[k]
-            if hw.state > 0.0 {
-                let is_k = k == 1u64
-                let is_b = k == 3u64
-                let st = hw.state
-                if st == HAWK_STUNNED {
-                    hw.timer -= dt
-                    let drag = clampf(1.0 - 2.6 * dt, 0.0, 1.0)
-                    hw.vx *= drag
-                    hw.vy *= drag
-                    hw.x += hw.vx * dt
-                    hw.y += hw.vy * dt
-                    if hw.timer <= 0.0 {
-                        hw.state = HAWK_RETREAT
-                        hw.timer = (if is_b { 0.9 } else if is_k { 0.65 } else { 1.0 }) / pace_scale
-                        hw.eaten = 0.0
-                    }
-                    s.hawks[k] = hw
-                } else if st == HAWK_RETREAT {
-                    hw.timer -= dt
-                    let corner_x = if hw.seed < 0.5 { -36.0 } else { s.w + 36.0 }
-                    let corner_y = if hw.seed < 0.25 || (hw.seed >= 0.5 && hw.seed < 0.75) { -36.0 } else { s.h + 36.0 }
-                    let rtop = (if is_b { 320.0 } else if is_k { 300.0 } else { 285.0 }) * speed_scale
-                    let racc = (if is_b { 480.0 } else if is_k { 450.0 } else { 430.0 }) * speed_scale
-                    hw = steer_hawk(mut hw, corner_x, corner_y, rtop, racc, dt)
-                    if s.phase != PHASE_PLAYING {
-                        if hw.timer <= 0.0 || hw.x < -28.0 || hw.x > s.w + 28.0 || hw.y < -28.0 || hw.y > s.h + 28.0 {
-                            deactivate_hawk(mut s, k)
-                        } else {
-                            s.hawks[k] = hw
-                        }
-                    } else if hw.timer <= 0.0 {
-                        if is_b && s.boss_defeated != 0u32 {
-                            deactivate_hawk(mut s, k)
-                        } else {
-                            hw.state = HAWK_STALK
-                            hw.timer = (if is_k { rnd_range(mut s, 0.8, 1.3) } else if is_b { 0.9 } else { rnd_range(mut s, 1.1, 1.8) }) / pace_scale
-                            hw.eaten = 0.0
-                            s.hawks[k] = hw
-                        }
+        let hw = s.hawks[k]
+        if hw.state > 0.0 {
+            let is_k = hawk_is_kestrel(k)
+            let is_m = hawk_is_merlin(k)
+            let is_b = hawk_is_warden(k)
+            let st = hw.state
+            if st == HAWK_STUNNED {
+                hw.timer -= dt
+                let drag = clampf(1.0 - 2.6 * dt, 0.0, 1.0)
+                hw.vx *= drag
+                hw.vy *= drag
+                hw.x += hw.vx * dt
+                hw.y += hw.vy * dt
+                if hw.timer <= 0.0 {
+                    hw.state = HAWK_RETREAT
+                    let rt: f32 = if is_b { 0.9 } else if is_k { 0.65 } else if is_m { 0.5 } else { 1.0 }
+                    hw.timer = rt / pace_scale
+                    hw.eaten = 0.0
+                }
+                s.hawks[k] = hw
+            } else if st == HAWK_RETREAT {
+                hw.timer -= dt
+                let corner_x = if hw.seed < 0.5 { -36.0 * ws } else { s.w + 36.0 * ws }
+                let corner_y = if hw.seed < 0.25 || (hw.seed >= 0.5 && hw.seed < 0.75) { -36.0 * ws } else { s.h + 36.0 * ws }
+                let rtop = (if is_b { 320.0 } else if is_m { 355.0 } else if is_k { 300.0 } else { 285.0 }) * speed_scale
+                let racc = (if is_b { 480.0 } else if is_m { 560.0 } else if is_k { 450.0 } else { 430.0 }) * speed_scale
+                hw = steer_hawk(mut hw, corner_x, corner_y, rtop, racc, dt)
+                if s.phase != PHASE_PLAYING {
+                    if hw.timer <= 0.0 || hw.x < -28.0 * ws || hw.x > s.w + 28.0 * ws || hw.y < -28.0 * ws || hw.y > s.h + 28.0 * ws {
+                        deactivate_hawk(mut s, k)
                     } else {
                         s.hawks[k] = hw
                     }
-                } else {
-                    if st == HAWK_STALK {
-                        hw.timer -= dt
-                        let angle = t * (if is_k { 1.4 } else if is_b { 1.0 } else { 0.82 }) + hw.seed * std.f32.TAU
-                        let rx = base_orbit * 1.25 + if is_k { 75.0 } else if is_b { 150.0 } else { 125.0 }
-                        let ry = base_orbit * 0.88 + if is_k { 55.0 } else if is_b { 95.0 } else { 85.0 }
-                        let tx = clampf(s.wisp_x + angle.cos() * rx, 30.0, s.w - 30.0)
-                        let ty = clampf(s.wisp_y + angle.sin() * ry, 40.0, s.h - 44.0)
-                        let stop = (if is_k { 165.0 } else if is_b { 212.0 } else { 192.0 }) * speed_scale
-                        let sacc = (if is_k { 460.0 } else if is_b { 430.0 } else { 390.0 }) * speed_scale
-                        hw = steer_hawk(mut hw, tx, ty, stop, sacc, dt)
-                        if hw.timer <= 0.0 {
-                            if s.shape_timer > SHAPE_GUARD {
-                                hw.timer = 0.15
-                            } else {
-                                hw.state = HAWK_DIVE
-                                hw.timer = (if is_b { 3.3 } else if is_k { 1.8 } else { 2.7 }) / pace_scale
-                                hw.eaten = 0.0
-                                emit(mut fx, FX_DIVE, hw.x, hw.y, if is_b { 2.0 } else if is_k { 1.0 } else { 0.0 })
-                            }
-                        }
+                } else if hw.timer <= 0.0 {
+                    if is_b && s.boss_defeated != 0u32 {
+                        deactivate_hawk(mut s, k)
                     } else {
-                        // Dive: cut through the heart of the murmur.
-                        hw.timer -= dt
-                        let lead_x = s.wisp_x + (s.time * (if is_k { 1.3 } else { 0.9 })).sin() * if is_k { 22.0 } else { 12.0 }
-                        let lead_y = s.wisp_y + (s.time * (if is_k { 1.0 } else { 0.7 })).cos() * if is_k { 16.0 } else { 10.0 }
-                        let dtop = (if is_b { 365.0 } else if is_k { 300.0 } else { 326.0 }) * speed_scale
-                        let dacc = (if is_b { 720.0 } else if is_k { 760.0 } else { 650.0 }) * speed_scale
-                        hw = steer_hawk(mut hw, lead_x, lead_y, dtop, dacc, dt)
-                        let cap: f32 = (if is_b { 8.5 } else if is_k { 2.5 } else { 6.5 }) + esc_bite_c.to_f32() * 0.7
-                        if s.shape_timer <= 0.45 && hw.eaten < cap && hw.timer > 0.15 {
-                            let hit = eat_from_flock(mut s, k.to_u32(), hw.x, hw.y, mut fx)
-                            if hit {
-                                hw.eaten += 1.0
-                                if is_b && hw.eaten < cap && s.shape_timer <= 0.45 {
-                                    // The Warden takes two in a pass unless the flock is tucked into a shape.
-                                    if eat_from_flock(mut s, k.to_u32(), hw.x, hw.y, mut fx) {
-                                        hw.eaten += 1.0
-                                    }
-                                }
-                                hw.vx *= if is_b { 0.93 } else { 0.88 }
-                                hw.vy *= if is_b { 0.93 } else { 0.88 }
-                            }
+                        hw.state = HAWK_STALK
+                        let st_timer: f32 = if is_m {
+                            rnd_range(mut s, 0.55, 0.95)
+                        } else if is_k {
+                            rnd_range(mut s, 0.8, 1.3)
+                        } else if is_b {
+                            0.9
+                        } else {
+                            rnd_range(mut s, 1.1, 1.8)
                         }
-                        if hw.timer <= 0.0 || hw.eaten >= cap {
-                            hw.state = HAWK_RETREAT
-                            hw.timer = (if is_b { 1.35 } else if is_k { 1.05 } else { 1.25 }) / pace_scale
-                            hw.eaten = 0.0
-                        }
+                        hw.timer = st_timer / pace_scale
+                        hw.eaten = 0.0
+                        s.hawks[k] = hw
                     }
-                    hw.x = clampf(hw.x, -44.0, s.w + 44.0)
-                    hw.y = clampf(hw.y, -44.0, s.h + 44.0)
+                } else {
                     s.hawks[k] = hw
                 }
+            } else {
+                if st == HAWK_STALK {
+                    hw.timer -= dt
+                    let spin: f32 = if is_m { 1.85 } else if is_k { 1.4 } else if is_b { 1.0 } else { 0.82 }
+                    let angle = t * spin + hw.seed * std.f32.TAU
+                    let rxa: f32 = if is_b { 150.0 } else if is_m { 55.0 } else if is_k { 75.0 } else { 125.0 }
+                    let rya: f32 = if is_b { 95.0 } else if is_m { 42.0 } else if is_k { 55.0 } else { 85.0 }
+                    let rx = base_orbit * 1.25 + rxa * ws
+                    let ry = base_orbit * 0.88 + rya * ws
+                    let tx = clampf(s.wisp_x + angle.cos() * rx, 30.0 * ws, s.w - 30.0 * ws)
+                    let ty = clampf(s.wisp_y + angle.sin() * ry, 40.0 * ws, s.h - 44.0 * ws)
+                    let stop = (if is_b { 212.0 } else if is_m { 230.0 } else if is_k { 165.0 } else { 192.0 }) * speed_scale
+                    let sacc = (if is_b { 430.0 } else if is_m { 640.0 } else if is_k { 460.0 } else { 390.0 }) * speed_scale
+                    hw = steer_hawk(mut hw, tx, ty, stop, sacc, dt)
+                    if hw.timer <= 0.0 {
+                        if s.shape_timer > SHAPE_GUARD {
+                            hw.timer = 0.15
+                        } else {
+                            hw.state = HAWK_DIVE
+                            let dive_t: f32 = if is_b { 3.3 } else if is_m { 1.3 } else if is_k { 1.8 } else { 2.7 }
+                            hw.timer = dive_t / pace_scale
+                            hw.eaten = 0.0
+                            let species: f32 = if is_b { 2.0 } else if is_m { 3.0 } else if is_k { 1.0 } else { 0.0 }
+                            emit(mut fx, FX_DIVE, hw.x, hw.y, species)
+                        }
+                    }
+                } else {
+                    // Dive: cut through the heart of the murmur.
+                    hw.timer -= dt
+                    let wob_f: f32 = if is_m { 2.1 } else if is_k { 1.3 } else { 0.9 }
+                    let wob_x: f32 = (if is_m { 38.0 } else if is_k { 22.0 } else { 12.0 }) * ws
+                    let wob_y: f32 = (if is_m { 26.0 } else if is_k { 16.0 } else { 10.0 }) * ws
+                    let lead_x = s.wisp_x + (s.time * wob_f).sin() * wob_x
+                    let lead_y = s.wisp_y + (s.time * wob_f * 0.78).cos() * wob_y
+                    let dtop = (if is_b { 365.0 } else if is_m { 385.0 } else if is_k { 300.0 } else { 326.0 }) * speed_scale
+                    let dacc = (if is_b { 720.0 } else if is_m { 960.0 } else if is_k { 760.0 } else { 650.0 }) * speed_scale
+                    hw = steer_hawk(mut hw, lead_x, lead_y, dtop, dacc, dt)
+                    let cap: f32 = (if is_b { 8.5 } else if is_m { 2.0 } else if is_k { 2.5 } else { 6.5 }) + esc_bite_c.to_f32() * 0.7
+                    if s.shape_timer <= 0.45 && hw.eaten < cap && hw.timer > 0.15 {
+                        let hit = eat_from_flock(mut s, k.to_u32(), hw.x, hw.y, mut fx)
+                        if hit {
+                            hw.eaten += 1.0
+                            if is_b && hw.eaten < cap && s.shape_timer <= 0.45 {
+                                // The Warden takes two in a pass unless the flock is tucked into a shape.
+                                if eat_from_flock(mut s, k.to_u32(), hw.x, hw.y, mut fx) {
+                                    hw.eaten += 1.0
+                                }
+                            }
+                            let drag: f32 = if is_b { 0.93 } else if is_m { 0.91 } else { 0.88 }
+                            hw.vx *= drag
+                            hw.vy *= drag
+                        }
+                    }
+                    if hw.timer <= 0.0 || hw.eaten >= cap {
+                        hw.state = HAWK_RETREAT
+                        let ret_t: f32 = if is_b { 1.35 } else if is_m { 0.82 } else if is_k { 1.05 } else { 1.25 }
+                        hw.timer = ret_t / pace_scale
+                        hw.eaten = 0.0
+                    }
+                }
+                hw.x = clampf(hw.x, -44.0 * ws, s.w + 44.0 * ws)
+                hw.y = clampf(hw.y, -44.0 * ws, s.h + 44.0 * ws)
+                s.hawks[k] = hw
             }
         }
         k += 1
@@ -1860,7 +1924,7 @@ pub fn root(flag: u32) -> u32 {
         let _ = state_bytes()
         let _ = hawk_offset()
         let _ = mote_offset()
-        api_init(mut world, 1u32, 1600.0, 900.0)
+        api_init(mut world, 1u32, 1728.0, 1080.0)
         let _ = api_step(mut world, 0.016, 800.0, 450.0, AIM_ACTIVE | FOLD_REQUEST, mut fx)
         api_read_stats(world, mut stats)
         api_read_focus(world, mut stats)

@@ -2,7 +2,7 @@ namespace vesper
 
 fn test_state(seed: u32) -> State {
     let s = blank_state()
-    world_init(mut s, seed, 1600.0, 900.0)
+    world_init(mut s, seed, 1728.0, 1080.0)
     s
 }
 
@@ -26,14 +26,14 @@ fn count_fx(fx: [f32], kind: f32) -> u32 {
 test "attract mode starts with a living flock and stays in bounds" {
     let s = test_state(7u32)
     assert s.phase == PHASE_ATTRACT
-    assert s.count == 560u32
+    assert s.count == 760u32
     let fx: [f32; 128] = [0.0; 128]
     let i: u32 = 0
     while i < 240u32 {
         let _ = world_step(mut s, 0.016, 0.0, 0.0, 0u32, mut fx)
         i += 1u32
     }
-    assert s.count >= 560u32 && s.count <= ATTRACT_CAP
+    assert s.count >= 760u32 && s.count <= ATTRACT_CAP
     assert s.phase == PHASE_ATTRACT
     let k: u64 = 0
     while k < s.count.to_u64() {
@@ -673,11 +673,10 @@ test "the roost must actually be filled before dawn on leg three" {
     assert count_fx(fx, FX_DEFEAT) == 1u32
 }
 
-test "Long Dusk adds a third hunter and escalates each cycle" {
+test "Long Dusk grows from four regular hunters to five as cycles escalate" {
     let s = test_state(203u32)
     let fx: [f32; 256] = [0.0; 256]
     world_start_mode(mut s, MODE_ENDLESS, mut fx)
-    // Jump to leg four (cycle one, slot zero).
     s.leg = 4u32
     s.leg_time = 0.0
     s.leg_duration = leg_seconds_for(MODE_ENDLESS, 4u32)
@@ -686,14 +685,28 @@ test "Long Dusk adds a third hunter and escalates each cycle" {
     clear_motes(mut s)
     s.mote_timer = 99.0
     let i: u32 = 0
-    while i < 400u32 {
-        let _ = world_step(mut s, 0.033, s.wisp_x, s.wisp_y, 0u32, mut fx)
+    while i < 1400u32 {
+        let _ = world_step(mut s, 0.033, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
         i += 1u32
-        if s.hawks[0].state > 0.0 && s.hawks[1].state > 0.0 && s.hawks[2].state > 0.0 { break }
+        if s.hawks[0].state > 0.0 && s.hawks[1].state > 0.0 && s.hawks[2].state > 0.0 && s.hawks[4].state > 0.0 { break }
     }
     assert s.hawks[0].state > 0.0
     assert s.hawks[1].state > 0.0
     assert s.hawks[2].state > 0.0
+    assert s.hawks[4].state > 0.0
+    assert s.hawks[5].state == HAWK_INACTIVE
+    // Cycle two (leg 7) brings the fifth regular hunter, a second kestrel.
+    s.leg = 7u32
+    s.leg_time = 0.0
+    s.leg_duration = leg_seconds_for(MODE_ENDLESS, 7u32)
+    s.hawk_timer = 0.0
+    let j: u32 = 0
+    while j < 700u32 {
+        let _ = world_step(mut s, 0.033, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+        j += 1u32
+        if s.hawks[5].state > 0.0 { break }
+    }
+    assert s.hawks[5].state > 0.0
 }
 
 test "higher Long Dusk cycles shorten flare stuns" {
@@ -732,4 +745,50 @@ test "the Warden takes two birds in a pass" {
     let before = s.eaten
     let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
     assert s.eaten >= before + 2u32
+}
+
+test "campaign leg two brings a merlin and leg three adds a second goshawk" {
+    let s = test_state(301u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    finish_leg(mut s, mut fx)
+    world_next(mut s, mut fx)
+    clear_motes(mut s)
+    s.mote_timer = 99.0
+    let i: u32 = 0
+    while i < 1400u32 {
+        let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+        i += 1u32
+        if s.hawks[0].state > 0.0 && s.hawks[1].state > 0.0 && s.hawks[2].state > 0.0 { break }
+    }
+    assert s.hawks[0].state > 0.0
+    assert s.hawks[1].state > 0.0
+    assert s.hawks[2].state > 0.0
+    assert s.hawks[4].state == HAWK_INACTIVE
+    finish_leg(mut s, mut fx)
+    world_next(mut s, mut fx)
+    clear_motes(mut s)
+    s.mote_timer = 99.0
+    s.hawk_timer = 0.0
+    let j: u32 = 0
+    while j < 1900u32 {
+        let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+        j += 1u32
+        if s.hawks[0].state > 0.0 && s.hawks[1].state > 0.0 && s.hawks[2].state > 0.0 && s.hawks[4].state > 0.0 { break }
+    }
+    assert s.hawks[4].state > 0.0
+    assert s.hawks[5].state == HAWK_INACTIVE
+}
+
+test "a longer herd cap and fuller flock are available" {
+    let s = test_state(302u32)
+    s.count = MAX_BIRDS.to_u32() - 1u32
+    s.peak = s.count
+    let fx: [f32; 128] = [0.0; 128]
+    s.phase = PHASE_PLAYING
+    s.roost_open = 0u32
+    s.motes[0] = Mote { x: s.wisp_x, y: s.wisp_y, active: 1.0, phase: 0.0, age: 0.0, size: 1.0, vx: 0.0, vy: 0.0 }
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.count == MAX_BIRDS.to_u32()
+    assert MAX_BIRDS == 4800u64
 }

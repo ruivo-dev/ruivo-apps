@@ -1,8 +1,8 @@
 {
-  "when": "2026-12-28T17:32:58.520Z",
+  "when": "2026-12-28T18:07:43.354Z",
   "chrome": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "total": 194,
-  "passed": 194,
+  "total": 195,
+  "passed": 195,
   "failed": 0,
   "failures": [],
   "results": [
@@ -29,7 +29,7 @@
     {
       "name": "desktop: title is alive on attract mode",
       "ok": true,
-      "detail": "flock 560"
+      "detail": "flock 760"
     },
     {
       "name": "desktop: no audio context before the first gesture",
@@ -39,7 +39,7 @@
     {
       "name": "desktop: title fits the viewport",
       "ok": true,
-      "detail": "height 900/900, button 500–554"
+      "detail": "height 900/900, button 482–536"
     },
     {
       "name": "desktop: three mode tabs, campaign selected by default",
@@ -69,7 +69,7 @@
     {
       "name": "desktop: clicking Begin starts leg 1 of the campaign",
       "ok": true,
-      "detail": "leg 1 count 360"
+      "detail": "leg 1 count 420"
     },
     {
       "name": "desktop: audio wakes on the user gesture",
@@ -89,22 +89,22 @@
     {
       "name": "desktop: real mouse movement guides the star",
       "ok": true,
-      "detail": "wisp 864,238"
+      "detail": "wisp 1037,323"
     },
     {
       "name": "desktop: sweeping an ember grows the flock and scores",
       "ok": true,
-      "detail": "embers 1 flock 368 score 60"
+      "detail": "embers 1 flock 434 score 60"
     },
     {
       "name": "desktop: holding Shift folds the flock ribbon and drains breath",
       "ok": true,
-      "detail": "fold 1.00, breath 0.73"
+      "detail": "fold 1.00, breath 0.66"
     },
     {
       "name": "desktop: releasing Shift blooms the flock and refills breath",
       "ok": true,
-      "detail": "fold 0.03, breath 0.83"
+      "detail": "fold 0.03, breath 0.76"
     },
     {
       "name": "desktop: Space fires the flare",
@@ -129,7 +129,7 @@
     {
       "name": "desktop: live resize reflows the world and canvas",
       "ok": true,
-      "detail": "world 1414×900, canvas 1100×700"
+      "detail": "world 1697×1080, canvas 1100×700"
     },
     {
       "name": "desktop: returning to the original size keeps the flight intact",
@@ -159,7 +159,7 @@
     {
       "name": "desktop: How to fly opens in the pause dialog",
       "ok": true,
-      "detail": "8 entries"
+      "detail": "9 entries"
     },
     {
       "name": "desktop: display toggles apply to the page and persist",
@@ -189,17 +189,17 @@
     {
       "name": "desktop: leg 1 reaches the roost",
       "ok": true,
-      "detail": "score 30880, bonus 4450, flock 890"
+      "detail": "score 33305, bonus 6695, flock 1339"
     },
     {
       "name": "desktop: the pilot lands perfect flares",
       "ok": true,
-      "detail": "3 perfect"
+      "detail": "2 perfect"
     },
     {
       "name": "desktop: roost panel presents the leg 1 tally",
       "ok": true,
-      "detail": "The flock holds. +4,450"
+      "detail": "The flock holds. +6,695"
     },
     {
       "name": "desktop: clear panel keeps the primary action on-screen",
@@ -209,42 +209,47 @@
     {
       "name": "desktop: Continue opens leg 2 with the flock carried over",
       "ok": true,
-      "detail": "leg 2, flock 890 (carried 890)"
+      "detail": "leg 2, flock 1339 (carried 1339)"
     },
     {
-      "name": "desktop: leg 2 brings gale wind, rain and a kestrel",
+      "name": "desktop: leg 2 brings gale wind, rain, a kestrel and a merlin",
       "ok": true,
-      "detail": "wind 1, rain 0.94, hunters goshawk+kestrel"
+      "detail": "wind 1, rain 0.94, hunters goshawk+kestrel+merlin"
     },
     {
       "name": "desktop: wind lanes push the guiding star off a straight hold",
       "ok": true,
-      "detail": "lanes 338 / 657"
+      "detail": "lanes 388 / 783"
     },
     {
       "name": "desktop: leg 2 reaches the roost",
       "ok": true,
-      "detail": "score 76190, flock 1462"
+      "detail": "score 89975, flock 2403"
     },
     {
       "name": "desktop: the Warden arrives in the last leg with a two-pip meter",
       "ok": true,
-      "detail": "boss state 1, meter true, hunters goshawk+kestrel+warden"
+      "detail": "boss state 1, meter true, hunters goshawk+kestrel+merlin+warden+goshawk"
+    },
+    {
+      "name": "desktop: leg 3 fields four regular hunters plus the Warden",
+      "ok": true,
+      "detail": "pack 5: goshawk+kestrel+merlin+warden+goshawk"
     },
     {
       "name": "desktop: leg 3 ends in dawn with the roost filled",
       "ok": true,
-      "detail": "score 158285, roosted 1506/1867, t 50.0s"
+      "detail": "score 211015, roosted 2509/3130, t 50.0s"
     },
     {
       "name": "desktop: dawn panel reports the full ledger",
       "ok": true,
-      "detail": "158,285 · 1,880 peak · 164 embers"
+      "detail": "211,015 · 3,130 peak · 166 embers"
     },
     {
       "name": "desktop: best flight is saved and announced",
       "ok": true,
-      "detail": "stored 158285"
+      "detail": "stored 211015"
     },
     {
       "name": "desktop: dawn awards earned medals without handing out the full set",
@@ -254,7 +259,7 @@
     {
       "name": "desktop: medal chips are focusable buttons that reveal their criteria",
       "ok": true,
-      "detail": "{\"count\":5,\"tags\":[\"BUTTON\",\"BUTTON\",\"BUTTON\",\"BUTTON\",\"BUTTON\"],\"before\":true,\"afterFocus\":{\"hidden\":false,\"text\":\"Dawnbringer — Reached the roost at dawn.\",\"firstPressed\":\"true\"},\"afterClick\":{\"hidden\":false,\"text\":\"Cloudherd — Grew the flock to 1,850 starlings.\",\"secondPressed\":\"true\"}}"
+      "detail": "{\"count\":5,\"tags\":[\"BUTTON\",\"BUTTON\",\"BUTTON\",\"BUTTON\",\"BUTTON\"],\"before\":true,\"afterFocus\":{\"hidden\":false,\"text\":\"Dawnbringer — Reached the roost at dawn.\",\"firstPressed\":\"true\"},\"afterClick\":{\"hidden\":false,\"text\":\"Cloudherd — Grew the flock to 3,100 starlings.\",\"secondPressed\":\"true\"}}"
     },
     {
       "name": "desktop: victory offers Fly again, Long Dusk and Back to the ridge",
@@ -274,12 +279,12 @@
     {
       "name": "desktop: Copy result writes a share line to the clipboard",
       "ok": true,
-      "detail": "Vesper · Blue Hour to Dawn — 158,285 points · 1,880 peak flock · Dawnbringer, Cloudherd, Cha"
+      "detail": "Vesper · Blue Hour to Dawn — 211,015 points · 3,130 peak flock · Dawnbringer, Cloudherd, Cha"
     },
     {
       "name": "desktop: Download PNG saves a non-empty image",
       "ok": true,
-      "detail": "vesper-campaign-158285.png · 733 KB"
+      "detail": "vesper-campaign-211015.png · 730 KB"
     },
     {
       "name": "desktop: closing the share card returns focus to the victory panel",
@@ -294,7 +299,7 @@
     {
       "name": "desktop: Long Dusk leg 3 is not victory and hosts the Warden",
       "ok": true,
-      "detail": "phase 2, boss 2, score 150825"
+      "detail": "phase 2, boss 2, score 197046"
     },
     {
       "name": "desktop: Long Dusk continues into leg 5 with Dawn plumage unlocked",
@@ -309,7 +314,7 @@
     {
       "name": "desktop: leaving Long Dusk returns to the title on its best run",
       "ok": true,
-      "detail": "Best run 4 legs · 203,485 · tab 4 legs"
+      "detail": "Best run 4 legs · 286,216 · tab 4 legs"
     },
     {
       "name": "desktop: Daily Dusk tab explains the shared seed",
@@ -324,7 +329,7 @@
     {
       "name": "desktop: Daily Dusk ends in dawn",
       "ok": true,
-      "detail": "score 157590"
+      "detail": "score 224650"
     },
     {
       "name": "desktop: Daily Dusk victory is labelled and awards Daily Star",
@@ -334,12 +339,12 @@
     {
       "name": "desktop: Daily Dusk best is stored for today",
       "ok": true,
-      "detail": "{\"date\":\"2026-12-28\",\"best\":157590,\"seed\":1287056124}"
+      "detail": "{\"date\":\"2026-12-28\",\"best\":224650,\"seed\":1287056124}"
     },
     {
       "name": "desktop: the title shows today's Daily Dusk best",
       "ok": true,
-      "detail": "{\"selected\":\"daily\",\"bestLabel\":\"Best today\",\"best\":\"157,590\",\"bestHidden\":false}"
+      "detail": "{\"selected\":\"daily\",\"bestLabel\":\"Best today\",\"best\":\"224,650\",\"bestHidden\":false}"
     },
     {
       "name": "desktop: Rose and Dawn are unlocked by the campaign and Tide by the later runs",
@@ -354,7 +359,7 @@
     {
       "name": "desktop: arrow keys steer the guiding star",
       "ok": true,
-      "detail": "Δx 276"
+      "detail": "Δx 355"
     },
     {
       "name": "desktop: F also fires the flare",
@@ -364,12 +369,12 @@
     {
       "name": "desktop: a stationary star with no flares ends in nightfall",
       "ok": true,
-      "detail": "ended in defeat, leg 2"
+      "detail": "ended in defeat, leg 3"
     },
     {
       "name": "desktop: nightfall panel explains the loss and keeps the best",
       "ok": true,
-      "detail": "NIGHTFALL · II · LAST LIGHT · score 1,475, best 158,285"
+      "detail": "NIGHTFALL · III · FIRST LIGHT · score 3,785, best 211,015"
     },
     {
       "name": "desktop: defeat panel fits comfortably",
@@ -384,7 +389,7 @@
     {
       "name": "desktop: Back to the ridge returns to the campaign title with the saved best",
       "ok": true,
-      "detail": "Best flight 158,285"
+      "detail": "Best flight 211,015"
     },
     {
       "name": "desktop: console is clean",
@@ -439,7 +444,7 @@
     {
       "name": "phone: a drag steers the star through touch",
       "ok": true,
-      "detail": "wisp 328,476"
+      "detail": "wisp 401,565"
     },
     {
       "name": "phone: releasing a drag does not fire a flare",
@@ -459,17 +464,17 @@
     {
       "name": "phone: holding Fold with a thumb folds the ribbon",
       "ok": true,
-      "detail": "56×56, fold 0.98, breath 0.89"
+      "detail": "56×56, fold 0.98, breath 0.88"
     },
     {
       "name": "phone: releasing Fold lets the ribbon bloom and breath return",
       "ok": true,
-      "detail": "fold 0.04, breath 0.97"
+      "detail": "fold 0.04, breath 0.96"
     },
     {
       "name": "phone: pilot reaches a rich mid-leg state",
       "ok": true,
-      "detail": "embers 28, flock 596, score 12390"
+      "detail": "embers 28, flock 834, score 12390"
     },
     {
       "name": "phone: HUD items stay clear of each other and the screen edges",
@@ -499,7 +504,7 @@
     {
       "name": "phone: leg 3 ends in dawn",
       "ok": true,
-      "detail": "score 165000"
+      "detail": "score 219105"
     },
     {
       "name": "phone: dawn panel fits with six stats, medals and the share link",
@@ -574,7 +579,7 @@
     {
       "name": "reduced motion: the flight still plays with fold, flare and embers",
       "ok": true,
-      "detail": "embers 23, flock 563"
+      "detail": "embers 24, flock 839"
     },
     {
       "name": "reduced motion: console is clean",
@@ -584,7 +589,7 @@
     {
       "name": "perf: desktop 1440×900 · leg II gale, rain and kestrel fits a 60fps budget",
       "ok": true,
-      "detail": "avg 3.98ms (~60fps budget, 251 fps headroom), p95 9.50ms, worst 362.70ms, flock 1125, rain 0.94, quality 1"
+      "detail": "avg 2.28ms (~60fps budget, 438 fps headroom), p95 4.00ms, worst 88.20ms, flock 1977, rain 0.94, quality 1"
     },
     {
       "name": "perf leg2: console is clean",
@@ -594,7 +599,7 @@
     {
       "name": "perf: phone 390×844 @2× · leg I mid-flight fits a 60fps budget",
       "ok": true,
-      "detail": "avg 2.55ms (~60fps budget, 393 fps headroom), p95 5.10ms, worst 506.00ms, flock 606, rain 0.00, quality 1"
+      "detail": "avg 1.97ms (~60fps budget, 508 fps headroom), p95 3.30ms, worst 246.20ms, flock 913, rain 0.00, quality 1"
     },
     {
       "name": "perf leg1: console is clean",
@@ -604,7 +609,7 @@
     {
       "name": "perf: phone 390×844 @2× · leg III rain, Warden and roost fits a 60fps budget",
       "ok": true,
-      "detail": "avg 3.28ms (~60fps budget, 305 fps headroom), p95 9.90ms, worst 97.30ms, flock 1936, rain 0.57, quality 1"
+      "detail": "avg 2.78ms (~60fps budget, 360 fps headroom), p95 5.00ms, worst 31.40ms, flock 3283, rain 0.57, quality 1"
     },
     {
       "name": "perf leg3: console is clean",
@@ -612,14 +617,14 @@
       "detail": "0 errors, 0 warnings"
     },
     {
-      "name": "stress: leg 3 holds a large flock under rain and Warden",
+      "name": "stress: Long Dusk leg 9 reaches a near-capacity flock under rain and Warden",
       "ok": true,
-      "detail": "flock 1810, score 98370, rain 0.57, boss 1"
+      "detail": "flock 4389, score 810926, rain 0.69, boss 1, hunters goshawk+kestrel+merlin+warden+goshawk+kestrel"
     },
     {
-      "name": "stress: still within a 60fps budget with ~2,400 birds, shape, Warden, rain and particles",
+      "name": "stress: still within a 60fps budget with ~4,400 birds, six hunters, Warden, rain and particles",
       "ok": true,
-      "detail": "avg 3.85ms (~260 fps headroom), p95 11.40ms, worst 123.70ms"
+      "detail": "avg 3.47ms (~288 fps headroom), p95 5.40ms, worst 11.60ms, flock 4389"
     },
     {
       "name": "stress: visual quality never had to drop",
@@ -649,7 +654,7 @@
     {
       "name": "gamepad: left stick steers the guiding star",
       "ok": true,
-      "detail": "Δx 354"
+      "detail": "Δx 427"
     },
     {
       "name": "gamepad: A fires the flare in flight",
@@ -724,7 +729,7 @@
     {
       "name": "gamepad: idle flight reaches the defeat overlay",
       "ok": true,
-      "detail": "defeat leg 2"
+      "detail": "defeat leg 3"
     },
     {
       "name": "gamepad: A retries from the defeat overlay",
@@ -739,7 +744,7 @@
     {
       "name": "no-input: desktop 1440×900 seed 3 ends in defeat",
       "ok": true,
-      "detail": "{\"mode\":\"defeat\",\"leg\":2,\"score\":1425,\"embers\":0,\"count\":200}"
+      "detail": "{\"mode\":\"defeat\",\"leg\":3,\"score\":3965,\"embers\":1,\"count\":200}"
     },
     {
       "name": "no-input desktop 1440×900 seed 3: console is clean",
@@ -749,7 +754,7 @@
     {
       "name": "no-input: desktop 1440×900 seed 7 ends in defeat",
       "ok": true,
-      "detail": "{\"mode\":\"defeat\",\"leg\":2,\"score\":1455,\"embers\":0,\"count\":200}"
+      "detail": "{\"mode\":\"defeat\",\"leg\":2,\"score\":1780,\"embers\":0,\"count\":200}"
     },
     {
       "name": "no-input desktop 1440×900 seed 7: console is clean",
@@ -759,7 +764,7 @@
     {
       "name": "no-input: desktop 1440×900 seed 11 ends in defeat",
       "ok": true,
-      "detail": "{\"mode\":\"defeat\",\"leg\":2,\"score\":1415,\"embers\":0,\"count\":200}"
+      "detail": "{\"mode\":\"defeat\",\"leg\":2,\"score\":1715,\"embers\":0,\"count\":200}"
     },
     {
       "name": "no-input desktop 1440×900 seed 11: console is clean",
@@ -769,7 +774,7 @@
     {
       "name": "no-input: desktop 1440×900 seed 19 ends in defeat",
       "ok": true,
-      "detail": "{\"mode\":\"defeat\",\"leg\":2,\"score\":1455,\"embers\":0,\"count\":200}"
+      "detail": "{\"mode\":\"defeat\",\"leg\":2,\"score\":1715,\"embers\":0,\"count\":200}"
     },
     {
       "name": "no-input desktop 1440×900 seed 19: console is clean",
@@ -779,7 +784,7 @@
     {
       "name": "no-input: portrait 390×844 seed 3 ends in defeat",
       "ok": true,
-      "detail": "{\"mode\":\"defeat\",\"leg\":2,\"score\":1450,\"embers\":0,\"count\":200}"
+      "detail": "{\"mode\":\"defeat\",\"leg\":2,\"score\":1730,\"embers\":0,\"count\":200}"
     },
     {
       "name": "no-input portrait 390×844 seed 3: console is clean",
@@ -789,7 +794,7 @@
     {
       "name": "no-input: portrait 390×844 seed 7 ends in defeat",
       "ok": true,
-      "detail": "{\"mode\":\"defeat\",\"leg\":2,\"score\":1465,\"embers\":0,\"count\":200}"
+      "detail": "{\"mode\":\"defeat\",\"leg\":2,\"score\":1750,\"embers\":0,\"count\":200}"
     },
     {
       "name": "no-input portrait 390×844 seed 7: console is clean",
@@ -799,7 +804,7 @@
     {
       "name": "no-input: portrait 390×844 seed 11 ends in defeat",
       "ok": true,
-      "detail": "{\"mode\":\"defeat\",\"leg\":2,\"score\":1415,\"embers\":0,\"count\":200}"
+      "detail": "{\"mode\":\"defeat\",\"leg\":2,\"score\":1680,\"embers\":0,\"count\":200}"
     },
     {
       "name": "no-input portrait 390×844 seed 11: console is clean",
@@ -919,7 +924,7 @@
     {
       "name": "720p: desktop keeps the three-step how-to visible with Start on screen",
       "ok": true,
-      "detail": "{\"howDisplay\":\"grid\",\"howVisibility\":\"visible\",\"howOpacity\":\"1\",\"howTop\":515.75,\"howBottom\":638.875,\"howH\":123.125,\"cols\":3,\"items\":3,\"startTop\":390.984375,\"startBottom\":444.984375,\"startH\":54,\"h1Top\":121.296875,\"h1Bottom\":190.421875,\"innerH\":720,\"scrollW\":1280,\"innerW\":1280}"
+      "detail": "{\"howDisplay\":\"grid\",\"howVisibility\":\"visible\",\"howOpacity\":\"1\",\"howTop\":508.046875,\"howBottom\":646.5625,\"howH\":138.515625,\"cols\":3,\"items\":3,\"startTop\":383.28125,\"startBottom\":437.28125,\"startH\":54,\"h1Top\":113.59375,\"h1Bottom\":182.71875,\"innerH\":720,\"scrollW\":1280,\"innerW\":1280}"
     },
     {
       "name": "720p: console is clean",
@@ -944,7 +949,7 @@
     {
       "name": "roost failure: defeat stats show Starlings aloft, In the branches and 45% needed",
       "ok": true,
-      "detail": "{\"labels\":[\"Starlings aloft\",\"In the branches\",\"Dawn needs\"],\"values\":[\"1,222\",\"0%\",\"45%\"],\"flock\":1222}"
+      "detail": "{\"labels\":[\"Starlings aloft\",\"In the branches\",\"Dawn needs\"],\"values\":[\"2,195\",\"0%\",\"45%\"],\"flock\":2195}"
     },
     {
       "name": "roost failure: console is clean",
@@ -954,7 +959,7 @@
     {
       "name": "cloudherd parity: desktop 1440×900 pilot earns Cloudherd and Tide",
       "ok": true,
-      "detail": "{\"mode\":\"victory\",\"peak\":1924,\"medals\":[\"dawn\",\"cloud\",\"chain\",\"ember\",\"quick\"],\"unlocked\":[\"ember\",\"rose\",\"tide\"]}"
+      "detail": "{\"mode\":\"victory\",\"peak\":3231,\"medals\":[\"dawn\",\"cloud\",\"chain\",\"ember\",\"quick\"],\"unlocked\":[\"ember\",\"rose\",\"tide\"]}"
     },
     {
       "name": "cloudherd desktop 1440×900: console is clean",
@@ -964,7 +969,7 @@
     {
       "name": "cloudherd parity: portrait 390×844 pilot earns Cloudherd and Tide",
       "ok": true,
-      "detail": "{\"mode\":\"victory\",\"peak\":2150,\"medals\":[\"dawn\",\"cloud\",\"chain\",\"ember\",\"quick\"],\"unlocked\":[\"ember\",\"rose\",\"tide\"]}"
+      "detail": "{\"mode\":\"victory\",\"peak\":3603,\"medals\":[\"dawn\",\"cloud\",\"chain\",\"ember\",\"quick\"],\"unlocked\":[\"ember\",\"rose\",\"tide\"]}"
     },
     {
       "name": "cloudherd portrait 390×844: console is clean",

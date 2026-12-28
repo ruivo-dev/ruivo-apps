@@ -390,11 +390,13 @@ void main() {
   float kind = aParams.w;
   vec2 heading = normalize(aVel + vec2(0.0001, 0.0002));
   vec2 side = vec2(-heading.y, heading.x);
-  float flap = kind > 1.5 ? 4.4 : (kind > 0.5 ? 7.4 : 5.6);
+  float warden = step(1.5, kind) * step(kind, 2.5);
+  float merlin = step(2.5, kind);
+  float flap = kind > 2.5 ? 8.6 : (warden > 0.5 ? 4.4 : (kind > 0.5 && merlin < 0.5 ? 7.4 : 5.6));
   float phase = aParams.y * flap + seed * 6.2831;
-  float fold = kind > 1.5 ? (0.64 + 0.36 * (0.5 + 0.5 * cos(phase))) : (0.58 + 0.42 * (0.5 + 0.5 * cos(phase)));
+  float fold = warden > 0.5 ? (0.64 + 0.36 * (0.5 + 0.5 * cos(phase))) : (0.58 + 0.42 * (0.5 + 0.5 * cos(phase)));
   float dive = step(1.5, state) * step(state, 2.5);
-  float scale = kind > 1.5 ? 1.58 : (kind > 0.5 ? 0.86 : 1.0);
+  float scale = warden > 0.5 ? 1.58 : (merlin > 0.5 ? 0.72 : (kind > 0.5 ? 0.86 : 1.0));
   float size = uSize * scale * (0.90 + 0.20 * seed);
   float along = aCorner.x * size * 1.34;
   float across = aCorner.y * size * 1.10 * fold * (1.0 - 0.10 * dive);
@@ -446,23 +448,25 @@ void main() {
   float halo = pow(clamp(shape, 0.0, 1.0), 2.0) * 0.30;
 
   // ember-bright eyes and a warm edge where the last light catches the feathers
-  float eyeS = kind > 1.5 ? 1.35 : 1.0;
+  float warden = step(1.5, kind) * step(kind, 2.5);
+  float merlin = step(2.5, kind);
+  float eyeS = warden > 0.5 ? 1.35 : 1.0;
   float eye1 = smoothstep(0.075 * eyeS, 0.02, length(vec2(p.x - 0.58, p.y - 0.13 * eyeS)));
   float eye2 = smoothstep(0.075 * eyeS, 0.02, length(vec2(p.x - 0.58, p.y + 0.13 * eyeS)));
   float eyes = max(eye1, eye2);
   float eyeGlow = exp(-length(vec2((p.x - 0.58) * 0.7, p.y)) * (11.0 / eyeS)) * 0.45;
 
-  vec3 shadow = kind > 1.5 ? vec3(0.050, 0.026, 0.090) : (kind > 0.5 ? vec3(0.16, 0.080, 0.060) : vec3(0.085, 0.050, 0.108));
-  vec3 ember = kind > 1.5 ? vec3(0.78, 0.34, 1.0) : (kind > 0.5 ? vec3(1.0, 0.62, 0.28) : vec3(1.0, 0.36, 0.26));
-  vec3 hot = kind > 1.5 ? vec3(1.0, 0.72, 0.42) : (kind > 0.5 ? vec3(1.0, 0.86, 0.55) : vec3(1.0, 0.78, 0.46));
-  float pulse = 0.82 + 0.18 * sin(uTime * (kind > 1.5 ? 4.0 : 7.0) + vParams.y * 30.0);
-  float haloK = kind > 1.5 ? 1.8 : (kind > 0.5 ? 0.75 : 1.0);
+  vec3 shadow = warden > 0.5 ? vec3(0.050, 0.026, 0.090) : (merlin > 0.5 ? vec3(0.050, 0.105, 0.160) : (kind > 0.5 ? vec3(0.16, 0.080, 0.060) : vec3(0.085, 0.050, 0.108)));
+  vec3 ember = warden > 0.5 ? vec3(0.78, 0.34, 1.0) : (merlin > 0.5 ? vec3(0.42, 0.84, 1.0) : (kind > 0.5 ? vec3(1.0, 0.62, 0.28) : vec3(1.0, 0.36, 0.26)));
+  vec3 hot = warden > 0.5 ? vec3(1.0, 0.72, 0.42) : (merlin > 0.5 ? vec3(0.84, 0.97, 1.0) : (kind > 0.5 ? vec3(1.0, 0.86, 0.55) : vec3(1.0, 0.78, 0.46)));
+  float pulse = 0.82 + 0.18 * sin(uTime * (warden > 0.5 ? 4.0 : (merlin > 0.5 ? 9.0 : 7.0)) + vParams.y * 30.0);
+  float haloK = warden > 0.5 ? 1.8 : (merlin > 0.5 ? 0.9 : (kind > 0.5 ? 0.75 : 1.0));
 
   vec3 col = mix(mix(ember, hot, rim * 0.7), shadow, inside * 0.90);
   col += ember * (halo * 0.50 * haloK + eyeGlow * pulse) * (1.0 - inside * 0.3);
   col = mix(col, hot, eyes * (0.75 + 0.25 * pulse));
   float alpha = inside * 0.97 + rim * 0.50 + halo * 0.55 * haloK * (1.0 - inside) + eyeGlow * 0.18;
-  if (kind > 1.5) {
+  if (warden > 0.5) {
     // Warden: a thin crown line and violet breath around the eyes
     float brow = smoothstep(0.028, 0.0, abs(p.x - 0.42 - vParams.y * 0.02)) * smoothstep(0.30, 0.05, abs(p.y)) * (1.0 - inside * 0.4);
     col += ember * brow * 0.55 * pulse;
@@ -692,12 +696,12 @@ export function createRenderer(canvas) {
 
   const birdBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, birdBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, 2400 * 32, gl.DYNAMIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, 4800 * 32, gl.DYNAMIC_DRAW);
   const birdVao = makeBirdVao(birdBuf);
 
   const hawkBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, hawkBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, 4 * 32, gl.DYNAMIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, 6 * 32, gl.DYNAMIC_DRAW);
   const hawkVao = makeBirdVao(hawkBuf);
 
   // ── sprite instances
@@ -748,7 +752,7 @@ export function createRenderer(canvas) {
   gl.disable(gl.CULL_FACE);
   gl.clearColor(0.02, 0.025, 0.07, 1);
 
-  const hawkInstances = new Float32Array(4 * 8);
+  const hawkInstances = new Float32Array(6 * 8);
 
   function setSize(nextW, nextH, nextWorldW, nextWorldH, dpr) {
     width = Math.max(1, Math.round(nextW));
@@ -813,7 +817,7 @@ export function createRenderer(canvas) {
       gl.bindVertexArray(birdVao);
       const pl = scene.plumage || { warm: [1.0, 0.60, 0.26], hot: [1.0, 0.87, 0.60], coral: [1.0, 0.34, 0.20] };
       gl.uniform2f(bird.u.uWorld, worldW, worldH);
-      gl.uniform1f(bird.u.uSize, 12.8);
+      gl.uniform1f(bird.u.uSize, 13.4);
       gl.uniform3f(bird.u.uWarm, pl.warm[0], pl.warm[1], pl.warm[2]);
       gl.uniform3f(bird.u.uHot, pl.hot[0], pl.hot[1], pl.hot[2]);
       gl.uniform3f(bird.u.uCoral, pl.coral[0], pl.coral[1], pl.coral[2]);
@@ -830,7 +834,7 @@ export function createRenderer(canvas) {
       gl.useProgram(hawk.p);
       gl.bindVertexArray(hawkVao);
       gl.uniform2f(hawk.u.uWorld, worldW, worldH);
-      gl.uniform1f(hawk.u.uSize, 17.5);
+      gl.uniform1f(hawk.u.uSize, 18.8);
       gl.uniform1f(hawk.u.uTime, scene.time);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, hawkCount);
     }
@@ -872,7 +876,7 @@ export function createRenderer(canvas) {
         hawkInstances[o + 4] = state;
         hawkInstances[o + 5] = time;
         hawkInstances[o + 6] = seed;
-        hawkInstances[o + 7] = i === 1 ? 1 : i === 3 ? 2 : 0;
+        hawkInstances[o + 7] = i === 1 || i === 5 ? 1 : i === 2 ? 3 : i === 3 ? 2 : 0;
         n++;
       }
       return n;

@@ -10,11 +10,16 @@ const LEG_ROMAN = ['I', 'II', 'III'];
 const MODE_KEYS = { campaign: 0, endless: 1, daily: 2 };
 const MODE_CYCLE = ['campaign', 'daily', 'endless'];
 const FLARE_COOLDOWN = 5.0;
-const FLARE_RADIUS = 235.0;
-const PERFECT_RADIUS = 148.0;
-const MAX_BIRDS = 2400;
-const CLOUDHERD_PEAK = 1850;
-const MAX_SPRITES = 1100;
+const FLARE_RADIUS = 282.0;
+const PERFECT_RADIUS = 178.0;
+const MAX_BIRDS = 4800;
+const MAX_HAWKS = 6;
+const MAX_MOTES = 12;
+const WORLD_H = 1080;
+const WORLD_MIN_ASPECT = 0.36;
+const WORLD_MAX_ASPECT = 3.2;
+const CLOUDHERD_PEAK = 3100;
+const MAX_SPRITES = 1400;
 const SPRITE_STRIDE = 14;
 const FX = {
   EMBER: 1, EATEN: 2, FLARE: 3, STUN: 4, LEG_CLEAR: 5, DEFEAT: 6, VICTORY: 7, DIVE: 8, LEG_START: 9,
@@ -25,10 +30,11 @@ const FOLD_FLAG = 8;
 const PLUMAGES = {
   ember: { name: 'Ember', unlock: 'Default plumage', swatch: '#ffb45a', warm: [1.0, 0.60, 0.26], hot: [1.0, 0.87, 0.60], coral: [1.0, 0.34, 0.20] },
   rose: { name: 'Rose', unlock: 'Reach dawn once', swatch: '#ff8fa3', warm: [1.0, 0.55, 0.48], hot: [1.0, 0.86, 0.80], coral: [0.96, 0.30, 0.44] },
-  tide: { name: 'Tide', unlock: 'Grow the flock to 1,850', swatch: '#69e0d0', warm: [0.42, 0.84, 0.86], hot: [0.88, 0.98, 0.96], coral: [0.30, 0.60, 0.92] },
+  tide: { name: 'Tide', unlock: 'Grow the flock to 3,100', swatch: '#69e0d0', warm: [0.42, 0.84, 0.86], hot: [0.88, 0.98, 0.96], coral: [0.30, 0.60, 0.92] },
   dawn: { name: 'Dawn', unlock: 'Keep flying for 4 legs in Long Dusk', swatch: '#ffe6a0', warm: [1.0, 0.78, 0.46], hot: [1.0, 0.97, 0.84], coral: [1.0, 0.52, 0.34] },
 };
 const PLUMAGE_ORDER = ['ember', 'rose', 'tide', 'dawn'];
+function hawkSpecies(i) { return i === 1 || i === 5 ? 'kestrel' : i === 2 ? 'merlin' : i === 3 ? 'warden' : 'goshawk'; }
 
 const params = new URLSearchParams(location.search);
 const queryNumber = (key, fallback) => {
@@ -160,8 +166,8 @@ const coarsePointerQuery = window.matchMedia('(hover: none), (pointer: coarse)')
 const S = {
   mode: 'loading',
   pausedFrom: null,
-  worldW: 1600,
-  worldH: 900,
+  worldW: 1728,
+  worldH: 1080,
   cssW: 1,
   cssH: 1,
   quality: 1.0,
@@ -260,7 +266,7 @@ const VFX = {
   particles: [],
   rings: [],
   wispTrail: [],
-  hawkTrails: [[], [], [], []],
+  hawkTrails: [[], [], [], [], [], []],
   ambient: [],
   lastTrailAt: 0,
   lastWindAt: 0,
@@ -622,14 +628,14 @@ async function loadSim() {
     e, stateBytes, statePtr, fxPtr, fxFloats, statsPtr, focusPtr, hawkOffset, moteOffset,
     focus: new Float32Array(e.memory.buffer, focusPtr, 2),
     birds: new Float32Array(e.memory.buffer, statePtr, MAX_BIRDS * 8),
-    hawks: new Float32Array(e.memory.buffer, statePtr + hawkOffset, 4 * 8),
-    motes: new Float32Array(e.memory.buffer, statePtr + moteOffset, 8 * 8),
+    hawks: new Float32Array(e.memory.buffer, statePtr + hawkOffset, MAX_HAWKS * 8),
+    motes: new Float32Array(e.memory.buffer, statePtr + moteOffset, MAX_MOTES * 8),
     fx: new Float32Array(e.memory.buffer, fxPtr, fxFloats),
     stats: new Float32Array(e.memory.buffer, statsPtr, 32),
     refreshViews() {
       this.birds = new Float32Array(e.memory.buffer, statePtr, MAX_BIRDS * 8);
-      this.hawks = new Float32Array(e.memory.buffer, statePtr + hawkOffset, 4 * 8);
-      this.motes = new Float32Array(e.memory.buffer, statePtr + moteOffset, 8 * 8);
+      this.hawks = new Float32Array(e.memory.buffer, statePtr + hawkOffset, MAX_HAWKS * 8);
+      this.motes = new Float32Array(e.memory.buffer, statePtr + moteOffset, MAX_MOTES * 8);
       this.fx = new Float32Array(e.memory.buffer, fxPtr, fxFloats);
       this.stats = new Float32Array(e.memory.buffer, statsPtr, 32);
       this.focus = new Float32Array(e.memory.buffer, focusPtr, 2);
@@ -1021,6 +1027,7 @@ function computeMedals(summary) {
   const list = [];
   if (victory) list.push({ id: 'dawn', name: 'Dawnbringer', detail: 'Reached the roost at dawn.' });
   if (peak >= CLOUDHERD_PEAK) list.push({ id: 'cloud', name: 'Cloudherd', detail: `Grew the flock to ${fmt(CLOUDHERD_PEAK)} starlings.` });
+  if (peak >= 4000) list.push({ id: 'sky', name: 'Skybreaker', detail: 'Grew the flock to 4,000 starlings.' });
   if (embers >= 100) list.push({ id: 'chain', name: 'Chainkeeper', detail: 'Gathered 100 embers in one flight.' });
   if (spawned >= 12 && embers / spawned >= 0.92) list.push({ id: 'ember', name: 'Emberheart', detail: 'Caught at least 92% of the embers that appeared.' });
   if (perfects >= 8) list.push({ id: 'quick', name: 'Quick Hands', detail: 'Landed 8 perfect flares.' });
@@ -1365,7 +1372,7 @@ function processEvents(count) {
           if (combo >= 4) VFX.flareBoost = Math.max(VFX.flareBoost, 0.35);
           if (!S.tutorialFlags.ember && (S.runMode === 'campaign' || S.runMode === 'daily') && (S.stats[1] | 0) === 1) {
             S.tutorialFlags.ember = true;
-            if (S.hintUntil < S.clock + 1.0) setHint(S.coarse ? 'Each ember adds 8 starlings — chain them for more' : 'Each ember adds 8 starlings — chain them for more', 4.0);
+            if (S.hintUntil < S.clock + 1.0) setHint(S.coarse ? 'Each ember adds 14 starlings — chain them for more' : 'Each ember adds 14 starlings — chain them for more', 4.0);
           }
         } else if (S.mode === 'title') {
           for (let k = 0; k < 4; k++) {
@@ -1431,6 +1438,7 @@ function processEvents(count) {
         if (audio && playing) audio.dive();
         if (playing) {
           if (species === 2) showHawkAlert('The Warden dives — flare!', 'warden', 1900);
+          else if (species === 3) showHawkAlert('Merlin stoops — quick!', 'merlin', 1300);
           else if (species === 1) showHawkAlert('Kestrel stoops — flare!', 'kestrel', 1400);
           else showHawkAlert('Goshawk diving — flare!', '', 1500);
           if (S.clock - S.lastDiveHint > 9) {
@@ -2500,19 +2508,20 @@ function updateVisuals(dt) {
     if (p.age > 0.55) VFX.wispTrail.splice(i, 1);
   }
 
-  // hawk trails: red for goshawks, amber for kestrels, violet for the Warden
+  // hawk trails: red for goshawks, amber for kestrels, ice for merlins, violet for the Warden
   const hawks = S.sim ? S.sim.hawks : null;
   if (hawks) {
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < MAX_HAWKS; i++) {
       const state = hawks[i * 8 + 4];
       const trail = VFX.hawkTrails[i];
       if (state > 0.5) {
+        const spec = hawkSpecies(i);
         trail.push({ x: hawks[i * 8], y: hawks[i * 8 + 1], age: 0, state, idx: i });
-        const cap = i === 3 ? 18 : 12;
+        const cap = spec === 'warden' ? 18 : spec === 'merlin' ? 8 : 12;
         if (trail.length > cap) trail.shift();
-        const rate = i === 3 ? 42 : 26;
+        const rate = spec === 'warden' ? 42 : spec === 'merlin' ? 32 : 26;
         if (state === 2 && Math.random() < dtC * rate) {
-          const col = i === 3 ? [0.72, 0.40, 1.0] : i === 1 ? [1.0, 0.60, 0.28] : COLORS.crimson;
+          const col = spec === 'warden' ? [0.72, 0.40, 1.0] : spec === 'merlin' ? [0.52, 0.86, 1.0] : spec === 'kestrel' ? [1.0, 0.60, 0.28] : COLORS.crimson;
           spawnParticle({
             x: hawks[i * 8] + rnd(-7, 7), y: hawks[i * 8 + 1] + rnd(-7, 7),
             vx: -hawks[i * 8 + 2] * 0.12 + rnd(-20, 20), vy: -hawks[i * 8 + 3] * 0.12 + rnd(-20, 20),
@@ -2567,7 +2576,7 @@ function updateVisuals(dt) {
   if (S.audio && S.audio.ready && !S.fastForwarding) {
     S.audioFrame++;
     if (S.audioFrame % 6 === 0) {
-      const flockNorm = playingLike ? clamp((s[4] || 0) / 2400, 0, 1) : 0.2;
+      const flockNorm = playingLike ? clamp((s[4] || 0) / MAX_BIRDS, 0, 1) : 0.2;
       S.audio.setIntensity({
         flock: flockNorm,
         fold: clamp(s[23] || 0, 0, 1),
@@ -2639,7 +2648,7 @@ function buildSprites() {
 
   // embers and comets on the field
   const motes = sim.motes;
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < MAX_MOTES; i++) {
     const o = i * 8;
     if (motes[o + 2] < 0.5) continue;
     const phase = motes[o + 3];
@@ -2693,14 +2702,15 @@ function buildSprites() {
   }
 
   // hawk trails: a wake behind each hunter
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < MAX_HAWKS; i++) {
     const trail = VFX.hawkTrails[i];
-    const col = i === 3 ? [0.72, 0.38, 1.0] : i === 1 ? [1.0, 0.58, 0.26] : [1.0, 0.32, 0.24];
-    const baseSize = i === 3 ? 26 : i === 1 ? 12 : 15;
+    const spec = hawkSpecies(i);
+    const col = spec === 'warden' ? [0.72, 0.38, 1.0] : spec === 'merlin' ? [0.50, 0.84, 1.0] : spec === 'kestrel' ? [1.0, 0.58, 0.26] : [1.0, 0.32, 0.24];
+    const baseSize = spec === 'warden' ? 28 : spec === 'merlin' ? 10 : spec === 'kestrel' ? 12 : 16;
     for (let k = 0; k < trail.length; k++) {
       const p = trail[k];
       const q = clamp(p.age / 0.34, 0, 1);
-      const alpha = (1 - q) * (p.state === 2 ? 0.30 : 0.18) * (i === 3 ? 1.25 : 1);
+      const alpha = (1 - q) * (p.state === 2 ? 0.30 : 0.18) * (spec === 'warden' ? 1.25 : 1);
       pushSprite(p.x, p.y, col[0], col[1], col[2], alpha, baseSize - q * baseSize * 0.55, 0, 0, 1, 0);
     }
   }
@@ -2766,7 +2776,7 @@ function sceneForRender() {
 function renderFrame() {
   const scene = sceneForRender();
   if (S.sim && S.renderer) {
-    scene.hawkCount = S.renderer.uploadHawks(S.sim.hawks, 4, S.clock);
+    scene.hawkCount = S.renderer.uploadHawks(S.sim.hawks, MAX_HAWKS, S.clock);
   }
   buildSprites();
   scene.spriteCount = spriteCount;
@@ -2779,9 +2789,9 @@ function measure(force = false) {
   const stage = el.stage;
   const cw = Math.max(1, stage.clientWidth || window.innerWidth);
   const ch = Math.max(1, stage.clientHeight || window.innerHeight);
-  const aspect = clamp(cw / ch, 0.4, 2.8);
-  const nw = 900 * aspect;
-  const nh = 900;
+  const aspect = clamp(cw / ch, WORLD_MIN_ASPECT, WORLD_MAX_ASPECT);
+  const nw = WORLD_H * aspect;
+  const nh = WORLD_H;
   const sizeChanged = Math.abs(cw - S.cssW) > 0.5 || Math.abs(ch - S.cssH) > 0.5;
   const worldChanged = force || Math.abs(nw - S.worldW) > 0.01 || Math.abs(nh - S.worldH) > 0.01;
   if (!sizeChanged && !worldChanged && !force) return;
@@ -2925,8 +2935,8 @@ async function boot() {
   // geometry first, so Wasm initializes at the right world size
   S.cssW = Math.max(1, el.stage.clientWidth || window.innerWidth);
   S.cssH = Math.max(1, el.stage.clientHeight || window.innerHeight);
-  S.worldW = 900 * clamp(S.cssW / S.cssH, 0.4, 2.8);
-  S.worldH = 900;
+  S.worldW = WORLD_H * clamp(S.cssW / S.cssH, WORLD_MIN_ASPECT, WORLD_MAX_ASPECT);
+  S.worldH = WORLD_H;
   S.aimX = S.worldW * 0.5;
   S.aimY = S.worldH * 0.47;
   S.lastWispX = S.aimX;
@@ -2993,7 +3003,7 @@ function installDebugApi() {
       const out = [];
       if (S.sim) {
         const m = S.sim.motes;
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < MAX_MOTES; i++) {
           if (m[i * 8 + 2] > 0.5) out.push({ x: m[i * 8], y: m[i * 8 + 1], age: m[i * 8 + 4], size: m[i * 8 + 5], comet: m[i * 8 + 5] > 1.5, vx: m[i * 8 + 6], vy: m[i * 8 + 7] });
         }
       }
@@ -3003,9 +3013,9 @@ function installDebugApi() {
       const out = [];
       if (S.sim) {
         const h = S.sim.hawks;
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < MAX_HAWKS; i++) {
           if (h[i * 8 + 4] > 0.5) out.push({
-            index: i, species: i === 1 ? 'kestrel' : i === 3 ? 'warden' : 'goshawk',
+            index: i, species: hawkSpecies(i),
             x: h[i * 8], y: h[i * 8 + 1], state: h[i * 8 + 4], timer: h[i * 8 + 5],
           });
         }

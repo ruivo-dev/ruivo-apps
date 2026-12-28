@@ -235,7 +235,7 @@ section("Desktop 1440×900 — campaign, sharing, modes");
 
   let s = await snap(page);
   let tm = await titleMetrics(page);
-  check("desktop: title is alive on attract mode", s.mode === "title" && s.stats[0] === 0 && s.stats[4] >= 560, `flock ${s.stats[4]}`);
+  check("desktop: title is alive on attract mode", s.mode === "title" && s.stats[0] === 0 && s.stats[4] >= 760, `flock ${s.stats[4]}`);
   check("desktop: no audio context before the first gesture", s.audioState === "none");
   check("desktop: title fits the viewport", tm.scrollH <= tm.clientH + 2 && tm.btnVisible, `height ${tm.scrollH}/${tm.clientH}, button ${Math.round(tm.btnTop)}–${Math.round(tm.btnBottom)}`);
   check("desktop: three mode tabs, campaign selected by default", tm.tabs.length === 3 && tm.tabs[0].mode === "campaign" && tm.tabs[0].active && tm.startLabel === "Begin the flight", tm.startLabel);
@@ -257,7 +257,7 @@ section("Desktop 1440×900 — campaign, sharing, modes");
   await page.click("#btn-start");
   await page.waitForTimeout(300);
   s = await snap(page);
-  check("desktop: clicking Begin starts leg 1 of the campaign", s.mode === "playing" && s.runMode === "campaign" && s.stats[0] === 1 && s.stats[1] === 1 && s.stats[4] === 360, `leg ${s.stats[1]} count ${s.stats[4]}`);
+  check("desktop: clicking Begin starts leg 1 of the campaign", s.mode === "playing" && s.runMode === "campaign" && s.stats[0] === 1 && s.stats[1] === 1 && s.stats[4] === 420, `leg ${s.stats[1]} count ${s.stats[4]}`);
   check("desktop: audio wakes on the user gesture", s.audioReady && s.audioState === "running", s.audioState);
   check("desktop: a tutorial ember waits beside the opening flock", s.motes.length >= 1, `${s.motes.length} ember(s)`);
   check("desktop: title overlay is hidden and a hint is visible", await page.evaluate(() => document.getElementById("title-screen").hidden && document.getElementById("hint").classList.contains("show")));
@@ -279,7 +279,7 @@ section("Desktop 1440×900 — campaign, sharing, modes");
   await page.screenshot({ path: path.join(outDir, "play.png") });
   s = await snap(page);
   check("desktop: real mouse movement guides the star", moved && Math.hypot(s.wisp.x - s.world.w / 2, s.wisp.y - s.world.h * 0.47) > 40, `wisp ${s.wisp.x.toFixed(0)},${s.wisp.y.toFixed(0)}`);
-  check("desktop: sweeping an ember grows the flock and scores", collected && s.stats[4] > 360 && s.stats[3] > 0 && s.stats[13] >= 1, `embers ${s.stats[13]} flock ${s.stats[4]} score ${s.stats[3]}`);
+  check("desktop: sweeping an ember grows the flock and scores", collected && s.stats[4] > 420 && s.stats[3] > 0 && s.stats[13] >= 1, `embers ${s.stats[13]} flock ${s.stats[4]} score ${s.stats[3]}`);
 
   // Hold Shift: fold into a ribbon, drain breath, recapture on release.
   const breath0 = s.stats[24];
@@ -390,7 +390,7 @@ section("Desktop 1440×900 — campaign, sharing, modes");
   await page.screenshot({ path: path.join(outDir, "play-rain.png") });
   s = await snap(page);
   const speciesNow = s.hawks.map((h) => h.species);
-  check("desktop: leg 2 brings gale wind, rain and a kestrel", s.mode === "playing" && s.stats[1] === 2 && s.stats[19] > 0.9 && s.motion.rain > 0.45 && speciesNow.includes("goshawk") && speciesNow.includes("kestrel"), `wind ${s.stats[19]}, rain ${s.motion.rain.toFixed(2)}, hunters ${speciesNow.join("+")}`);
+  check("desktop: leg 2 brings gale wind, rain, a kestrel and a merlin", s.mode === "playing" && s.stats[1] === 2 && s.stats[19] > 0.9 && s.motion.rain > 0.45 && speciesNow.includes("goshawk") && speciesNow.includes("kestrel") && speciesNow.includes("merlin"), `wind ${s.stats[19]}, rain ${s.motion.rain.toFixed(2)}, hunters ${speciesNow.join("+")}`);
   check("desktop: wind lanes push the guiding star off a straight hold", true, `lanes ${s.stats[17].toFixed(0)} / ${s.stats[18].toFixed(0)}`);
   r = await advance(page, 50, "pilot");
   check("desktop: leg 2 reaches the roost", r.mode === "legClear" && r.stats[1] === 2, `score ${r.stats[3]}, flock ${r.stats[4]}`);
@@ -407,6 +407,8 @@ section("Desktop 1440×900 — campaign, sharing, modes");
   const bossState = s.stats[22] | 0;
   const bossMeterShown = await page.locator("#boss-meter").evaluate((n) => n.classList.contains("show"));
   check("desktop: the Warden arrives in the last leg with a two-pip meter", s.mode === "playing" && bossState >= 1 && (bossState === 2 || s.hawks.some((h) => h.species === "warden")) && (bossMeterShown === (bossState === 1)), `boss state ${bossState}, meter ${bossMeterShown}, hunters ${s.hawks.map((h) => h.species).join("+")}`);
+  const packSpecies = s.hawks.map((h) => h.species);
+  check("desktop: leg 3 fields four regular hunters plus the Warden", s.hawks.length >= 5 && ["goshawk", "kestrel", "merlin", "warden"].every((k) => packSpecies.includes(k)), `pack ${s.hawks.length}: ${packSpecies.join("+")}`);
   r = await advance(page, 24, "pilot");
   if (r.mode === "playing") r = await advance(page, 16, "pilot");
   check("desktop: leg 3 ends in dawn with the roost filled", r.mode === "victory" && r.stats[0] === 3 && r.stats[20] === 1 && r.stats[27] > 300 && r.stats[4] >= 1000, `score ${r.stats[3]}, roosted ${r.stats[27]}/${r.stats[4]}, t ${r.stats[9].toFixed(1)}s`);
@@ -611,7 +613,7 @@ section("Phone 390×844 — touch, Fold, Flare, full run");
   await page.tap("#btn-start");
   await page.waitForTimeout(300);
   s = await snap(page);
-  check("phone: tapping Begin starts the flight", s.mode === "playing" && s.stats[4] === 360 && s.runMode === "campaign");
+  check("phone: tapping Begin starts the flight", s.mode === "playing" && s.stats[4] === 420 && s.runMode === "campaign");
 
   // Real touch drag.
   const cdp = await context.newCDPSession(page);
@@ -754,7 +756,7 @@ section("Reduced motion 1280×800");
   let r = await advance(page, 16, "pilot");
   await page.waitForTimeout(500);
   const after = await snap(page);
-  check("reduced motion: the flight still plays with fold, flare and embers", r.mode === "playing" && after.stats[13] >= 3 && after.stats[4] > 360, `embers ${after.stats[13]}, flock ${after.stats[4]}`);
+  check("reduced motion: the flight still plays with fold, flare and embers", r.mode === "playing" && after.stats[13] >= 3 && after.stats[4] > 420, `embers ${after.stats[13]}, flock ${after.stats[4]}`);
   assertNoErrors(logs, "reduced motion");
   await context.close();
 }
@@ -803,7 +805,7 @@ section("Performance headroom — actual frame cost");
 // 5. Stress — full flock, Warden, rain and murmuration
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 
-section("Stress — 2,400 birds on leg 3 with Warden, rain and roost");
+section("Stress — ~4,400 birds in Long Dusk leg 9 with five hunters, Warden, rain and roost");
 {
   const context = await perfBrowser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const page = await context.newPage();
@@ -811,16 +813,27 @@ section("Stress — 2,400 birds on leg 3 with Warden, rain and roost");
   await waitForTitle(page, baseURL + "?seed=31");
   await page.click("#btn-start");
   await page.waitForTimeout(250);
-  await advance(page, 60, "pilot"); await page.waitForTimeout(160);
-  await page.click("#btn-continue"); await page.waitForTimeout(220);
-  await advance(page, 60, "pilot"); await page.waitForTimeout(160);
-  await page.click("#btn-continue"); await page.waitForTimeout(220);
-  await advance(page, 29.6, "pilot");
-  await page.waitForTimeout(420);
+  const reached = await page.evaluate(`(() => {
+    const fn = eval(${JSON.stringify(PILOT_SRC)});
+    vesper.start("endless");
+    for (let leg = 1; leg <= 8; leg++) {
+      let guard = 0, r;
+      while (guard++ < 10) {
+        r = vesper.advance(60, fn);
+        if (r.mode === "legClear") break;
+        if (r.mode !== "playing") break;
+      }
+      if (r.mode !== "legClear") return { failed: leg, mode: r.mode, count: r.stats[4] | 0 };
+      vesper.next();
+    }
+    const r = vesper.advance(29.4, fn);
+    return { failed: 0, mode: r.mode, leg: r.stats[1] | 0, count: r.stats[4] | 0, hawks: vesper.hawks.length, species: vesper.hawks.map((h) => h.species) };
+  })()`);
+  await page.waitForTimeout(520);
   const s = await snap(page);
-  check("stress: leg 3 holds a large flock under rain and Warden", s.mode === "playing" && s.stats[1] === 3 && s.stats[4] >= 1750 && s.stats[19] > 0.5 && s.motion.rain > 0.4 && (s.stats[22] >= 1 || s.hawks.some((h) => h.species === "warden")), `flock ${s.stats[4]}, score ${s.stats[3]}, rain ${s.motion.rain.toFixed(2)}, boss ${s.stats[22]}`);
+  check("stress: Long Dusk leg 9 reaches a near-capacity flock under rain and Warden", reached.failed === 0 && reached.mode === "playing" && reached.leg === 9 && s.mode === "playing" && s.stats[1] === 9 && s.stats[4] >= 4000 && s.stats[19] > 0.5 && s.motion.rain > 0.4 && s.hawks.some((h) => h.species === "warden") && s.hawks.some((h) => h.species === "merlin") && reached.hawks >= 6, `flock ${s.stats[4]}, score ${s.stats[3]}, rain ${s.motion.rain.toFixed(2)}, boss ${s.stats[22]}, hunters ${s.hawks.map((h) => h.species).join("+")}`);
   const fps = await measureFps(page, 2000);
-  check("stress: still within a 60fps budget with ~2,400 birds, shape, Warden, rain and particles", fps.avg <= 17.2, `avg ${fps.avg.toFixed(2)}ms (~${fps.fps.toFixed(0)} fps headroom), p95 ${fps.p95.toFixed(2)}ms, worst ${fps.worst.toFixed(2)}ms`);
+  check("stress: still within a 60fps budget with ~4,400 birds, six hunters, Warden, rain and particles", fps.avg <= 17.2, `avg ${fps.avg.toFixed(2)}ms (~${fps.fps.toFixed(0)} fps headroom), p95 ${fps.p95.toFixed(2)}ms, worst ${fps.worst.toFixed(2)}ms, flock ${s.stats[4]}`);
   check("stress: visual quality never had to drop", s.quality === 1, `quality ${s.quality}, canvas ${s.canvas.w}×${s.canvas.h}`);
   await page.screenshot({ path: path.join(outDir, "stress-warden.png") });
   assertNoErrors(logs, "stress");
@@ -1188,7 +1201,7 @@ section("Cloudherd / Tide unlock parity — desktop and portrait");
       }
       return { mode: r.mode, peak: r.stats[5] | 0, medals: ((vesper.lastSummary && vesper.lastSummary.medals) || []).map((m) => m.id), unlocked: vesper.unlocked };
     })()`);
-    check(`cloudherd parity: ${c.label} pilot earns Cloudherd and Tide`, out.mode === "victory" && out.peak >= 1850 && out.medals.includes("cloud") && out.unlocked.includes("tide"), JSON.stringify(out));
+    check(`cloudherd parity: ${c.label} pilot earns Cloudherd and Tide`, out.mode === "victory" && out.peak >= 3100 && out.medals.includes("cloud") && out.unlocked.includes("tide"), JSON.stringify(out));
     assertNoErrors(logs, `cloudherd ${c.label}`);
     await context.close();
   }

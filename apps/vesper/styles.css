@@ -1274,6 +1274,13 @@ kbd {
   color: #ffe6c4;
 }
 .hawk-alert.kestrel svg { color: #ffc06a; }
+.hawk-alert.merlin {
+  border-color: rgba(126, 214, 255, 0.7);
+  background: rgba(8, 24, 40, 0.88);
+  color: #e2f6ff;
+  box-shadow: 0 10px 34px rgba(10, 40, 68, 0.5);
+}
+.hawk-alert.merlin svg { color: #8fdcff; }
 
 /* ── Roost open state on the timeline ───────────────────────────────────────────────────── */
 
