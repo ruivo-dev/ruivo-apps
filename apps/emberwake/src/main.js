@@ -8,7 +8,7 @@
 // weapon aspects, Cinder meta-upgrades, Vow ranks and a story chronicle.
 import * as THREE from 'three';
 import { Arena, CAM_YAW, BOUND } from './arena.js';
-import { PlayerRig, EnemyRig, TelegraphPool } from './actors.js';
+import { PlayerRig, EnemyRig, TelegraphPool, SWING_CONTACT } from './actors.js';
 import { FX } from './fx.js';
 import { EmberAudio } from './audio.js';
 
@@ -774,6 +774,22 @@ function readInput() {
 }
 
 // ---------------------------------------------------------------- simulation stepping
+let swingPrevAct = 0, swingPrevT = 0, swingPrevCombo = -1;
+function onSwingContact(combo, p) {
+  fx.heroSlash(p.x, p.z, p.swingX, p.swingZ, combo, clamp(snap.aspect | 0, 0, 2));
+  const heavy = combo === 2;
+  if (!reducedMotion) feedback.dashKick = Math.max(feedback.dashKick, heavy ? 0.72 : 0.24);
+  addShake(heavy ? 0.34 : 0.07);
+  if (heavy) flashGrade(1, 0.7, 0.42, 0.025);
+}
+function trackSwingContact(s) {
+  const p = s.player;
+  if (p.act === 1 && swingPrevAct === 1 && swingPrevCombo === p.combo) {
+    const ct = SWING_CONTACT[clamp(p.combo, 0, 2)];
+    if (swingPrevT < ct && p.actT >= ct) onSwingContact(p.combo, p);
+  }
+  swingPrevAct = p.act; swingPrevT = p.actT; swingPrevCombo = p.combo;
+}
 function coreStep(dt, inp) {
   const e = core.e;
   e.tick(core.statePtr, STATE_FLOATS, inp.bits, inp.mx, inp.mz, inp.ax, inp.az, dt, core.outPtr, OUT_FLOATS);
@@ -784,6 +800,7 @@ function coreStep(dt, inp) {
     prevEnemyState[i] = st;
   }
   handleEvents(s);
+  trackSwingContact(s);
   syncFlow();
   return s;
 }

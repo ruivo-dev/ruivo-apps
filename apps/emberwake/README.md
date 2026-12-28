@@ -21,7 +21,7 @@ No install step and no CDN: the Blood core, the Blender-authored character GLBs 
 | --- | --- |
 | `WASD` / arrows | Move (screen-relative; mouse aims) |
 | Mouse | Aim ground-plane direction |
-| `LMB` / `J` | Three-hit blade combo — hold to chain. Third hit is a wide cleave. |
+| `LMB` / `J` | Three-hit heavy blade combo — hold to chain: diagonal sever, rising backhand, then a slower overhead cleave that slams the floor. |
 | `Space` / `Shift` | Dash with i-frames · 2 charges (3 with Second Wind), 0.7 s recharge. |
 | `Q` / right-click | **Ember Lance** — compact fireball; direct hit + splash, then burn ticks every 0.5 s. |
 | `E` | **Chain Lightning** — first contact along the aim ray, then up to 5 targets within 5.5 m and line of sight; shocks targets and restrikes after 0.16 s. |
@@ -76,13 +76,18 @@ The four pillars stop movement, projectiles, line of sight and Chain Lightning h
 
 Hits build a combo multiplier (up to ×3.0 at 20 hits, 3 s decay). Clearing a chamber restores 10 HP (bosses 18% of max), restores some Pyre and drops ember seeds every third kill (8 HP) plus a seed on boss death. Best score, clears, Cinders, upgrades, aspect, Vow and story progress persist.
 
-## Art and models (v0.3)
+## Art and models (v0.4)
 
 - **Blender-authored cast.** Hero, three bosses and five enemy kinds are modelled in Blender (headless Python in `blender/`), rigged, skinned, decimated and exported to `assets/`:
-  - `hero.glb` — Emberwake Spellblade, 32k tris, 23 bones
+  - `hero.glb` — Emberwake Spellblade, 32k tris, 23 bones: broad heavy sword with glowing fuller, wide swept guard and ember pommel, layered pauldrons, ember-sigil cape
   - bosses: Vowless Warden (closed great-helm, fur mantle, 1.4× tower shield), Pale Chorister (constellation robe, veils, halo rings, focus orb), Ember Regent (ember crown, furnace jewel, ragged cloak, greatsword) — 36k tris each
   - enemies: Brute 22k, Vowguard 20k (knee-length eye-crest shield), Hexer 16k, Cinderhound 16k, Thrall 14k (cowl + slate shield)
-- **Runtime.** `GLTFLoader` + `SkeletonUtils` load and clone the skinned GLBs; `actors.js` drives procedural bone animation (idle, run, wind-up/strike, death, dash afterimages, cape sway), per-instance material tinting for flash/freeze/chill/shock, aspect recolours, ice bursts and the sword trail. The old procedural rigs stay as an automatic fallback if a GLB fails to load.
+- **Heavy sword combat (v0.4).** The hero's three-hit combo is key-posed in `actors.js` (`SWING_AUTH`) and sampled against the Blood core's swing clock, with anticipation coils, snapping strikes and follow-through overshoot on root yaw/pitch, torso twist, both arms, hands, legs and cape:
+  1. **Sever** — coils high over the right shoulder, then snaps a diagonal cut down across the body (0.09 s contact).
+  2. **Rising backhand** — starts low across the left and tears upward to the right (0.10 s contact).
+  3. **Ruinous cleave** — slower overhead arch and full-body slam (0.25 s contact, 0.76 s recovery, 1.95 m lunge) that bites the floor ahead.
+  The sword trail is sub-sampled 5× per frame into a continuous age-faded crescent ribbon (aspect-coloured, heavier for the cleave); contact fires `fx.heroSlash` (edge sparks on fast cuts; dust ring, shock pulse, sparks, light flash and a brief camera/FOV kick on the cleave).
+- **Runtime.** `GLTFLoader` + `SkeletonUtils` load and clone the skinned GLBs; `actors.js` drives procedural bone animation (idle, run, authored swings/casts, death, dash afterimages, cape sway), per-instance material tinting for flash/freeze/chill/shock, aspect recolours, ice bursts and the sword trail. The old procedural rigs stay as an automatic fallback if a GLB fails to load.
 - **Look.** A small PMREM environment map gives metals reflections; a custom warm fresnel rim (`onBeforeCompile`) lifts characters off the floor; fonts, HUD pills and ability labels were enlarged; reaction callouts clear and overlay ordinary damage numbers.
 - **Boss presentation.** Boss chambers use a tighter FOV, shifted focus and lifted camera target, fade pillars that block the boss, scale the bosses up and draw a floating nameplate above the active boss.
 - **Story art.** In-engine act renders (`assets/plates/act1..3.jpg`) feed the story-card art panel and the three hub chronicle tiles.
@@ -98,7 +103,7 @@ The frame loop is built to stay pinned at the display's refresh rate:
 - **Light budget.** Three brazier point lights, pooled spell/projectile lights, one hero fill, one 1024² shadow map.
 - **FPS badge.** Top-right telemetry shows the live average; green at 56+, amber below, red below 40.
 
-Measured on Apple M1 / Chrome (ANGLE Metal), 1280×800 @2× (1920×1200 internal buffer, full scale) with the Blender-authored skinned cast, continuous movement, attacks and every spell on cooldown: **60 fps, p50 16.7 ms, p95/p99 16.8 ms** in Act I, the Warden, the Chorister, the Regent and mixed Act III packs — no adaptive resolution step-down.
+Measured on Apple M1 / Chrome (ANGLE Metal), 1280×800 @2× (1920×1200 internal buffer, full scale) with the Blender-authored skinned cast, continuous movement, heavy combo swings, contact FX and every spell on cooldown: **60 fps, p50 16.7 ms, p95/p99 16.8 ms** in Act I, the Warden, the Chorister, the Regent and mixed Act III packs — no adaptive resolution step-down.
 
 ## Layout
 
@@ -108,7 +113,7 @@ apps/emberwake/
   game.wasm          committed release build of the core (no imports)
   src/main.js        host: snapshots/events, input, hub + draft + story + end UI, HUD, QA API
   src/arena.js       procedural court, three act themes, sky, basin, boss camera, quarter-res bloom + single-pass ACES
-  src/actors.js      GLB hero/boss/enemy skinning + procedural bone animation + aspect palettes; procedural fallbacks
+  src/actors.js      GLB hero/boss/enemy skinning + procedural bone animation + key-posed heavy swings + crescent trail; procedural fallbacks
   src/textures.js    canvas-painted procedural textures for the fallback rigs
   assets/            hero.glb, models/*.glb (8 enemies/bosses), plates/act1..3.jpg (story art)
   blender/           headless Blender sources: hero_poc.py, hero_rig.py, enemies_poc.py, bosses_poc.py, enemies_rig.py

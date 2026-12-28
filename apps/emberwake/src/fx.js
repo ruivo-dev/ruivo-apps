@@ -497,6 +497,43 @@ void main(){ vec2 p = vUv * 2.0 - 1.0; float r = length(p); float a = exp(-r * r
     }
   }
 
+  heroSlash(x, z, dx, dz, combo, aspect = 0) {
+    const len = Math.hypot(dx, dz) || 1; dx /= len; dz /= len;
+    const lx = dz, lz = -dx; // hero's left
+    const pal = aspect === 1 ? { a: [0.45, 1.05, 1.7], b: [0.82, 1.42, 2.0], light: 'frost', warm: 0 }
+      : aspect === 2 ? { a: [0.72, 0.66, 1.85], b: [1.15, 1.05, 2.2], light: 'bolt', warm: 0.2 }
+      : { a: [1.7, 0.72, 0.22], b: [1.95, 1.3, 0.72], light: 'fire', warm: 1 };
+    const fadeCol = [pal.b[0] * 0.5, pal.b[1] * 0.5, pal.b[2] * 0.5];
+    if (combo === 2) {
+      // ruinous cleave: the blade bites the floor ahead — dust ring, sparks and a scorch pulse
+      const ix = x + dx * 1.5, iz = z + dz * 1.5;
+      for (let i = 0; i < 9; i++) {
+        const a = Math.atan2(dz, dx) + rnd(-1.3, 1.3), r = rnd(0.2, 0.75);
+        this.puff(ix + Math.cos(a) * r, rnd(0.12, 0.3), iz + Math.sin(a) * r, { vx: Math.cos(a) * rnd(1.6, 4.4), vy: rnd(0.25, 1.0), vz: Math.sin(a) * rnd(1.6, 4.4), size: rnd(0.45, 0.72), sizeEnd: rnd(1.5, 2.4), life: rnd(0.55, 0.95), alpha: 0.44, color: [0.085, 0.07, 0.085], colorEnd: [0.05, 0.045, 0.06] });
+      }
+      for (let i = 0; i < 20; i++) {
+        const a = Math.random() * TAU, sp = rnd(1.2, 5.2);
+        this.spark(ix + rnd(-0.45, 0.45), rnd(0.08, 0.5), iz + rnd(-0.45, 0.45), { vx: Math.cos(a) * sp * 0.65 + dx * rnd(0.5, 2.6), vy: rnd(2.2, 6.4), vz: Math.sin(a) * sp * 0.65 + dz * rnd(0.5, 2.6), life: rnd(0.3, 0.75), size: rnd(0.1, 0.3), color: pal.a, colorEnd: fadeCol, grav: -9.5, drag: 1.2 });
+      }
+      for (let i = 0; i < 9; i++) {
+        this.spark(ix + rnd(-0.8, 0.8), rnd(0.2, 0.6), iz + rnd(-0.8, 0.8), { vx: rnd(-1.2, 1.2) + dx, vy: rnd(0.8, 2.4), vz: rnd(-1.2, 1.2) + dz, life: rnd(0.7, 1.35), size: rnd(0.07, 0.16), sizeEnd: 0.02, color: pal.a, colorEnd: fadeCol, grav: 0.6, drag: 0.7 });
+      }
+      this.decals.add(2, ix, iz, 2.7, 0.44, 0, pal.warm);
+      if (aspect === 1) this.decals.add(1, ix, iz, 1.6, 1.3, Math.random() * 10, 0);
+      else if (aspect === 2) this.decals.add(2, ix, iz, 1.5, 0.34, 0.25, 0.15);
+      else this.decals.add(0, ix, iz, 1.7, 1.4, Math.random() * 10, 1);
+      this.lights.flash(pal.light, ix, 1.0, iz, 40, 0.34);
+    } else {
+      // fast cuts: crescent of sparks shed along the edge of the swing
+      const n = combo === 1 ? 12 : 10, side = combo === 1 ? -1 : 1, dirY = combo === 1 ? 1 : -1;
+      for (let i = 0; i < n; i++) {
+        const u = rnd(-0.5, 0.5), fwd = rnd(0.55, 1.3), sp = rnd(2.2, 5.4);
+        this.spark(x + dx * fwd + lx * u, rnd(0.7, 1.55), z + dz * fwd + lz * u, { vx: dx * sp * 0.65 + lx * (u * 3.2 + side * rnd(0.6, 2.4)), vy: dirY * rnd(0.6, 2.4) + 0.7, vz: dz * sp * 0.65 + lz * (u * 3.2 + side * rnd(0.6, 2.4)), life: rnd(0.18, 0.42), size: rnd(0.07, 0.19), color: pal.b, colorEnd: pal.a, grav: -7.0, drag: 1.8 });
+      }
+      this.lights.flash(pal.light, x + dx * 0.9, 1.25, z + dz * 0.9, 18, 0.16);
+    }
+  }
+
   _fireImpact(x, z, nx, nz, direct) {
     const fx = x, fz = z;
     const baseY = 0.05;
