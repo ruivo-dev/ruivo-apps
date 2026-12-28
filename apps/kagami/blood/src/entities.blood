@@ -196,6 +196,10 @@ priv fn fx_hit_spark(mut w: World, x: f32, y: f32, size: f32, color: f32) {
     spawn_fx(mut w, FX_HIT_SPARK, x, y, 0.0, 0.0, 0.18, size, 0.0, color, 0.0)
 }
 
+priv fn fx_hit_spark_dir(mut w: World, x: f32, y: f32, size: f32, color: f32, dx: f32, dy: f32) {
+    spawn_fx(mut w, FX_HIT_SPARK, x, y, dx, dy, 0.18, size, 0.0, color, 0.0)
+}
+
 priv fn fx_ring(mut w: World, kind: u32, x: f32, y: f32, r: f32, color: f32, dur: f32) {
     spawn_fx(mut w, kind, x, y, 0.0, 0.0, dur, r, 0.0, color, 0.0)
 }

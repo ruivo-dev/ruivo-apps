@@ -509,6 +509,27 @@ priv fn tick_world(mut w: World, held: u32, pressed: u32, ax: f32, ay: f32, dt_i
     w.prev_pressed = pressed
     w.prev_held = held
 
+    // Real hitstop: freeze the whole simulation for a few frames on connect
+    // (Hades-style impact hold). Inputs pressed during the freeze are still
+    // buffered so the player never loses a command to the freeze.
+    if w.hitstop > 0.0 {
+        w.hitstop = maxf(0.0, w.hitstop - dt)
+        if (press & IN_LIGHT) != 0 { w.player.buf_light = maxf(w.player.buf_light, 0.32) }
+        if (press & IN_HEAVY) != 0 { w.player.buf_heavy = maxf(w.player.buf_heavy, 0.32) }
+        if (press & IN_DASH) != 0 { w.player.buf_dash = maxf(w.player.buf_dash, 0.32) }
+        if (press & IN_PARRY) != 0 { w.player.buf_parry = maxf(w.player.buf_parry, 0.32) }
+        if (press & IN_CAST) != 0 { w.player.buf_cast = maxf(w.player.buf_cast, 0.32) }
+        if (press & IN_FLIP) != 0 { w.player.buf_flip = maxf(w.player.buf_flip, 0.32) }
+        if (press & IN_SKILL1) != 0 { w.player.buf_skill[0] = maxf(w.player.buf_skill[0], 0.32) }
+        if (press & IN_SKILL2) != 0 { w.player.buf_skill[1] = maxf(w.player.buf_skill[1], 0.32) }
+        if (press & IN_SKILL3) != 0 { w.player.buf_skill[2] = maxf(w.player.buf_skill[2], 0.32) }
+        if w.shake > 0.0 { w.shake = maxf(0.0, w.shake - dt * 2.4) }
+        if w.zoom > 0.0 { w.zoom = maxf(0.0, w.zoom - dt * 1.0) }
+        w.events = 0
+        write_snapshot(w, mut out)
+        return 0
+    }
+
     // Global cosmetic timers & style decay
     w.run_time += dt
     w.stage_t += dt

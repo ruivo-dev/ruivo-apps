@@ -220,3 +220,19 @@ Build output: `apps/kagami/kagami.wasm` (see `build.sh`).
       active window only`; rewrote the cancel test as `dash cancels freely;
       recovery gates cast and parry weight`).
 
+26. **Round 9 combat depth (Hades).**
+    - Real hitstop in `tick_world`: while `w.hitstop > 0` the simulation is
+      frozen (events zeroed, snapshot redrawn); presses during the freeze are
+      written straight into `w.player.buf_*` so inputs are not dropped.
+      Hitstop: kill .04/.06, light hit .035, heavy .06, crit .075, player hurt
+      .075, perfect dodge .05, boss phase/break .10–.12.
+    - Poise: `enemy_base_poise` 5/3/8/5/12/6/7 for kinds 0..6, elite +2, break
+      stun 0.85 s. `hurt_t` (.11 light / .22 heavy) + speed×0.12 while
+      flinching; wind-up timer ×0.40 while `hurt_t > 0`; no new attack while
+      flinching. Melee chase approaches on a ±0.34 rad flank diagonal.
+    - `FX_HIT_SPARK` uses `ax/ay` direction (`fx_hit_spark_dir`); host scales
+      dt by 0.45 while `slowmo > .04` (perfect dodge .28, boss break .25,
+      phase .4, boss kill .6); audio layered + pitch-jittered, new `dodge` sfx.
+    - Native tests **23/23** (added hitstop-freeze/buffer and poise-rework
+      tests); QA tap-heavy check waits out real hitstop.
+

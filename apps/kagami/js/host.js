@@ -640,7 +640,12 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     let ay = (input.down('down') ? 1 : 0) - (input.down('up') ? 1 : 0);
     const l = Math.hypot(ax, ay);
     if (l > 1) { ax /= l; ay /= l; }
-    return core.tick(held, pressed, ax, ay, dt);
+    // Dramatic slow-motion on perfect dodges, boss breaks/phases/deaths.
+    // Only once hitstop has released so the freeze frame lands first.
+    let tdt = dt;
+    const sh0 = host.snap ? host.snap.header : null;
+    if (sh0 && !menuScene && sh0.hitstop <= 0.0001 && sh0.slowmo > 0.04) tdt = dt * 0.45;
+    return core.tick(held, pressed, ax, ay, tdt);
   }
 
   function tickRun(ev, dt) {
@@ -762,7 +767,7 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     if (ev & EV.KILL) audio.sfx('die');
     if (ev & EV.PLAYER_HURT) { audio.sfx('hurt'); if (host.vfx) host.vfx.burst('playerHurt', p.x, p.y - 16); }
     if (ev & EV.PARRY) audio.sfx('parry');
-    if (ev & EV.PERFECT_DODGE) audio.sfx('dash');
+    if (ev & EV.PERFECT_DODGE) audio.sfx('dodge');
     if (ev & EV.BOSS_BREAK) { audio.sfx('heavyhit'); audio.sfx('bell'); }
     if (ev & EV.ENEMY_TELL) audio.sfx('warn');
     if (ev & EV.BOSS_TELL) {

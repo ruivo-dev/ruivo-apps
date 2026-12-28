@@ -394,9 +394,52 @@ its combat beats frame-by-frame (`docs/kagami/combat-animation-analysis.md`).
   swing rhythm, periodic dash → dash-strike, cast on cooldown.
 
 
+## 2i. Round 9 — combat depth: real hitstop, enemy counterplay, slow-mo, audio
+
+Triggered by "combat needs to be stone better like Hades". Playtest digestion of
+round 8 found the actual blocker: enemies were being stun-locked by light spam.
+
+- **Root cause fixed — poise/stun rework (Blood).** Base enemy poise 2–5 meant
+  two light jabs broke poise and cancelled the enemy's wind-up with a 1.0 s
+  STUNNED, so mashing light kept every yokai harmless. Poise is now 5 (sumi)
+  / 3 (chochin) / 8 (kasa) / 5 (koi) / 12 (oni) / 6 (nekomata) / 7 (tengu) +2
+  elite; poise-break stun 0.85 s. A full L1→L2→L3 chain (1+1+3 = 5) breaks a
+  trash mob, basic jabs never do; brutes need heavies/dash/cleave/skills.
+- **Flinch without stun-lock.** Every hit sets `hurt_t` (.11 s light / .22 s
+  heavy): enemies recoil (footspeed 12%), cannot start a new attack while
+  reeling, and an in-progress wind-up ticks at 40% speed while flinching — so
+  pressure delays tells without cancelling them. Poise is only restored on
+  break.
+- **Flanking.** Melee yokai approach along a ±0.34 rad diagonal until near the
+  player, then close in, so packs surround instead of queueing on one line.
+- **Real hitstop.** Previously `hitstop` only froze VFX while the simulation
+  kept running. `tick_world` now freezes the whole world for the hitstop
+  duration (light .035 s, heavy .06 s, crit .075 s, kill .04–.06 s, boss
+  phase/break .10–.12 s, player hurt .075 s); snapshot is still drawn and
+  presses during the freeze are captured into the player's input buffers.
+  Shake/zoom values raised to match (heavy .42/.13, crit .52–.54/.18–.19).
+- **Slow motion** actually works now: host scales the core timestep to 0.45×
+  while `header.slowmo` is active (after hitstop releases) — perfect dodge
+  .28, boss break .25, phase shift .4, boss kill .6, player hurt .24.
+  Perfect dodge also plays a crystalline `dodge` chime.
+- **Directional impact + flinch animation.** `FX_HIT_SPARK` inherits the hit
+  vector (`ax/ay`): rays, slivers and a long white slash streak orient along
+  the blow; enemy sprites pop (squash/stretch + recoil tilt) on real damage;
+  Hina gets three crisp speed lines trailing the blade during contact frames.
+- **Audio pass.** Layered, richer combat SFX with per-hit pitch jitter: swing
+  whoosh + high air layer, low thud + crunch + bright click for hits, sub boom
+  + crunch for heavy hits, kill downward sweep + chime, metallic parry bell,
+  perfect-dodge shimmer.
+- **Verification**: Blood **23/23** (new tests: `real hitstop freezes the world
+  and buffers inputs through the freeze`, `poise rework: light jabs do not
+  stun-lock, finisher breaks poise`), core-check 29/29, QA 73/73 (tap-heavy
+  check now waits out the real hitstop before retrying). QA shots and the
+  47 s demo video refreshed.
+
+
 ### Demo video
 
-`qa-shots/kagami-9.0-demo.mp4` (47.15 s, 1280×720, H.264/AAC; music-only track
+`qa-shots/kagami-9.0-demo.mp4` (49.5 s, 1280×720, H.264/AAC; music-only track
 muxed from the in-game loops) — recorded live in real-time via
 `apps/kagami/dev/demo-video.mjs` (Playwright WebM capture + ffmpeg): title →
 cold-open dialogue → arena combat (light chain, cast, Petal Storm, dash →

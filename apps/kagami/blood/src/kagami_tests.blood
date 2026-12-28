@@ -616,7 +616,7 @@ test "full simulated run reaches ENDING" {
             assert d1 == 1
             assert w.boss.state == BS_PHASE
             assert (w.events & EV_BOSS_PHASE) != 0
-            for _t in 0..80 {
+            for _t in 0..110 {
                 let _ = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
             }
             assert w.boss.phase == 1
@@ -624,7 +624,7 @@ test "full simulated run reaches ENDING" {
             let d2 = debug_impl(mut w, 3, 999999.0, 0.0)
             assert d2 == 1
             assert w.boss.hp == 0.0
-            for _t in 0..75 {
+            for _t in 0..110 {
                 let _ = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
             }
             if stage < 5 {
@@ -887,8 +887,9 @@ test "attack economy, weapon identities and cleave repeat cadence" {
     }
     assert swings >= 3
     assert drops_ok == 3
-    assert t_second - t_first > 0.39 && t_second - t_first < 0.45
-    assert t_third - t_second > 0.39 && t_third - t_second < 0.45
+    // cadence 0.42 s + ~0.06 s real hitstop hold per connect
+    assert t_second - t_first > 0.43 && t_second - t_first < 0.53
+    assert t_third - t_second > 0.43 && t_third - t_second < 0.53
     // Odachi reaches cleave earlier (0.11 s) than katana (0.15 s).
     let wko = test_world_gates()
     wko.weapon = 2
@@ -1396,3 +1397,54 @@ test "attack lunge is a snap step inside the active window only" {
     let x_hit = w.player.x
     assert x_hit - x_wind > 13.0 && x_hit - x_wind < 17.5
 }
+
+test "real hitstop freezes the world and buffers inputs through the freeze" {
+    let out = [0.0f32; 3584]
+    let w = test_world_gates()
+    spawn_enemy(mut w, 0, 360.0, 292.0, false)
+    w.enemies[0].state = ES_CHASE
+    w.enemies[0].cd = 10.0
+    let _ = test_step(mut w, 0, IN_LIGHT, 1.0, 0.0, 0.01, mut out)
+    let hp0 = w.enemies[0].hp
+    let i: u64 = 0
+    while i < 30 && w.enemies[0].hp == hp0 {
+        let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out)
+        i += 1
+    }
+    assert w.enemies[0].hp < hp0
+    assert w.hitstop > 0.0
+    // The following ticks are frozen: attack clock and position do not move,
+    // and a dash pressed during the freeze is remembered, not dropped.
+    let at = w.player.atk_t
+    let px = w.player.x
+    let _ = test_step(mut w, 0, IN_DASH, 0.0, 0.0, 0.01, mut out)
+    assert w.hitstop > 0.0
+    assert w.player.state == PS_ATTACK
+    assert w.player.atk_t == at
+    assert w.player.x == px
+    assert w.player.buf_dash > 0.0
+    let k: u64 = 0
+    while k < 14 && w.player.state != PS_DASH {
+        let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out)
+        k += 1
+    }
+    assert w.player.state == PS_DASH
+}
+
+test "poise rework: light jabs do not stun-lock, finisher breaks poise" {
+    let out = [0.0f32; 3584]
+    let w = test_world_gates()
+    spawn_enemy(mut w, 0, 360.0, 292.0, false)
+    w.enemies[0].state = ES_CHASE
+    w.enemies[0].cd = 10.0
+    w.enemies[0].hp = 100.0
+    let _ = damage_enemy(mut w, 0, 14.0, 1.0, 0.0, 1.0, 0.0, DF_LIGHT, 0.0)
+    let _ = damage_enemy(mut w, 0, 14.0, 1.0, 0.0, 1.0, 0.0, DF_LIGHT, 0.0)
+    assert w.enemies[0].state == ES_CHASE
+    assert w.enemies[0].poise == 3.0
+    let _ = damage_enemy(mut w, 0, 28.0, 3.0, 0.0, 1.0, 0.0, DF_LIGHT, 0.0)
+    assert w.enemies[0].state == ES_STUNNED
+    assert w.enemies[0].stun_t == 0.85
+    let _ = out
+}
+

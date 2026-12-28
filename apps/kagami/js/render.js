@@ -789,6 +789,13 @@ function enemyPose(e, time) {
     const mv = Math.hypot(e.vx || 0, e.vy || 0);
     if (mv > 4) { rot = 0.06 * (e.vx >= 0 ? 1 : -1) * Math.min(1, mv / 60); offY = -Math.abs(Math.sin(time * 9 + e.idx * 1.7)) * 1.1; }
   }
+  // flinch pop on real damage (not the wind-up gleam tell)
+  const rawHf = clamp((e.hitFlash || 0) * 6, 0, 1);
+  if (rawHf > 0.08 && st !== 2) {
+    const pop = rawHf * 0.085;
+    sx *= 1 + pop; sy *= 1 - pop * 0.6;
+    rot += (e.face || 1) * -0.05 * rawHf;
+  }
   return {
     clip, t, dur, dirX: dx, dirY: dy, elite: e.elite, face, hitFlash, flags: e.flags | 0, state: st, stateT: e.stateT, stateDur: e.stateDur,
     attackType: e.attackType | 0, moveId: e.attackType | 0, seed: e.idx, time, alpha, scale: 1,
@@ -834,6 +841,8 @@ function bossPose(b, h, time) {
     clip = 'dead'; t = b.stateT; dur = 1.0;
   }
   if (b.counterStance) { clip = 'counter'; t = b.stanceT; dur = 1.1; rot = -0.04 * face; }
+  const bHf = clamp((b.hitFlash || 0) * 5, 0, 1);
+  if (bHf > 0.1 && st !== 1) { const pop = bHf * 0.035; sx *= 1 + pop; sy *= 1 - pop * 0.6; }
   return {
     clip, t, dur, dirX: dx, dirY: dy, phase: b.phase | 0, enraged: (b.phase | 0) >= 1, face,
     hitFlash, moveId: b.moveId | 0, state: st, stateT: b.stateT, stateDur: b.stateDur,
@@ -847,6 +856,28 @@ function bossPose(b, h, time) {
 function drawPlayerActor(lctx, p, time) {
   const st = p.state | 0;
   const col = (p.form | 0) === 1 ? '#9db7ff' : '#ffd9e6';
+  // swing smear: three crisp speed-lines trailing the blade on contact frames
+  if (st === 1) {
+    const k = p.atkKind | 0, A = HINA_ATK[k];
+    if (A && p.atkT >= A.a0 - 0.008 && p.atkT <= A.a1 + 0.03) {
+      const al = Math.hypot(p.aimX, p.aimY) || 1, dx = p.aimX / al, dy = p.aimY / al;
+      const u = clamp01((p.atkT - A.a0) / Math.max(0.001, A.a1 - A.a0));
+      const fade = 1 - u * 0.55;
+      lctx.save();
+      lctx.fillStyle = (p.form | 0) === 1 ? '#cfe8ff' : '#fff4f8';
+      lctx.globalAlpha = 0.6 * fade;
+      for (let i = -1; i <= 1; i++) {
+        const px = -dy * 5.5 * i, py = dx * 4.5 * i;
+        const len = (14 + u * 10 + (k === 4 || k === 5 ? 8 : 0)) * (i === 0 ? 1.2 : 0.85);
+        const bx = Math.round(p.x + px - dx * (11 + i * 2)), by = Math.round(p.y - 23 + py - dy * 11);
+        lctx.fillRect(bx, by, 2, 2);
+        for (let sIdx = 1; sIdx <= Math.round(len / 4); sIdx++) {
+          lctx.fillRect(Math.round(bx + px * 0.0 - dx * sIdx * 4), Math.round(by - dy * sIdx * 2.4), 1 + (sIdx > 2 ? 0 : 1), 1);
+        }
+      }
+      lctx.restore();
+    }
+  }
   if (st === 2) {
     const dx = p.dashDirX || 1, dy = p.dashDirY || 0;
     for (let i = 3; i >= 1; i--) {

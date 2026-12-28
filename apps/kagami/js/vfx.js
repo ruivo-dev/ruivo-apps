@@ -2585,11 +2585,21 @@ function fxHitSpark(ctx, f, k, time) {
   }
   const kk = (k - 0.09) / 0.91;
   const e2 = easeOut2(kk);
+  const dax = +f.ax || 0, day = +f.ay || 0;
+  const hasDir = Math.abs(dax) + Math.abs(day) > 0.01;
+  const hdir = hasDir ? Math.atan2(day, dax) : seed * 1.3;
+  // directional slash streak through the target (patch 040 style)
+  if (hasDir && kk < 0.5) {
+    const sA = 1 - kk / 0.5;
+    const L1 = s * (0.7 + 1.35 * e2), L2 = L1 * 0.62;
+    linePx(ctx, x - Math.cos(hdir) * L1, y - Math.sin(hdir) * L1, x + Math.cos(hdir) * L1, y + Math.sin(hdir) * L1, 2, ramp[4], 0.85 * sA);
+    linePx(ctx, x - Math.cos(hdir) * L2, y - Math.sin(hdir) * L2, x + Math.cos(hdir) * L2, y + Math.sin(hdir) * L2, 1, ramp[5], 0.95 * sA);
+  }
   // four directional spikes (white core, coloured shaft)
   if (kk < 0.6) {
     const aR = 1 - kk / 0.6;
     for (let i = 0; i < 4; i++) {
-      const ang = seed * 1.3 + i * TAU / 4 + (i % 2 ? 0.16 : -0.1);
+      const ang = (hasDir ? hdir : seed * 1.3) + i * TAU / 4 + (i % 2 ? 0.16 : -0.1);
       const r0 = s * (0.22 + 0.34 * e2), r1 = r0 + s * (i % 2 ? 0.68 : 1.0) * (0.5 + 0.5 * e2);
       const th = kk < 0.24 ? 3 : 2;
       linePx(ctx, x + Math.cos(ang) * r0, y + Math.sin(ang) * r0, x + Math.cos(ang) * r1, y + Math.sin(ang) * r1, th, ramp[3], aR);

@@ -206,7 +206,9 @@ try {
       if (r.player && r.player.state === 1) kinds.add(r.player.atkKind);
     }
     g.hold('heavy', false);
-    for (let i = 0; i < 30; i++) { const r = window.__step(1); evs |= (r.events || 0); if (r.player && r.player.state === 1) kinds.add(r.player.atkKind); }
+    // run until the held cleave fully ends (real hitstop stretches wall ticks)
+    for (let i = 0; i < 120; i++) { const r = window.__step(1); evs |= (r.events || 0); if (r.player && r.player.state === 1) kinds.add(r.player.atkKind); if (r.player && r.player.state === 0 && i > 12) break; }
+    g.release(); for (let i = 0; i < 4; i++) window.__step(1);
     // tap heavy (no hold) -> heavy only
     const kinds2 = new Set(); let evs2 = 0;
     g.debug.coreDebug(9, 0, 0); g.press('heavy');

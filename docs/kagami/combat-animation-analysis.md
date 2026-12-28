@@ -54,3 +54,27 @@ patch notes 022–042).
 | Accumulating damage numbers (patch 040) | `drawTexts` merges normal hits within 26×30 px and .55 s into one ticking counter with a pop; crits break out separately |
 | Dash afterimage trail | `drawPlayerActor`: 3 tinted silhouette ghosts along the dash / dash-strike vector, plus the sprite's own streak frame |
 | Directional impact shake + hitstop | Hitstop light .028 / heavy .045 / crit .055 s, player .024; shake .13–.45, zoom .035–.16 by hit weight |
+
+## Round 9 follow-up — the feel layers that were still missing
+
+Inspecting the round-8 build showed that two of the Hades "feel" mechanisms
+were only cosmetic or actively inverted in KAGAMI:
+
+1. **Enemy stun-lock.** Base enemy poise of 2–5 meant two light jabs broke
+   poise and cancelled a wind-up with a 1.0 s stun — mashing light removed all
+   enemy threat. Fix: poise 5/3/8/5/12/6/7, 0.85 s break stun, and a flinch
+   (`hurt_t`) that recoils/delays wind-ups (×0.40 timer) instead of cancelling
+   them. Hades enemies mostly trade through light hits and punish over-commitment.
+2. **Hitstop was VFX-only.** `w.hitstop` froze particles but not the
+   simulation. Now `tick_world` freezes the world for 2–4 frames on connect
+   (Hades holds the contact frame) and captures buffered inputs during the
+   freeze. Slow-motion is now applied at the host timestep (0.45×) after
+   hitstop releases.
+3. **Directional impact + flinch.** Hades patch 040 gives hit FX
+   directionality: `FX_HIT_SPARK` now takes the hit vector, drawing a long
+   white slash streak + rays along the blow; sprites pop/flinch on damage;
+   Hina drags three speed lines on contact frames.
+4. **Audio.** Hades pitch-randomizes weapon impacts; KAGAMI's SFX now layer
+   low thuds with crunch/bright click noise and jitter pitch ±8–12% per hit,
+   with a dedicated chime for perfect dodges.
+

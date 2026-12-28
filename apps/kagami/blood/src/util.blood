@@ -266,13 +266,16 @@ priv fn enemy_base_speed(kind: u32) -> f32 {
 }
 
 priv fn enemy_base_poise(kind: u32) -> f32 {
-    if kind == 0 { 2.0 }
-    else if kind == 1 { 1.0 }
-    else if kind == 2 { 3.0 }
-    else if kind == 3 { 2.0 }
-    else if kind == 4 { 5.0 }
-    else if kind == 5 { 2.0 }
-    else { 2.0 }
+    // Round 9: light-chain jabs (poise 1) must NOT stun-lock enemies. A full
+    // light chain (1+1+3=5) breaks a trash mob's poise; heavies/dash (3x) and
+    // cleave (4x) break brutes; elites get +2.
+    if kind == 0 { 5.0 }
+    else if kind == 1 { 3.0 }
+    else if kind == 2 { 8.0 }
+    else if kind == 3 { 5.0 }
+    else if kind == 4 { 12.0 }
+    else if kind == 5 { 6.0 }
+    else { 7.0 }
 }
 
 priv fn enemy_attack_type(kind: u32) -> u32 {

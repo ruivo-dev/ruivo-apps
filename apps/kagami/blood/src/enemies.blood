@@ -17,7 +17,7 @@ priv fn spawn_enemy(mut w: World, kind: u32, x: f32, y: f32, elite: bool) {
     let hp_base = enemy_base_hp(kind) * enemy_hp_mul(w.region_idx) * (if elite { 1.6 } else { 1.0 }) * (if moonfall_on(w) { 1.25 } else { 1.0 })
     let hp = maxf(1.0, std.f32.round(hp_base))
     let r = enemy_base_r(kind) + (if elite { 2.0 } else { 0.0 })
-    let poise = enemy_base_poise(kind) + (if elite { 1.0 } else { 0.0 })
+    let poise = enemy_base_poise(kind) + (if elite { 2.0 } else { 0.0 })
     let p = w.player
     let face = if x < p.x { 1.0 } else { -1.0 }
     let e = Enemy {
@@ -326,7 +326,10 @@ priv fn update_enemies(mut w: World, dt: f32) {
         }
 
         if e4.state == ES_WINDUP {
-            let t = e4.state_t + dt
+            // Recent hits make the enemy flinch: its wind-up drags while it
+            // reels (aggression delays tells) but is never cancelled by jabs.
+            let flinch = if e4.hurt_t > 0.0 { 0.40 } else { 1.0 }
+            let t = e4.state_t + dt * flinch
             e4.state_t = t
             if t >= e4.state_dur {
                 e4.state = ES_STRIKE
@@ -443,15 +446,19 @@ priv fn update_enemies(mut w: World, dt: f32) {
             }
         } else {
             let want = if e5.kind == 4 { 132.0 } else if e5.kind == 2 { 165.0 } else if e5.kind == 5 { 100.0 } else { 68.0 }
+            let sgn = if (idx % 2) == 0 { 1.0 } else { -1.0 }
             if d > want {
-                mvx = ux
-                mvy = uy
+                // approach on a diagonal (flank) until close, then close in
+                let flank = sgn * 0.34 * clampf((d - want) / 60.0, 0.0, 1.0)
+                let cf = std.f32.cos(flank)
+                let sf = std.f32.sin(flank)
+                mvx = ux * cf - uy * sf
+                mvy = ux * sf + uy * cf
             } else if d < want * 0.72 {
                 mvx = -ux * 0.6
                 mvy = -uy * 0.6
             } else if e5.cd > 0.25 {
                 // circle at the edge of its preferred range while waiting
-                let sgn = if (idx % 2) == 0 { 1.0 } else { -1.0 }
                 mvx = -uy * 0.30 * sgn
                 mvy = ux * 0.30 * sgn
             }
@@ -476,14 +483,16 @@ priv fn update_enemies(mut w: World, dt: f32) {
             }
         }
         let speed = enemy_base_speed(e5.kind) * slow_mul * (if e5.elite != 0 { 1.06 } else { 1.0 }) * enemy_speed_mul(w)
+        // A fresh hit makes the enemy recoil: near-zero footspeed for 0.1s.
+        if e5.hurt_t > 0.0 { speed *= 0.12 }
         e5.x = clamp_floor_x(e5.x + (mvx * speed + sx * speed * 3.4) * dt, e5.r)
         e5.y = clamp_floor_y(e5.y + (mvy * speed * 0.72 + sy * speed * 3.0) * dt, e5.r)
         if std.f32.abs(mvx) > 0.2 {
             e5.face = if mvx < 0.0 { -1.0 } else { 1.0 }
         }
         w.enemies[idx] = e5
-        // Decide attack
-        if e5.cd <= 0.0 && e5.state == ES_CHASE {
+        // Decide attack (not while recoiling from a hit)
+        if e5.cd <= 0.0 && e5.state == ES_CHASE && e5.hurt_t <= 0.0 {
             let in_range = false
             if atype == EA_SLAM { in_range = d < 190.0 }
             else if atype == EA_CHARGE { in_range = d < 235.0 && d > 30.0 }

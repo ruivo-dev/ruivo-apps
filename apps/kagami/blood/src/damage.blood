@@ -71,9 +71,9 @@ priv fn kill_enemy(mut w: World, idx: u64, dirx: f32, diry: f32, heavy: bool) {
     w.events |= EV_KILL
     add_style(mut w, 8.0)
     add_bloom(mut w, 6.0)
-    w.hitstop = maxf(w.hitstop, if heavy { 0.045 } else { 0.028 })
-    w.shake = maxf(w.shake, if heavy { 0.38 } else { 0.24 })
-    w.zoom = maxf(w.zoom, if heavy { 0.13 } else { 0.08 })
+    w.hitstop = maxf(w.hitstop, if heavy { 0.06 } else { 0.04 })
+    w.shake = maxf(w.shake, if heavy { 0.5 } else { 0.32 })
+    w.zoom = maxf(w.zoom, if heavy { 0.16 } else { 0.10 })
     spawn_fx(mut w, FX_DEATH_POP, e.x, e.y, 0.0, 0.0, 0.4, 42.0 + e.r, 0.0, e.kind.to_f32(), 0.0)
     fx_hit_spark(mut w, e.x, e.y - 20.0, 16.0, 6.0)
     fx_ring(mut w, FX_SHOCK_RING, e.x, e.y, 32.0, 4.0, 0.26)
@@ -110,8 +110,8 @@ priv fn damage_enemy(mut w: World, idx: u64, base: f32, poise: f32, kb: f32, dir
     }
     let dmg = maxf(1.0, std.f32.round(raw))
     e.hp -= dmg
-    e.hit_flash = 0.12
-    e.hurt_t = 0.1
+    e.hit_flash = 0.14
+    e.hurt_t = maxf(e.hurt_t, if heavy { 0.22 } else { 0.11 })
     if !dot { e.mark_t = maxf(e.mark_t, 0.15) }
     // Tessen Fan: light-chain hits slow non-boss enemies for 0.8 s.
     if !dot && light {
@@ -149,7 +149,7 @@ priv fn damage_enemy(mut w: World, idx: u64, base: f32, poise: f32, kb: f32, dir
         e.poise -= poise
         if e.poise <= 0.0 {
             e.poise = e.poise_max
-            let stun_time: f32 = 1.0
+            let stun_time: f32 = 0.85
             if e.kind == 2 && (e.flags & 1) != 0 {
                 e.flags &= ~1u32
                 e.shield_break_t = 1.5
@@ -176,13 +176,13 @@ priv fn damage_enemy(mut w: World, idx: u64, base: f32, poise: f32, kb: f32, dir
         add_style(mut w, style_gain)
         let bloom_base = if bloom_gain > 0.0 { bloom_gain } else if light { 5.0 } else if heavy { 9.0 } else { 4.0 }
         add_bloom(mut w, bloom_base)
-        w.hitstop = maxf(w.hitstop, if crit { 0.055 } else if heavy { 0.045 } else { 0.024 })
-        w.shake = maxf(w.shake, if crit { 0.45 } else if heavy { 0.34 } else { 0.13 })
-        w.zoom = maxf(w.zoom, if crit { 0.16 } else if heavy { 0.11 } else { 0.035 })
+        w.hitstop = maxf(w.hitstop, if crit { 0.075 } else if heavy { 0.06 } else { 0.035 })
+        w.shake = maxf(w.shake, if crit { 0.52 } else if heavy { 0.42 } else { 0.16 })
+        w.zoom = maxf(w.zoom, if crit { 0.18 } else if heavy { 0.13 } else { 0.045 })
         let txt_kind = if crit { TX_CRIT } else { TX_DMG }
         let size = if crit || heavy { 2.0 } else { 1.0 }
         spawn_text(mut w, txt_kind, e.x + rng_range(mut w, -8.0, 8.0), e.y - 62.0, dmg, size, 0.65)
-        fx_hit_spark(mut w, e.x - dirx * 8.0, e.y - 24.0, if heavy { 15.0 } else { 8.0 }, if crit || heavy { 2.0 } else { 0.0 })
+        fx_hit_spark_dir(mut w, e.x - dirx * 8.0, e.y - 24.0, if heavy { 15.0 } else { 8.0 }, if crit || heavy { 2.0 } else { 0.0 }, dirx, diry)
         if crit { spawn_fx(mut w, FX_CAST_RING, e.x, e.y, 0.0, 0.0, 0.22, 24.0, 0.0, 6.0, 0.0) }
     } else {
         add_bloom(mut w, 0.4)
@@ -399,13 +399,13 @@ priv fn damage_boss(mut w: World, base: f32, poise: f32, kb: f32, dirx: f32, dir
         add_style(mut w, style_gain)
         let bloom_base = if bloom_gain > 0.0 { bloom_gain } else if light { 5.0 } else if heavy { 9.0 } else { 4.0 }
         add_bloom(mut w, bloom_base)
-        w.hitstop = maxf(w.hitstop, if crit { 0.055 } else if heavy { 0.042 } else { 0.022 })
-        w.shake = maxf(w.shake, if crit { 0.5 } else if heavy { 0.37 } else { 0.14 })
-        w.zoom = maxf(w.zoom, if crit { 0.18 } else if heavy { 0.115 } else { 0.032 })
+        w.hitstop = maxf(w.hitstop, if crit { 0.075 } else if heavy { 0.06 } else { 0.034 })
+        w.shake = maxf(w.shake, if crit { 0.54 } else if heavy { 0.42 } else { 0.16 })
+        w.zoom = maxf(w.zoom, if crit { 0.19 } else if heavy { 0.13 } else { 0.045 })
         let txt_kind = if crit { TX_CRIT } else { TX_DMG }
         let size = if crit || heavy { 2.0 } else { 1.0 }
         spawn_text(mut w, txt_kind, b.x + rng_range(mut w, -10.0, 10.0), b.y - 82.0, dmg, size, 0.7)
-        fx_hit_spark(mut w, b.x - dirx * 10.0, b.y - 34.0, if heavy { 17.0 } else { 9.0 }, if crit || heavy { 2.0 } else { 0.0 })
+        fx_hit_spark_dir(mut w, b.x - dirx * 10.0, b.y - 34.0, if heavy { 17.0 } else { 9.0 }, if crit || heavy { 2.0 } else { 0.0 }, dirx, diry)
         if crit { spawn_fx(mut w, FX_CAST_RING, b.x, b.y, 0.0, 0.0, 0.24, 30.0, 0.0, 6.0, 0.0) }
         if heavy {
             fx_ring(mut w, FX_GOLD_RING, b.x, b.y, 56.0, 2.0, 0.22)
@@ -585,8 +585,8 @@ priv fn hit_player(mut w: World, dmg: f32, src_x: f32, src_y: f32, parryable: bo
             spawn_text(mut w, TX_CALLOUT, p.x, p.y - 74.0, TXT_DODGE, 1.0, 0.7)
             fx_hit_spark(mut w, p.x, p.y - 24.0, 10.0, 4.0)
             fx_flash(mut w, 180.0, 220.0, 255.0, 0.18)
-            w.slowmo = maxf(w.slowmo, 0.05)
-            w.hitstop = maxf(w.hitstop, 0.03)
+            w.slowmo = maxf(w.slowmo, 0.28)
+            w.hitstop = maxf(w.hitstop, 0.05)
         }
         return 3
     }
@@ -648,10 +648,10 @@ priv fn hit_player(mut w: World, dmg: f32, src_x: f32, src_y: f32, parryable: bo
     fx_hit_spark(mut w, p.x, p.y - 24.0, 14.0, 1.0)
     fx_ring(mut w, FX_SHOCK_RING, p.x, p.y, 40.0, 1.0, 0.24)
     fx_flash(mut w, 255.0, 90.0, 60.0, 0.35)
-    w.shake = maxf(w.shake, 0.7)
-    w.zoom = maxf(w.zoom, 0.15)
-    w.slowmo = maxf(w.slowmo, 0.12)
-    w.hitstop = maxf(w.hitstop, 0.06)
+    w.shake = maxf(w.shake, 0.8)
+    w.zoom = maxf(w.zoom, 0.17)
+    w.slowmo = maxf(w.slowmo, 0.24)
+    w.hitstop = maxf(w.hitstop, 0.075)
     if p.hp <= 0.0 {
         kill_player_now(mut w)
     }
