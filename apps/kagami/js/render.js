@@ -1029,7 +1029,13 @@ function drawShop(ctx, host, snap, time) {
   panel(ctx, px, py, pw, ph, { fill: 'rgba(8,12,26,0.97)' });
   drawDisplay(ctx, 'THE PEDDLER', W / 2, py + 14, { scale: 2, color: '#fff3d6', outline: '#3f101c', align: 'center' });
   drawText(ctx, `GILT ${h.gilt} · SPEND ON RELICS OR LEAVE`, W / 2, py + 40, { size: 1, color: UI.goldHi, align: 'center' });
-  drawText(ctx, `RANK UPS 10 · MYSTERY BOON 14 · TONIC 6`, W / 2, py + 51, { size: 1, color: UI.steel1, align: 'center' });
+  // Header lists only the offers actually present in this shop.
+  const rows0 = shopRowsOf(ch);
+  const hparts = [];
+  if (rows0.some((o) => o.type === 1)) hparts.push(`RANK UPS ${Math.min(...rows0.filter((o) => o.type === 1).map((o) => o.cost))}`);
+  if (rows0.some((o) => o.type === 2)) hparts.push(`MYSTERY BOON ${rows0.find((o) => o.type === 2).cost}`);
+  if (rows0.some((o) => o.type === 0)) hparts.push(`TONIC ${rows0.find((o) => o.type === 0).cost}`);
+  drawText(ctx, hparts.join(' · '), W / 2, py + 51, { size: 1, color: UI.steel1, align: 'center' });
   const rows = shopRowsOf(ch);
   const total = rows.length;
   host.shopCursor = clamp(host.shopCursor, 0, total - 1);

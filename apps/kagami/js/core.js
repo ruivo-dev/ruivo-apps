@@ -473,12 +473,9 @@ export class Audio {
       this.ambSource.connect(this.ambFilter); this.ambFilter.connect(this.ambienceGain);
       try { this.ambSource.start(); } catch (e) { /* ignore */ }
       if (this.track) this.startSampleMusic(this.track);
-      if (!this._preloaded) {
-        this._preloaded = true;
-        setTimeout(() => {
-          for (const n of ['title', 'shrine', 'bamboo', 'sanctum', 'boss', 'boss_p2', 'ending']) this.loadMusicBuffer(n);
-        }, 350);
-      }
+      // Music is fetched scene-by-scene inside startSampleMusic (current track
+      // only) so the first input unlocks just one ~7 MB loop instead of all 7.
+      this._preloaded = true;
       return true;
     } catch { return false; }
   }
