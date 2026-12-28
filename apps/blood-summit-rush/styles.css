@@ -395,7 +395,7 @@ body.is-surging .speed-box { border-left-color: var(--amber); }
   100% { opacity: 0; transform: translateX(-50%) scale(1.02) translateY(-10px); }
 }
 
-#hint { position: absolute; left: 50%; bottom: calc(max(22px, env(safe-area-inset-bottom)) + 104px); transform: translateX(-50%); max-width: min(760px, 84vw); padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: rgba(7, 11, 20, 0.76); color: var(--dim); font-size: 11px; line-height: 1.35; text-align: center; backdrop-filter: blur(8px); transition: opacity 0.28s ease; pointer-events: none; }
+#hint { position: absolute; left: 50%; top: 72px; bottom: auto; transform: translateX(-50%); width: max-content; max-width: min(560px, 62vw); padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: rgba(7, 11, 20, 0.76); color: var(--dim); font-size: 11px; line-height: 1.35; text-align: center; backdrop-filter: blur(8px); transition: opacity 0.28s ease; pointer-events: none; }
 #hint.hidden { display: block !important; opacity: 0; }
 
 /* touch */
@@ -405,7 +405,7 @@ body.is-surging .speed-box { border-left-color: var(--amber); }
 body.touch .touch-actions { display: flex; }
 body.touch .hud-legend { display: none; }
 body.touch .hud-bottom { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 108px); width: min(420px, 62vw); }
-body.touch #hint { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 180px); }
+body.touch #hint { bottom: auto; }
 .touch-cluster { display: flex; align-items: flex-end; gap: 8px; pointer-events: none; }
 .touch-stack { display: flex; flex-direction: column; gap: 6px; }
 .tbtn { pointer-events: auto; min-width: 74px; height: 48px; padding: 0 10px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.24); background: rgba(8, 12, 22, 0.58); color: var(--ink); font: 800 9.5px/1 var(--mono); letter-spacing: 0.08em; backdrop-filter: blur(10px); touch-action: none; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); transition: transform 0.08s, background 0.08s, border-color 0.08s; }
@@ -564,8 +564,10 @@ body.touch #hint { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 180px);
   .tech-line { font-size: 7.5px; margin-top: 8px; padding-top: 8px; }
   .tech-line span:nth-last-child(-n+2) { display: none; }
 
-  /* HUD mobile */
+  /* HUD mobile: race/ghost/sector chips drop to their own row below the
+     brand + tools so nothing overlaps the wordmark at 390 px. */
   .hud { padding: max(10px, env(safe-area-inset-top)) max(11px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(11px, env(safe-area-inset-left)); }
+  .hud-top { flex-wrap: wrap; row-gap: 5px; }
   .hb-name { font-size: 15px; }
   .hb-blood { font-size: 17px; }
   .hud-pill { display: none; }
@@ -573,7 +575,7 @@ body.touch #hint { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 180px);
   .telemetry #tel-sim, .telemetry #tel-res { display: none; }
   .hud-tools { gap: 5px; }
   .hud-tools .icon-btn { width: 32px; height: 32px; font-size: 12px; }
-  .hud-center { min-height: 36px; gap: 4px; }
+  .hud-center { order: 3; flex: 0 0 100%; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center; min-height: 0; gap: 4px 6px; }
   .race-pos { font-size: 17px; padding: 4px 7px; }
   .race-gap { font-size: 8px; }
   .race-strip { gap: 7px; padding: 3px 9px 3px 4px; }
@@ -581,7 +583,7 @@ body.touch #hint { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 180px);
   .ghost-chip b { font-size: 9.5px; }
   .sector-chip { font-size: 8.5px; padding: 4px 8px; }
   .finish-cue { font-size: 8.5px; padding: 5px 10px; }
-  .hud-left { left: max(11px, env(safe-area-inset-left)); top: 82px; width: 136px; gap: 7px; }
+  .hud-left { left: max(11px, env(safe-area-inset-left)); top: calc(max(10px, env(safe-area-inset-top)) + 120px); width: 136px; gap: 7px; }
   .speed-box { padding-left: 9px; }
   .speed-read #h-speed { font-size: 42px; }
   .speed-read small { font-size: 7.5px; }
@@ -591,7 +593,7 @@ body.touch #hint { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 180px);
   .low-tag { font-size: 8px; padding: 4px 7px; }
   .recover-box { width: 132px; padding-left: 9px; }
   .recover-head span:last-child { font-size: 7px; }
-  .hud-right { right: max(11px, env(safe-area-inset-right)); top: 82px; min-width: 104px; gap: 4px; }
+  .hud-right { right: max(11px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 120px); min-width: 104px; gap: 4px; }
   .score-box { padding-right: 9px; }
   .score-box b { font-size: 29px; }
   .stat-row span { font-size: 7.5px; }
@@ -599,10 +601,10 @@ body.touch #hint { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 180px);
   .stat-row small { font-size: 7px; }
   .combo b { font-size: 16px; }
   .hud-bottom { width: min(300px, 62vw); bottom: max(14px, env(safe-area-inset-bottom)); gap: 6px; }
-  #hint { font-size: 9.5px; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 92px); max-width: 88vw; }
-  .flash { top: 20%; font-size: clamp(22px, 7vw, 34px); }
+  #hint { font-size: 9.5px; top: calc(max(10px, env(safe-area-inset-top)) + 72px); bottom: auto; width: max-content; max-width: 88vw; }
+  .flash { top: 26%; font-size: clamp(22px, 7vw, 34px); }
   body.touch .hud-bottom { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 112px); width: 72vw; }
-  body.touch #hint { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 186px); }
+  body.touch #hint { bottom: auto; }
   .touch-actions { padding: 0 10px; gap: 6px; }
   .touch-cluster { gap: 6px; }
   .tbtn { min-width: 64px; height: 46px; padding: 0 8px; font-size: 8.5px; border-radius: 12px; }
@@ -645,6 +647,77 @@ body.touch #hint { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 180px);
   .launch-label { font-size: 23px; }
   .tech-line { margin-top: 7px; padding-top: 7px; }
   .menu-legend { font-size: 8.5px; }
+}
+
+/* Very narrow phones (360 px): tighten the touch deck so both clusters fit. */
+@media (max-width: 380px) {
+  .touch-actions { padding: 0 6px; gap: 4px; }
+  .touch-cluster { gap: 4px; }
+  .touch-stack { gap: 4px; }
+  .tbtn { min-width: 56px; padding: 0 6px; font-size: 7.5px; }
+  .tbtn.hold.primary { min-width: 66px; }
+  .tbtn.small { min-width: 56px; height: 33px; font-size: 7.5px; }
+  .hud-brand { gap: 5px; }
+  .hb-blood { font-size: 15px; }
+  .hb-name { font-size: 13.5px; }
+  .hud-left, .hud-right { width: 126px; }
+  .speed-read #h-speed { font-size: 38px; }
+}
+
+/* Short landscape phones (e.g. 844x390): compact edge HUD, no legend/hint,
+   bottom meters shrunk to a thin strip between the touch clusters so the
+   flight line and flyer stay clear in the centre. */
+@media (max-height: 500px) {
+  .hud { padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+  .hud-brand { padding-top: 3px; gap: 5px; }
+  .hb-blood { font-size: 16px; }
+  .hb-name { font-size: 14px; }
+  .hud-pill { font-size: 7px; padding: 3px 5px; }
+  .hud-tools { gap: 5px; }
+  .hud-tools .icon-btn { width: 30px; height: 30px; font-size: 12px; }
+  .telemetry { font-size: 7.5px; gap: 6px; }
+  .hud-center { min-height: 0; gap: 4px; }
+  .race-strip { padding: 2px 8px 2px 3px; gap: 6px; }
+  .race-pos { font-size: 15px; padding: 3px 6px; }
+  .race-gap { font-size: 8px; }
+  .ghost-chip { padding: 3px 7px; font-size: 7.5px; }
+  .ghost-chip b { font-size: 9px; }
+  .sector-chip, .finish-cue { font-size: 8px; padding: 4px 8px; }
+  .hud-left { left: max(12px, env(safe-area-inset-left)); top: calc(max(8px, env(safe-area-inset-top)) + 46px); width: 152px; gap: 4px; }
+  .speed-box { padding-left: 8px; }
+  .speed-read #h-speed { font-size: 34px; }
+  .speed-read small { font-size: 7px; }
+  .alt-box { padding-left: 8px; }
+  .alt-read b { font-size: 17px; }
+  .hud-label { font-size: 7px; margin-bottom: 2px; }
+  .recover-box { display: none; }
+  .low-tag { font-size: 7.5px; padding: 3px 6px; }
+  .hud-right { right: max(12px, env(safe-area-inset-right)); top: calc(max(8px, env(safe-area-inset-top)) + 46px); min-width: 96px; gap: 2px; }
+  .score-box { padding-right: 8px; margin-bottom: 1px; }
+  .score-box b { font-size: 26px; }
+  .stat-row span { font-size: 7px; }
+  .stat-row b { font-size: 14px; min-width: 40px; }
+  .stat-row small { font-size: 6.5px; }
+  .combo b { font-size: 14px; }
+  .hud-bottom, body.touch .hud-bottom { bottom: max(6px, env(safe-area-inset-bottom)); width: min(236px, 30vw); gap: 2px; }
+  .meter-head { font-size: 6.5px; letter-spacing: 0.1em; margin-bottom: 1px; }
+  .meter-head b { font-size: 7.5px; }
+  .surge-track { height: 4px; }
+  .avalanche-track { height: 5px; }
+  .line-row { gap: 5px; }
+  .line-row .hud-label { font-size: 6.5px; }
+  .line-dots { gap: 3px; }
+  .line-dots i { width: 12px; height: 3px; }
+  .hud-legend { display: none; }
+  #hint { display: none !important; }
+  .flash { top: 15%; font-size: clamp(20px, 4.4vw, 32px); }
+  .touch-actions { padding: 0 8px; gap: 6px; bottom: max(6px, env(safe-area-inset-bottom)); }
+  .touch-cluster { gap: 5px; }
+  .touch-stack { gap: 4px; }
+  .tbtn { min-width: 60px; height: 40px; padding: 0 7px; font-size: 7.5px; border-radius: 12px; }
+  .tbtn.hold.primary { min-width: 68px; }
+  .tbtn.small { min-width: 58px; height: 30px; font-size: 7.5px; }
+  .rival-tag { font-size: 7px; padding: 1px 4px; }
 }
 
 /* Portrait phones keep the full control deck visible: the rotate nudge stays retired. */
