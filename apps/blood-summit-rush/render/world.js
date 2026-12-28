@@ -27,6 +27,7 @@ import {
   makeRibcageGeometry, makeSpindriftMaterial,
 } from "./world-fx.js";
 import { createBlenderKit } from "./assets/kit.js";
+import { createBiomeSignature } from "./biome.js";
 
 export const COURSE = {
   startZ: 60,
@@ -1189,6 +1190,7 @@ export class World {
     this.ribcage = null;
     this.spindrift = null;
     this._wakeTex = null;
+    this._biome = null;
 
     // Animation state.
     this.time = 0;
@@ -1244,6 +1246,7 @@ export class World {
     this.#buildRings();
     this.#buildSecrets();
     this.#buildLandmarks();
+    this.#buildBiomeSignature();
     this.#buildFinishGate();
     this.#buildBirds();
     this.#buildBalloons();
@@ -1284,6 +1287,8 @@ export class World {
     this.root.clear();
     this.blender?.dispose();
     this.blender = null;
+    this._biome?.dispose();
+    this._biome = null;
     this.colliders = [];
     this.colliderBuckets.clear();
     this._ringBatch = null;
@@ -2864,33 +2869,47 @@ export class World {
     const e = new THREE.Euler();
     const sl = (i) => 256 + i * 8;
 
-    // Pillars
+    // Pillars. Per-map silhouette tuning keeps the Blood obstacle centres,
+    // radii and collision heights untouched while giving the static pillars
+    // their own read: Needle Ridge is taller/slimmer, Redhorn is warmer, and
+    // Gale Pass pillars lean away from the wind side with phase.
     const pl = this._pillars;
     if (pl) {
+      const needleSlim = this.mapId === 1 ? 0.86 : 1;
+      const needleTall = this.mapId === 1 ? 1.12 : 1;
+      const galeLean = this.mapId === 4;
+      const warmPillars = this.mapId === 3;
       for (let k = 0; k < pl.idx.length; k++) {
         const o = sl(pl.idx[k]);
         const x = snap[o], y = snap[o + 1], z = snap[o + 2], r = snap[o + 3], top = snap[o + 4], phase = snap[o + 5];
         const baseY = y - 5;
-        const h = Math.max(8, top + 5);
-        e.set(0, phase, 0);
+        const h = Math.max(8, top + 5) * needleTall;
+        const lean = galeLean ? -phase * 0.55 : 0;
+        const axisX = -Math.sin(lean) * Math.cos(phase);
+        const axisY = Math.cos(lean);
+        const axisZ = Math.sin(lean) * Math.sin(phase);
+        e.set(0, phase, lean);
         _q1.setFromEuler(e);
         _v1.set(x, baseY, z);
-        _v2.set(r * 1.06, h, r * 1.06);
+        _v2.set(r * 1.06 * needleSlim, h, r * 1.06 * needleSlim);
         _m1.compose(_v1, _q1, _v2);
         pl.body.setMatrixAt(k, _m1);
-        const bandY = baseY + h * 0.64;
-        _q1.identity();
-        _v1.set(x, bandY, z);
-        _v2.set(r * 0.5, Math.min(3.2, Math.max(1.6, h * 0.035)), r * 0.5);
+        const bandOff = h * 0.64;
+        _v1.set(x + axisX * bandOff, baseY + axisY * bandOff, z + axisZ * bandOff);
+        _v2.set(r * 0.5 * needleSlim, Math.min(3.2, Math.max(1.6, h * 0.035)), r * 0.5 * needleSlim);
         _m1.compose(_v1, _q1, _v2);
         pl.bands.setMatrixAt(k, _m1);
-        _v1.set(x, baseY + h + r * 0.45, z);
-        _q1.setFromEuler(e.set(0.35, phase, 0.3));
+        const beaconOff = h + r * 0.45;
+        _v1.set(x + axisX * beaconOff, baseY + axisY * beaconOff, z + axisZ * beaconOff);
+        _q1.setFromEuler(e.set(0.35, phase, 0.3 + lean));
         _v2.set(r * 0.4, r * 0.92, r * 0.4);
         _m1.compose(_v1, _q1, _v2);
         pl.beacons.setMatrixAt(k, _m1);
         const pv = 0.9 + 0.1 * Math.sin(pl.idx[k] * 1.7);
-        color.setRGB(pv, pv, pv);
+        if (warmPillars) color.setRGB(pv * 1.08, pv * 0.84, pv * 0.7);
+        else if (this.mapId === 1) color.setRGB(pv * 0.94, pv * 0.98, pv * 1.04);
+        else if (galeLean) color.setRGB(pv * 0.95, pv * 0.98, pv * 1.03);
+        else color.setRGB(pv, pv, pv);
         pl.body.setColorAt(k, color);
       }
       pl.body.instanceMatrix.needsUpdate = true;
@@ -3562,6 +3581,22 @@ export class World {
     if (!build) return;
     const rand = mulberry32((this.seed ^ 0x9e3779b9) >>> 0);
     build.call(this, lm, rand, { name: this.map?.name || "landmark" });
+  }
+
+  // Blender biome signature set pieces: one unmistakable set-piece language per
+  // mountain (map-specific hero gates, arches, spires, towers, wrecks), seated
+  // on the terrain and kept clear of the Blood ring flight corridor. Decorative
+  // only — collisions remain entirely with the Blood core obstacles.
+  #buildBiomeSignature() {
+    this._biome = createBiomeSignature({
+      root: this.root,
+      mapId: this.mapId,
+      theme: this.theme,
+      blood: this.blood,
+      heightAt,
+      centerX,
+      finishZ: this.finishZ,
+    });
   }
 
   // Mirror Tarn: a real recessed basin carved into the visual heightfield,
@@ -6367,6 +6402,7 @@ export class World {
       this.finishGate.gem.rotation.y = t * 0.9;
       this.finishGate.gem.position.y = this.finishGate.y + 22 + Math.sin(t * 1.6) * 2.4;
     }
+    if (this._biome) this._biome.update(t);
   }
 
   // Sync every Blood entity from the live snapshot. Called once per rendered
