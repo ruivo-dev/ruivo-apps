@@ -375,34 +375,184 @@ pub fn ring_at(map_id: u32, i: u64) -> Ring {
     }
 }
 
+// Per-course obstacle layout. Each of the seven mountains gets its own
+// signature silhouette while keeping the 40-slot catalog, kind parity
+// (rotors/pillars/spires/towers), rotor radius/spin bounds and the static
+// obstacle grounding rule (`y == terrain_y(map, x, z)`).
 pub fn obs_at(map_id: u32, i: u64) -> Obs {
     let m = course(map_id)
     let fi = i.to_f32()
-    let z = -130.0 - fi * 175.0
-    let c = center_x_calc(m.id, z)
     let is_rotor = if m.theme == 1u32 {
         i % 4u64 == 1u64 || i % 6u64 == 2u64 || i == 39u64
     } else {
         i % 2u64 == 1u64
     }
+    // Small per-map longitudinal shift; keeps z strictly decreasing and in the
+    // same range as the original catalog.
+    let zoff = if m.id == 0u32 { 15.0 }
+        else if m.id == 1u32 { -12.0 }
+        else if m.id == 2u32 { 24.0 }
+        else if m.id == 3u32 { -10.0 }
+        else if m.id == 4u32 { 12.0 }
+        else if m.id == 5u32 { 8.0 }
+        else { -18.0 }
+    // Hollow Giant: two centered gate pairs bracketing the bowl centreline.
+    // Each pair shares a station (2 m stagger) while z stays strictly ordered.
+    let z = if m.id == 2u32 && (i == 12u64 || i == 13u64) {
+        -2292.0 + (if i == 13u64 { -2.0 } else { 0.0 })
+    } else if m.id == 2u32 && (i == 26u64 || i == 27u64) {
+        -4742.0 + (if i == 27u64 { -2.0 } else { 0.0 })
+    } else {
+        -130.0 - fi * 175.0 + zoff
+    }
+    let c = center_x_calc(m.id, z)
     if is_rotor {
-        let x = c + std.f32.sin(fi * 1.9 + m.phase + 0.4) * 118.0 * m.width
-        let y = terrain_y(m.id, x, z) + 106.0 + std.f32.sin(fi * 1.1) * 42.0
         let r = 44.0 + (i % 3u64).to_f32() * 6.0 + m.difficulty.to_f32() * 2.0
         let sign = if i % 3u64 == 0u64 { -1.0 } else { 1.0 }
         let spin = (1.35 + (i % 2u64).to_f32() * 0.5 + m.difficulty.to_f32() * 0.05) * sign
-        Obs { x, y, z, r, top: 0.0, phase: fi * 1.37, spin, kind: 1u32 }
-    } else if m.theme == 1u32 {
-        let x = c + (if i % 2u64 == 0u64 { 1.0 } else { -1.0 }) * (62.0 + (i % 5u64).to_f32() * 38.0)
+        let phase = fi * 1.37
+        let k = i / 2u64
+        if m.id == 0u32 {
+            // The Peak: open slalom rotors held away from the ring line.
+            let ri = std.f32.round(std.f32.clamp((260.0 - z) / ring_spacing(m), 0.0, 31.0))
+            let rw = std.f32.sin(ri * 2.17 + m.phase + 0.6)
+            let side = if rw >= 0.0 { -1.0 } else { 1.0 }
+            let amp = 58.0 + 52.0 * std.f32.abs(std.f32.sin(fi * 1.31 + 0.4))
+            let x = c + side * amp * m.width
+            let y = terrain_y(m.id, x, z) + 94.0 + std.f32.sin(fi * 1.0 + 0.7) * 26.0
+            Obs { x, y, z, r, top: 0.0, phase, spin, kind: 1u32 }
+        } else if m.id == 1u32 {
+            // Needle Ridge: tight alternating rotors hugging the narrow line.
+            let side = if k % 2u64 == 0u64 { 1.0 } else { -1.0 }
+            let amp = (38.0 + 24.0 * std.f32.abs(std.f32.sin(fi * 1.9 + 0.3))) * m.width
+            let x = c + side * amp
+            let y = terrain_y(m.id, x, z) + 98.0 + (if k % 2u64 == 0u64 { 14.0 } else { -14.0 }) + std.f32.sin(fi * 1.6 + 0.4) * 20.0
+            Obs { x, y, z, r, top: 0.0, phase, spin, kind: 1u32 }
+        } else if m.id == 2u32 {
+            // Hollow Giant: rotors sweep out to the bowl flanks; two gate pairs.
+            let len = -m.finish_z
+            let bowl = gauss1(z, -len * (0.44 + 0.03 * std.f32.sin(m.phase)), len * 0.17)
+            let is_pair = i == 13u64 || i == 27u64
+            let side = if k % 2u64 == 0u64 { 1.0 } else { -1.0 }
+            let amp = if is_pair { 112.0 }
+                else { (104.0 + 76.0 * bowl + 16.0 * std.f32.abs(std.f32.sin(fi * 0.9 + 0.2))) * (0.8 + 0.2 * m.width) }
+            let x = c + side * amp
+            let y = terrain_y(m.id, x, z) + 100.0 + std.f32.sin(fi * 1.2 + 0.5) * 34.0
+            Obs { x, y, z, r, top: 0.0, phase, spin, kind: 1u32 }
+        } else if m.id == 3u32 {
+            // Redhorn: mid-height rotors in a stepped mesa rhythm.
+            let side = if k % 2u64 == 0u64 { 1.0 } else { -1.0 }
+            let amp = 66.0 + (k % 3u64).to_f32() * 12.0 + 4.0 * std.f32.sin(fi * 0.7)
+            let x = c + side * amp
+            let y = terrain_y(m.id, x, z) + 84.0 + (k % 3u64).to_f32() * 22.0 + std.f32.sin(fi * 1.1) * 8.0
+            Obs { x, y, z, r, top: 0.0, phase, spin, kind: 1u32 }
+        } else if m.id == 4u32 {
+            // Gale Pass: high rotor sequence shearing side to side.
+            let side = if k % 2u64 == 0u64 { 1.0 } else { -1.0 }
+            let amp = 44.0 + 36.0 * std.f32.abs(std.f32.sin(fi * 1.7 + 0.3))
+            let x = c + side * amp
+            let y = terrain_y(m.id, x, z) + 116.0 + std.f32.sin(fi * 1.4 + 0.2) * 26.0
+            Obs { x, y, z, r, top: 0.0, phase, spin, kind: 1u32 }
+        } else if m.id == 5u32 {
+            // Glassfall: fans suspended in the street canyon at mid-height.
+            let x = c + std.f32.sin(fi * 1.8 + 0.6) * (28.0 + 24.0 * std.f32.abs(std.f32.sin(fi * 0.55 + 0.2)))
+            let y = terrain_y(m.id, x, z) + 104.0 + std.f32.sin(fi * 1.1 + 0.4) * 24.0
+            Obs { x, y, z, r, top: 0.0, phase, spin, kind: 1u32 }
+        } else {
+            // Glacier Bores: glacial slalom down the middle of the U-valley.
+            let side = if k % 2u64 == 0u64 { 1.0 } else { -1.0 }
+            let amp = 44.0 + 36.0 * std.f32.abs(std.f32.sin(fi * 1.45 + 0.3))
+            let x = c + side * amp
+            let y = terrain_y(m.id, x, z) + 92.0 + std.f32.sin(fi * 1.2 + 0.6) * 24.0
+            Obs { x, y, z, r, top: 0.0, phase, spin, kind: 1u32 }
+        }
+    } else if m.id == 0u32 {
+        // The Peak: open pillars on the side away from the ring line; a tall
+        // central cluster frames Mirror Tarn near the landmark.
+        let ri = std.f32.round(std.f32.clamp((260.0 - z) / ring_spacing(m), 0.0, 31.0))
+        let rw = std.f32.sin(ri * 2.17 + m.phase + 0.6)
+        let side = if rw >= 0.0 { -1.0 } else { 1.0 }
+        let near_tarn = std.f32.abs(z - m.landmark_z) < 420.0
+        let amp = if near_tarn { 46.0 + 16.0 * std.f32.abs(std.f32.sin(fi * 1.3 + 0.2)) }
+            else { 74.0 + 62.0 * std.f32.abs(std.f32.sin(fi * 1.05 + 0.35)) }
+        let x = c + side * amp
         let y = terrain_y(m.id, x, z)
-        let top = 180.0 + (i % 7u64).to_f32() * 45.0
-        Obs { x, y, z, r: 24.0 + (i % 3u64).to_f32() * 8.0, top, phase: 0.0, spin: 0.0, kind: 3u32 }
+        let base_top = 86.0 + std.f32.sin(fi * 1.4 + 0.3) * 34.0 + (i % 3u64).to_f32() * 18.0
+        let top = if near_tarn { 186.0 + (i % 3u64).to_f32() * 22.0 + 8.0 * std.f32.sin(fi * 0.8) } else { base_top }
+        Obs { x, y, z, r: 13.0 + (i % 4u64).to_f32() * 5.0, top, phase: 0.0, spin: 0.0, kind: 0u32 }
+    } else if m.id == 1u32 {
+        // Needle Ridge: jagged pillar spines with strong side alternation and
+        // staggered tops crowding the narrow valley floor.
+        let k = i / 2u64
+        let side = if k % 2u64 == 0u64 { 1.0 } else { -1.0 }
+        let amp = (34.0 + 28.0 * std.f32.abs(std.f32.sin(fi * 1.6 + 0.5))) * m.width
+        let x = c + side * amp
+        let y = terrain_y(m.id, x, z)
+        let top = 104.0 + (if k % 2u64 == 0u64 { 34.0 } else { -34.0 }) + std.f32.sin(fi * 2.1 + 0.7) * 36.0 + (i % 3u64).to_f32() * 14.0
+        Obs { x, y, z, r: 13.0 + (i % 4u64).to_f32() * 4.0, top, phase: 0.0, spin: 0.0, kind: 0u32 }
+    } else if m.id == 2u32 {
+        // Hollow Giant: tall rim markers, bowl-flank sweep, centered pair gates.
+        let k = i / 2u64
+        let len = -m.finish_z
+        let bowl = gauss1(z, -len * (0.44 + 0.03 * std.f32.sin(m.phase)), len * 0.17)
+        let is_pair = i == 12u64 || i == 26u64
+        let is_rim = !is_pair && i % 6u64 == 0u64
+        let side = if is_pair { -1.0 } else if k % 2u64 == 0u64 { 1.0 } else { -1.0 }
+        let amp = if is_pair { 108.0 }
+            else if is_rim { 196.0 + 42.0 * std.f32.abs(std.f32.sin(fi * 0.7 + 0.4)) }
+            else { (112.0 + 80.0 * bowl + 16.0 * std.f32.abs(std.f32.sin(fi * 0.9 + 0.2))) * (0.8 + 0.2 * m.width) }
+        let x = c + side * amp
+        let y = terrain_y(m.id, x, z)
+        let base_top = 96.0 + std.f32.sin(fi * 1.5 + 0.2) * 38.0 + (i % 3u64).to_f32() * 20.0
+        let top = if is_rim { 210.0 + ((i / 6u64) % 3u64).to_f32() * 24.0 + 10.0 * std.f32.sin(fi * 0.9) } else { base_top }
+        let r = if is_rim { 20.0 + (i % 3u64).to_f32() * 4.0 } else { 13.0 + (i % 4u64).to_f32() * 5.0 }
+        Obs { x, y, z, r, top, phase: 0.0, spin: 0.0, kind: 0u32 }
+    } else if m.id == 3u32 {
+        // Redhorn: terraced mesa columns in stepped lateral tiers and tops.
+        let k = i / 2u64
+        let side = if k % 2u64 == 0u64 { 1.0 } else { -1.0 }
+        let tier = k % 3u64
+        let x = c + side * (64.0 + tier.to_f32() * 32.0 + 8.0 * std.f32.sin(fi * 0.8 + 0.3))
+        let y = terrain_y(m.id, x, z)
+        let top = 122.0 + ((k + 2u64) % 4u64).to_f32() * 34.0 + std.f32.sin(fi * 0.9 + 0.4) * 8.0
+        Obs { x, y, z, r: 16.0 + (k % 4u64).to_f32() * 4.0, top, phase: 0.0, spin: 0.0, kind: 0u32 }
+    } else if m.id == 4u32 {
+        // Gale Pass: pillars lean/bias to the local wind side beside a narrow gap.
+        let wind_side = if std.f32.sin(z * 0.0024 + 0.7) >= 0.0 { 1.0 } else { -1.0 }
+        let amp = 34.0 + 40.0 * std.f32.abs(std.f32.sin(fi * 1.25 + 0.5))
+        let x = c + wind_side * amp
+        let y = terrain_y(m.id, x, z)
+        let top = 108.0 + std.f32.sin(fi * 1.9 + 0.3) * 32.0 + (i % 3u64).to_f32() * 16.0
+        let phase = wind_side * 0.22 + std.f32.sin(fi * 0.9) * 0.12
+        Obs { x, y, z, r: 14.0 + (i % 3u64).to_f32() * 4.0, top, phase, spin: 0.0, kind: 0u32 }
+    } else if m.id == 5u32 {
+        // Glassfall: towers alternate left/right into a downtown skyline
+        // chicane, leaving a narrow street gap through the canyon.
+        let tord = i - ((i + 2u64) / 4u64 + (i + 3u64) / 6u64)
+        let side = if tord % 2u64 == 0u64 { 1.0 } else { -1.0 }
+        let amp = 54.0 + 28.0 * std.f32.abs(std.f32.sin(fi * 0.85 + 0.3))
+        let x = c + side * amp
+        let y = terrain_y(m.id, x, z)
+        let top = 190.0 + (i % 5u64).to_f32() * 52.0 + 18.0 * std.f32.abs(std.f32.sin(fi * 0.7 + 0.5))
+        Obs { x, y, z, r: 24.0 + (i % 4u64).to_f32() * 4.0, top, phase: 0.0, spin: 0.0, kind: 3u32 }
     } else {
-        let x = c + std.f32.sin(fi * 2.3 + 1.1 + m.phase) * 155.0 * m.width
+        // Glacier Bores: tall spires on the U-valley walls, low ice teeth down
+        // the centre, and rotors slaloming between them.
+        let k = i / 2u64
+        let is_tooth = i % 6u64 == 0u64
+        let side = if is_tooth {
+            if (i / 6u64) % 2u64 == 0u64 { 1.0 } else { -1.0 }
+        } else {
+            if k % 2u64 == 0u64 { 1.0 } else { -1.0 }
+        }
+        let amp = if is_tooth { 18.0 + 12.0 * std.f32.abs(std.f32.sin(fi * 1.3 + 0.4)) }
+            else { 154.0 + 64.0 * std.f32.abs(std.f32.sin(fi * 1.1 + 0.5)) }
+        let x = c + side * amp
         let y = terrain_y(m.id, x, z)
-        let top = 92.0 + std.f32.sin(fi * 1.7 + 0.4) * 42.0 + (i % 3u64).to_f32() * 22.0
-        let kind = if m.theme == 2u32 { 2u32 } else { 0u32 }
-        Obs { x, y, z, r: 13.0 + (i % 4u64).to_f32() * 5.0, top, phase: 0.0, spin: 0.0, kind }
+        let top = if is_tooth { 24.0 + (i % 3u64).to_f32() * 7.0 + 4.0 * std.f32.abs(std.f32.sin(fi * 0.9)) }
+            else { 144.0 + (i % 4u64).to_f32() * 18.0 + 10.0 * std.f32.sin(fi * 1.2 + 0.3) }
+        let r = if is_tooth { 13.0 + (i % 3u64).to_f32() * 2.0 } else { 18.0 + (i % 4u64).to_f32() * 3.0 }
+        Obs { x, y, z, r, top, phase: 0.0, spin: 0.0, kind: 2u32 }
     }
 }
 
@@ -1337,6 +1487,26 @@ pub fn boot() {}
 
 // -------------------------------------------------------------- tests
 
+priv fn obs_hash_mix(h: u32, v: f32) -> u32 {
+    let q = (std.f32.round(v * 10.0) + 1000000.0).to_u32()
+    let x = h ^ std.u32.wrapping_mul(q, 16777619u32)
+    x ^ (x << 13u32) ^ (x >> 17u32) ^ (x << 5u32)
+}
+
+priv fn obstacle_layout_hash(map_id: u32) -> u32 {
+    let h = 2166136261u32
+    for i in 0..40u64 {
+        let o = obs_at(map_id, i)
+        h = obs_hash_mix(h, o.x)
+        h = obs_hash_mix(h, o.y)
+        h = obs_hash_mix(h, o.z)
+        h = obs_hash_mix(h, o.r)
+        h = obs_hash_mix(h, o.top)
+        h = obs_hash_mix(h, o.kind.to_f32())
+    }
+    h
+}
+
 test "all seven courses have distinct terrain and finish lines" {
     assert course(0u32).finish_z == -8600.0
     assert course(6u32).theme == 2u32
@@ -1844,4 +2014,74 @@ test "landmark ring aligns with the landmark gate on every map" {
         assert r.x == lm.gx && r.y == lm.gy && r.z == lm.gz
         assert r.r == lm.r
     }
+}
+
+test "all seven obstacle layouts are distinct with varied spread and height profiles" {
+    let hashes: [u32; 7] = [0u32; 7]
+    let spreads: [f32; 7] = [0.0f32; 7]
+    let heights: [f32; 7] = [0.0f32; 7]
+    let max_tops: [f32; 7] = [0.0f32; 7]
+    for map in 0..7u64 {
+        let map_id = map.to_u32()
+        hashes[map] = obstacle_layout_hash(map_id)
+        let spread_sum: f32 = 0.0
+        let top_sum: f32 = 0.0
+        let top_cnt: f32 = 0.0
+        let max_top: f32 = 0.0
+        let prev_z: f32 = 0.0
+        for i in 0..40u64 {
+            let o = obs_at(map_id, i)
+            let off = std.f32.abs(o.x - center_x(map_id, o.z))
+            spread_sum += off
+            assert o.z < 0.0 && o.z > -7100.0
+            if i > 0u64 { assert o.z < prev_z }
+            prev_z = o.z
+            assert off <= 310.0
+            if o.kind == 1u32 {
+                assert o.r >= 46.0 && o.r <= 66.0
+                assert std.f32.abs(o.spin) >= 1.35 && std.f32.abs(o.spin) <= 2.2
+                assert o.y > terrain_y(map_id, o.x, o.z) + 40.0
+            } else {
+                assert o.y == terrain_y(map_id, o.x, o.z)
+                assert o.top > 0.0
+                top_sum += o.top
+                top_cnt += 1.0
+                max_top = std.f32.max(max_top, o.top)
+            }
+        }
+        spreads[map] = spread_sum / 40.0
+        heights[map] = top_sum / top_cnt
+        max_tops[map] = max_top
+    }
+    // Every map produces a unique rounded (x, y, z, r, top, kind) fingerprint.
+    for a in 0..7u64 {
+        for b in (a + 1u64)..7u64 {
+            assert hashes[a] != hashes[b]
+            // Lateral and height profiles also differ for every pair of maps.
+            assert std.f32.abs(spreads[a] - spreads[b]) > 2.0 || std.f32.abs(heights[a] - heights[b]) > 2.0
+        }
+    }
+    let min_spread: f32 = 1e9
+    let max_spread: f32 = -1e9
+    let min_height: f32 = 1e9
+    let max_height: f32 = -1e9
+    for map in 0..7u64 {
+        min_spread = std.f32.min(min_spread, spreads[map])
+        max_spread = std.f32.max(max_spread, spreads[map])
+        min_height = std.f32.min(min_height, heights[map])
+        max_height = std.f32.max(max_height, heights[map])
+    }
+    assert max_spread - min_spread > 55.0
+    assert max_height - min_height > 55.0
+    // Archetype silhouettes: Needle hugs the centre, Hollow sweeps the bowl,
+    // Glassfall towers form the tallest skyline, Glacier uses low ice teeth.
+    assert spreads[1] < 65.0
+    assert spreads[1] < spreads[0]
+    assert spreads[2] > spreads[0]
+    assert spreads[2] > 120.0
+    assert max_tops[2] > 230.0
+    assert heights[5] > heights[2]
+    assert max_tops[5] > 350.0
+    assert spreads[6] > spreads[3]
+    assert max_tops[6] < max_tops[3]
 }
