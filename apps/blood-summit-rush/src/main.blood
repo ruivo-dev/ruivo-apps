@@ -380,11 +380,18 @@ pub fn obs_at(map_id: u32, i: u64) -> Obs {
     let fi = i.to_f32()
     let z = -130.0 - fi * 175.0
     let c = center_x_calc(m.id, z)
-    if i % 4u64 == 1u64 || (m.theme == 1u32 && i % 6u64 == 2u64) {
+    let is_rotor = if m.theme == 1u32 {
+        i % 4u64 == 1u64 || i % 6u64 == 2u64 || i == 39u64
+    } else {
+        i % 2u64 == 1u64
+    }
+    if is_rotor {
         let x = c + std.f32.sin(fi * 1.9 + m.phase + 0.4) * 118.0 * m.width
         let y = terrain_y(m.id, x, z) + 106.0 + std.f32.sin(fi * 1.1) * 42.0
-        let r = 32.0 + (i % 3u64).to_f32() * 6.0
-        Obs { x, y, z, r, top: 0.0, phase: fi * 1.37, spin: (1.3 + (i % 2u64).to_f32() * 0.5) * (if i % 3u64 == 0u64 { -1.0 } else { 1.0 }), kind: 1u32 }
+        let r = 44.0 + (i % 3u64).to_f32() * 6.0 + m.difficulty.to_f32() * 2.0
+        let sign = if i % 3u64 == 0u64 { -1.0 } else { 1.0 }
+        let spin = (1.35 + (i % 2u64).to_f32() * 0.5 + m.difficulty.to_f32() * 0.05) * sign
+        Obs { x, y, z, r, top: 0.0, phase: fi * 1.37, spin, kind: 1u32 }
     } else if m.theme == 1u32 {
         let x = c + (if i % 2u64 == 0u64 { 1.0 } else { -1.0 }) * (62.0 + (i % 5u64).to_f32() * 38.0)
         let y = terrain_y(m.id, x, z)
@@ -1122,8 +1129,13 @@ pub fn tick(mut state: [f32], input: u32, ax: f32, ay: f32, dt_raw: f32, mut out
         let dz = g.z - o.z
         if o.kind == 1u32 {
             if std.f32.abs(g.z - o.z) < 7.5 {
-                let py = g.y - o.y
-                let d2 = dx * dx + py * py
+                let drift_x = std.f32.sin(g.run_time * 0.52 + o.phase * 1.9) * 22.0 * m.width
+                let drift_y = std.f32.cos(g.run_time * 0.43 + o.phase * 1.3) * 13.0
+                let ox = o.x + drift_x
+                let oy = o.y + drift_y
+                let rdx = g.x - ox
+                let rpy = g.y - oy
+                let d2 = rdx * rdx + rpy * rpy
                 if d2 < o.r * o.r {
                     let ang0 = o.phase + g.run_time * o.spin
                     let k = 0u32
@@ -1131,9 +1143,9 @@ pub fn tick(mut state: [f32], input: u32, ax: f32, ay: f32, dt_raw: f32, mut out
                         let ang = ang0 + k.to_f32() * 2.0943951
                         let bx = std.f32.cos(ang) * o.r
                         let by = std.f32.sin(ang) * o.r
-                        let u = std.f32.clamp((dx * bx + py * by) / (o.r * o.r), 0.0, 1.0)
-                        let ex = dx - bx * u
-                        let ey = py - by * u
+                        let u = std.f32.clamp((rdx * bx + rpy * by) / (o.r * o.r), 0.0, 1.0)
+                        let ex = rdx - bx * u
+                        let ey = rpy - by * u
                         if ex * ex + ey * ey < 49.0 && !zen {
                             g.mode = 5u32; g.crash_kind = 2u32; g.speed = 0.0; events |= EV_CRASH
                             save_state(g, mut state); emit(g, mut out, events, g.last_target); return events
@@ -1770,6 +1782,36 @@ test "world generation covers rings, obstacles, hazards, secrets and landmarks" 
     assert ice_spires > 0u32
     assert obs_at(0u32, 0u64).kind == 0u32
     assert obs_at(0u32, 1u64).kind == 1u32
+    // Bigger moving rotors on every map, with enough pillars/towers/spires left.
+    for map in 0..7u64 {
+        let rotors = 0u32
+        let pillars = 0u32
+        let spires = 0u32
+        let towers = 0u32
+        for i in 0..40u64 {
+            let o = obs_at(map.to_u32(), i)
+            if o.kind == 1u32 {
+                rotors += 1u32
+                assert o.r >= 46.0
+                assert std.f32.abs(o.spin) >= 1.35
+            } else if o.kind == 0u32 {
+                pillars += 1u32
+            } else if o.kind == 2u32 {
+                spires += 1u32
+            } else if o.kind == 3u32 {
+                towers += 1u32
+            }
+        }
+        assert rotors >= 12u32
+        let tm = course(map.to_u32())
+        if tm.theme == 1u32 {
+            assert towers >= 20u32
+        } else if tm.theme == 2u32 {
+            assert spires >= 20u32
+        } else {
+            assert pillars >= 15u32
+        }
+    }
     // Every map exposes four off-line secrets and a landmark gate.
     for map in 0..7u64 {
         for i in 0..4u64 {
