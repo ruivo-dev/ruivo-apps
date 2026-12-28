@@ -515,10 +515,11 @@ function drawTelegraphs(ctx, game) {
   for (const t of game.telegraphs) {
     const st = telegraphColor(t.style);
     const k = clamp(t.t / t.dur, 0, 1);
-    const urgent = k > 0.72 && Math.floor(game.clock * 24) % 2 === 0;
-    const fill = `rgba(${st.r},${st.g},${st.b},${urgent ? 0.24 : 0.12})`;
-    const fill2 = `rgba(${st.r},${st.g},${st.b},${urgent ? 0.38 : 0.2})`;
-    const edge = `rgba(${st.r},${st.g},${st.b},${0.84 + 0.14 * Math.sin(game.clock * 14)})`;
+    const still = Boolean(game.settings && game.settings.reduced);
+    const urgent = !still && k > 0.72 && Math.floor(game.clock * 24) % 2 === 0;
+    const fill = `rgba(${st.r},${st.g},${st.b},${still ? 0.14 : urgent ? 0.24 : 0.12})`;
+    const fill2 = `rgba(${st.r},${st.g},${st.b},${still ? 0.22 : urgent ? 0.38 : 0.2})`;
+    const edge = `rgba(${st.r},${st.g},${st.b},${still ? 0.92 : 0.84 + 0.14 * Math.sin(game.clock * 14)})`;
     if (t.shape === 'circle') {
       fillEllipseCrisp(ctx, t.x, t.y, t.r, t.r, fill);
       // The centre swells as the countdown runs out.
@@ -534,7 +535,7 @@ function drawTelegraphs(ctx, game) {
       // Ground-only / dodge-only hazards: orange broken ring + X marks on
       // the rim (visible around the actor) + inner X.
       if (t.style === 'aoe') {
-        ctx.globalAlpha = 0.55 + 0.2 * Math.sin(game.clock * 16);
+        ctx.globalAlpha = (game.settings && game.settings.reduced) ? 0.68 : 0.55 + 0.2 * Math.sin(game.clock * 16);
         drawCrispSegment(ctx, t.x - 7, t.y - 7, t.x + 7, t.y + 7, 2, st.c);
         drawCrispSegment(ctx, t.x + 7, t.y - 7, t.x - 7, t.y + 7, 2, st.c);
         const rr = t.r + 5;
@@ -1078,7 +1079,7 @@ export const HINA_HOLDS = {
   light1: [0.018, 0.017, 0.017, 0.043, 0.028, 0.020, 0.017],
   light2: [0.018, 0.017, 0.017, 0.053, 0.026, 0.021, 0.018],
   light3: [0.024, 0.018, 0.018, 0.045, 0.045, 0.040, 0.032, 0.020, 0.018],
-  heavy: [0.020, 0.030, 0.035, 0.025, 0.055, 0.055, 0.045, 0.032, 0.025, 0.018],
+  heavy: [0.030, 0.045, 0.055, 0.050, 0.050, 0.050, 0.032, 0.028, 0.022, 0.018],
   cleave: [0.035, 0.050, 0.045, 0.050, 0.050, 0.043, 0.038, 0.030, 0.021, 0.019, 0.019],
   dashatk: [0.017, 0.017, 0.096, 0.045, 0.035, 0.030],
 };
@@ -1859,14 +1860,17 @@ function drawDraft(ctx, game) {
     // Divider
     ctx.fillStyle = PAL.steel0; ctx.fillRect(cx + 12, cy + 115, cw - 24, 1);
     ctx.fillStyle = s.color; ctx.fillRect(cx + 12, cy + 115, 22, 1);
-    // Description + next-rank effect delta
+    // Description + wrapped next-rank effect delta (fits inside the card)
     const lines = wrapLines(s.desc, cw - 24, 1);
-    let ly = cy + 123;
+    let ly = cy + 121;
     for (const ln of lines.slice(0, 3)) {
       drawText(ctx, ln, cx + 12, ly, { size: 1, color: PAL.steel3 });
       ly += 10;
     }
-    drawText(ctx, draftRankEffect(c.id, next), cx + 12, ly + 1, { size: 1, color: s.color });
+    for (const ln of wrapLines(draftRankEffect(c.id, next), cw - 24, 1).slice(0, 2)) {
+      drawText(ctx, ln, cx + 12, ly + 1, { size: 1, color: s.color });
+      ly += 10;
+    }
     // Status (new / upgrade)
     const slotText = c.active ? `SLOT ${(game.progress.skills.indexOf(c.id) >= 0 ? game.progress.skills.indexOf(c.id) : game.progress.skills.length) + 1}` : '';
     const status = c.active ? (cur === 0 ? 'NEW · ' + slotText : `LEVEL ${cur} → ${next}`) : (cur === 0 ? 'NEW' : `LEVEL ${cur} → ${next}`);
@@ -1909,21 +1913,41 @@ export function effectiveSkillCd(base, rank) {
   return (Number(base) || 0) * (1 - 0.12 * Math.max(0, (Number(rank) || 1) - 1));
 }
 
+export function buildArtEffect(id, n) {
+  const rank = Math.max(1, n || 1), mul = 1 + 0.25 * (rank - 1);
+  switch (id) {
+    case 'petal-storm': return `DMG ${Math.round(24 * mul)} R${106 + 6 * (rank - 1)}`;
+    case 'chain-draw': return `DMG ${Math.round(18 * mul)} RNG ${210 + 14 * (rank - 1)}`;
+    case 'mirror-image': return `2x${Math.round(15 * mul)} DMG`;
+    case 'glass-bell': return `STUN ${(1.5 + 0.15 * (rank - 1)).toFixed(2)}s R${108 + 5 * (rank - 1)}`;
+    case 'foxfire-step': return `POOL ${4 + 2 * rank} DMG`;
+    case 'ink-tide': return `DMG ${Math.round(22 * mul)} R${28 + 3 * (rank - 1)}`;
+    case 'plum-rain': return `DMG ${Math.round(14 * mul)} R${40 + 3 * (rank - 1)}`;
+    case 'sakura-guard': return `${2 + (rank - 1)} HIT${rank > 1 ? 'S' : ''} ${(4.1 + 0.1 * (rank - 1)).toFixed(1)}s`;
+    case 'fox-swap': return `DMG ${Math.round(18 * mul)} RNG ${130 + 14 * (rank - 1)}`;
+    case 'lotus-bloom': return `DMG ${Math.round(24 * mul)}`;
+    case 'blade-flurry': return `${3 + (rank >= 3 ? 2 : 0)} BLADES ${Math.round(12 * mul)} DMG`;
+    case 'thunder-seal': return `${2 + rank} TARGETS ${Math.round(18 * mul)} DMG`;
+    default: return `CD ${effectiveSkillCd(SKILLS[id] && SKILLS[id].cd, rank).toFixed(1)}s`;
+  }
+}
+
 export function draftRankEffect(id, next) {
   const sk = SKILLS[id];
   if (!sk) return '';
-  if (sk.kind === 'active') return `LV ${next}: DMG +${25 * (next - 1)}% · CD ${effectiveSkillCd(sk.cd, next).toFixed(1)}s`;
+  const n = Math.max(1, next || 1), mul = 1 + 0.25 * (n - 1);
+  if (sk.kind === 'active') return `LV ${n}: ${buildArtEffect(id, n)} · CD ${effectiveSkillCd(sk.cd, n).toFixed(1)}s`;
   switch (id) {
-    case 'twin-fang': return `LV ${next}: WAVE DMG ${10 + 5 * (next - 1)}`;
-    case 'mirror-heart': return `LV ${next}: PARRY HEALS 1 · BLOOM +${22 + 8 * next}`;
-    case 'long-reach': return `LV ${next}: REACH +${22 * next}%`;
-    case 'wind-step': return `LV ${next}: +1 DASH CHARGE · RECHARGE −${12 * next}%`;
-    case 'fox-vigor': return `LV ${next}: +${next} MAX PETAL`;
-    case 'moon-siphon': return `LV ${next}: MOON +${15 * next}% · MOONRISE +${(0.5 * next).toFixed(1)}s`;
-    case 'quick-draw': return `LV ${next}: PARRY +${(0.02 * next).toFixed(2)}s`;
-    case 'cleave-mastery': return `LV ${next}: CLEAVE +${15 * next}%`;
-    case 'thorn-retaliate': return `LV ${next}: BURST ${12 + 6 * next} · R ${70 + 6 * next}`;
-    default: return `LV ${next}`;
+    case 'twin-fang': return `LV ${n}: WAVE DMG ${10 + 5 * (n - 1)}`;
+    case 'mirror-heart': return `LV ${n}: PARRY HEALS 1 · BLOOM +${22 + 8 * n}`;
+    case 'long-reach': return `LV ${n}: REACH +${22 * n}%`;
+    case 'wind-step': return `LV ${n}: +1 DASH · RECHARGE -${12 * n}%`;
+    case 'fox-vigor': return `LV ${n}: +${n} MAX PETAL`;
+    case 'moon-siphon': return `LV ${n}: MOON +${15 * n}% · +${(0.5 * n).toFixed(1)}s`;
+    case 'quick-draw': return `LV ${n}: PARRY +${(0.02 * n).toFixed(2)}s`;
+    case 'cleave-mastery': return `LV ${n}: CLEAVE +${15 * n}%`;
+    case 'thorn-retaliate': return `LV ${n}: BURST ${12 + 6 * n} R${70 + 6 * n}`;
+    default: return `LV ${n}`;
   }
 }
 
@@ -1945,7 +1969,7 @@ export function buildModel(game) {
     const id = slots[i];
     if (!id || !SKILLS[id]) return { slot: i + 1, empty: true };
     const sk = SKILLS[id], rank = lv[id] || 1;
-    return { slot: i + 1, id, name: sk.name, rank, cd: effectiveSkillCd(sk.cd, rank), desc: sk.desc };
+    return { slot: i + 1, id, name: sk.name, rank, cd: effectiveSkillCd(sk.cd, rank), desc: sk.desc, effect: buildArtEffect(id, rank) };
   });
   const passives = Object.keys(lv)
     .filter((id) => SKILLS[id] && SKILLS[id].kind === 'passive' && lv[id] > 0)
@@ -1967,17 +1991,17 @@ export function buildModel(game) {
 function drawPause(ctx, game) {
   ctx.fillStyle = 'rgba(7,10,20,0.78)';
   ctx.fillRect(0, 0, W, H);
-  const px = 30, py = 34, pw = 252, ph = 292;
+  const px = 30, py = 16, pw = 252, ph = 328;
   panel(ctx, px, py, pw, ph, { fill: 'rgba(11,19,34,0.97)' });
   drawDisplay(ctx, 'PAUSED', px + pw / 2, py + 12, { scale: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
   ctx.fillStyle = PAL.verm3; ctx.fillRect(px + pw / 2 - 36, py + 34, 72, 2);
   const items = ['RESUME', 'RESTART FIGHT', 'SETTINGS', 'QUIT TO TITLE'];
   for (let i = 0; i < items.length; i++) {
-    const y = py + 50 + i * 28;
+    const y = py + 54 + i * 30;
     const on = i === game.overlayCursor;
     if (on) {
-      ctx.fillStyle = 'rgba(122,26,42,0.55)'; ctx.fillRect(px + 18, y - 5, pw - 36, 23);
-      ctx.fillStyle = PAL.verm3; ctx.fillRect(px + 18, y - 5, 3, 23);
+      ctx.fillStyle = 'rgba(122,26,42,0.55)'; ctx.fillRect(px + 18, y - 5, pw - 36, 24);
+      ctx.fillStyle = PAL.verm3; ctx.fillRect(px + 18, y - 5, 3, 24);
       drawText(ctx, items[i], px + 34, y, { size: 2, color: PAL.paper, shadow: PAL.ink0 });
     } else {
       drawText(ctx, items[i], px + 34, y, { size: 2, color: PAL.steel2 });
@@ -1992,31 +2016,30 @@ function drawPause(ctx, game) {
     'ENTER SELECT · ESC RESUME',
   ];
   for (let i = 0; i < lines.length; i++) {
-    drawText(ctx, lines[i], px + pw / 2, py + ph - 82 + i * 13, { size: 1, color: i === 4 ? PAL.steel2 : PAL.steel3, align: 'center' });
+    drawText(ctx, lines[i], px + pw / 2, py + ph - 98 + i * 15, { size: 1, color: i === 4 ? PAL.steel2 : PAL.steel3, align: 'center' });
   }
-  // BUILD inspector (right): truthful effective cooldowns, passive meanings,
-  // weapon + Mirror context, and every owned passive (never silently clipped).
+  // BUILD inspector (right): truthful per-skill rank effects + effective
+  // cooldown, passive meanings (full, wrapped), weapon/Mirror/HP.
   const bx = 292, bw = 318, bottom = py + ph;
   panel(ctx, bx, py, bw, ph, { fill: 'rgba(11,19,34,0.97)', border: PAL.steel2 });
   drawDisplay(ctx, 'BUILD', bx + 14, py + 12, { scale: 2, color: PAL.paper, outline: PAL.ink0 });
   const model = buildModel(game);
-  drawText(ctx, `WEAPON · ${model.weapon.name}`, bx + bw - 14, py + 17, { size: 1, color: PAL.steel2, align: 'right' });
+  const hpTxt = model.hp ? `${model.hp.hp}/${model.hp.max}` : '-';
+  drawText(ctx, `HP ${hpTxt} · ${model.weapon.name}`, bx + bw - 14, py + 17, { size: 1, color: PAL.steel2, align: 'right' });
   ctx.fillStyle = PAL.amber2; ctx.fillRect(bx + 14, py + 34, bw - 28, 1);
   let y = py + 40;
-  // Mirror meta upgrades (if any) wrap compactly under the header.
   const mirrorTxt = model.mirror.length
     ? 'MIRROR · ' + model.mirror.map((u) => `${u.name} ${u.rank}`).join(' · ')
     : 'MIRROR · NONE';
-  const ml = wrapLines(mirrorTxt, bw - 28, 1).slice(0, 2);
-  for (const ln of ml) { drawText(ctx, ln, bx + 14, y, { size: 1, color: PAL.steel1 }); y += 10; }
+  for (const ln of wrapLines(mirrorTxt, bw - 28, 1).slice(0, 2)) { drawText(ctx, ln, bx + 14, y, { size: 1, color: PAL.steel1 }); y += 10; }
   y += 2;
-  drawText(ctx, 'ARTS · +25% DMG/LV · −12% CD/LV', bx + 14, y, { size: 1, color: PAL.amber3 }); y += 11;
-  const artDescLines = model.passiveCount > 4 ? 1 : 2;
+  drawText(ctx, 'ARTS  (cooldown shown is effective)', bx + 14, y, { size: 1, color: PAL.amber3 }); y += 11;
   for (const a of model.arts) {
     if (a.empty) { drawText(ctx, `${a.slot}. — EMPTY —`, bx + 18, y, { size: 1, color: PAL.steel1 }); y += 11; continue; }
     const cdTxt = a.cd >= 10 ? a.cd.toFixed(0) : a.cd.toFixed(1).replace(/\.0$/, '');
-    drawText(ctx, `${a.slot}. ${a.name.toUpperCase()}  LV${a.rank}  ${cdTxt}s`, bx + 18, y, { size: 1, color: PAL.paper }); y += 10;
-    for (const ln of wrapLines(a.desc, bw - 46, 1).slice(0, artDescLines)) { drawText(ctx, ln, bx + 26, y, { size: 1, color: PAL.steel2 }); y += 9; }
+    const eff = a.effect && a.effect.length > 24 ? buildArtEffect(a.id, a.rank) : a.effect;
+    drawText(ctx, `${a.slot}. ${a.name.toUpperCase()} LV${a.rank} ${cdTxt}s · ${eff}`, bx + 18, y, { size: 1, color: PAL.paper }); y += 10;
+    for (const ln of wrapLines(a.desc, bw - 46, 1).slice(0, 2)) { drawText(ctx, ln, bx + 26, y, { size: 1, color: PAL.steel2 }); y += 9; }
     y += 3;
   }
   drawText(ctx, 'PASSIVES', bx + 14, y, { size: 1, color: PAL.amber3 }); y += 11;
@@ -2024,22 +2047,21 @@ function drawPause(ctx, game) {
   else {
     const cols = model.passives.length >= 3 ? 2 : 1;
     const colW = cols === 2 ? (bw - 28 - 10) / 2 : bw - 30;
-    const descLines = model.passives.length > 6 ? 1 : 2;
+    const descLines = 2;
+    const rowH = 10 + descLines * 9 + 2;
     for (let i = 0; i < model.passives.length; i++) {
-      const col = cols === 2 ? (i < Math.ceil(model.passives.length / 2) ? 0 : 1) : 0;
-      const row = cols === 2 && col === 1 ? i - Math.ceil(model.passives.length / 2) : i;
+      const half = Math.ceil(model.passives.length / 2);
+      const col = cols === 2 ? (i < half ? 0 : 1) : 0;
+      const row = cols === 2 && col === 1 ? i - half : i;
       const cx = bx + 14 + col * (colW + 10);
-      const cy = y + row * (cols === 2 ? (10 + descLines * 9 + 2) : (10 + descLines * 9 + 3));
+      const cy = y + row * rowH;
       const ps = model.passives[i];
       drawText(ctx, `${ps.name.toUpperCase()} LV${ps.rank}`, cx + 4, cy, { size: 1, color: PAL.steel3 });
       let py2 = cy + 10;
       for (const ln of wrapLines(ps.desc, colW - 4, 1).slice(0, descLines)) { drawText(ctx, ln, cx + 4, py2, { size: 1, color: PAL.steel2 }); py2 += 9; }
       if (cols === 1) y = py2 + 1;
     }
-    if (cols === 2) {
-      const rows = Math.ceil(model.passives.length / 2);
-      y = y + rows * (10 + descLines * 9 + 2);
-    }
+    if (cols === 2) y = y + Math.ceil(model.passives.length / 2) * rowH;
   }
   if (y < bottom - 22) {
     drawText(ctx, `PASSIVES STACK ALL RUN · ${model.footer}`, bx + bw / 2, bottom - 14, { size: 1, color: PAL.steel1, align: 'center' });
@@ -2060,6 +2082,7 @@ function drawSettings(ctx, game) {
     ['SOUND', s.sound ? 'ON' : 'OFF', s.sound],
     ['BACK', '', null],
   ];
+  if (s.osReduced) drawText(ctx, 'SYSTEM REDUCED MOTION · SHAKE LOCKED OFF', W / 2, py + ph - 38, { size: 1, color: PAL.amber3, align: 'center' });
   for (let i = 0; i < rows.length; i++) {
     const y = py + 66 + i * 32;
     const on = i === game.overlayCursor;
@@ -2074,7 +2097,7 @@ function drawSettings(ctx, game) {
       drawText(ctx, rows[i][1], px + pw - 72, y, { size: 2, color: rows[i][2] ? PAL.fox3 : PAL.steel1 });
     }
   }
-  drawText(ctx, '↑ ↓ MOVE  ·  ENTER TOGGLE  ·  ESC BACK', W / 2, py + ph - 22, { size: 1, color: PAL.steel1, align: 'center' });
+  drawText(ctx, '↑ ↓ MOVE  ·  ENTER TOGGLE  ·  ESC BACK', W / 2, py + ph - 20, { size: 1, color: PAL.steel1, align: 'center' });
 }
 
 function drawMirror(ctx, game) {
@@ -2292,7 +2315,7 @@ function drawTitle(ctx, game) {
   const tMeta = (game.save && game.save.meta) || (game.progress && game.progress.meta) || {};
   const tClears = (game.save && game.save.clears) || (game.progress && game.progress.clears) || 0;
   drawText(ctx, `MOON ${tMeta.moon || 0}  ·  CLEARS ${tClears}`, W - 30, 326, { size: 1, color: PAL.amber3, shadow: PAL.ink0, align: 'right' });
-  drawText(ctx, 'v7.8  ·  TRUE AIM', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v7.9  ·  RELIABLE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
   if (game.overlay === 'mirror') drawMirror(ctx, game);
@@ -2526,8 +2549,9 @@ function drawHub(ctx, game) {
   // Soft stage vignette at the very edges
   ctx.fillStyle = 'rgba(7,10,20,0.35)';
   ctx.fillRect(0, 0, W, 8); ctx.fillRect(0, H - 8, W, 8); ctx.fillRect(0, 0, 8, H); ctx.fillRect(W - 8, 0, 8, H);
-  // ambient dust
-  for (let i = 0; i < 12; i++) {
+  // ambient dust (static/removed under reduced motion)
+  const hubStill = Boolean(game.settings && game.settings.reduced);
+  if (!hubStill) for (let i = 0; i < 12; i++) {
     const px = (i * 173 + t * (8 + i % 3 * 4)) % W;
     const py = 70 + ((i * 97) % 230) + Math.sin(t * 0.7 + i) * 6;
     ctx.fillStyle = i % 3 === 0 ? PAL.petal3 : PAL.steel2;
@@ -2536,7 +2560,7 @@ function drawHub(ctx, game) {
   const stations = game.HUB_STATIONS || [];
   // Keeper in the hall, depth-sorted with the station props.
   const setA = sprites().anim.hina_sakura;
-  const fr = h.moving ? setA.run[Math.floor((h.runT || 0) * 11) % setA.run.length] : setA.idle[Math.floor(t * 5) % setA.idle.length];
+  const fr = h.moving ? setA.run[Math.floor((h.runT || 0) * 11) % setA.run.length] : (hubStill ? setA.idle[0] : setA.idle[Math.floor(t * 5) % setA.idle.length]);
   const drawKeeper = () => {
     drawShadow(ctx, h.x, h.y + 1, 13, 5, 0.5);
     drawSprite(ctx, fr, h.x, h.y, { flip: h.face < 0, scale: ACTOR_SCALE.hero });
@@ -2695,7 +2719,7 @@ function drawEnding(ctx, game) {
   // Keeper kneeling at the shore, with a soft mirror reflection
   drawShadow(ctx, 288, 290, 20, 6, 0.45);
   const endIdles = sprites().anim.hina_sakura.idle;
-  const endFr = endIdles[Math.floor(game.clock * 5) % endIdles.length];
+  const endFr = still ? endIdles[0] : endIdles[Math.floor(game.clock * 5) % endIdles.length];
   ctx.save(); ctx.globalAlpha = 0.18;
   ctx.translate(288, 296); ctx.scale(1, -0.62); ctx.translate(-288, -296);
   drawSprite(ctx, endFr, 288, 288, { flip: false, scale: 0.78 });

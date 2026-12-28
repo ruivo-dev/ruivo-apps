@@ -198,7 +198,7 @@ export const SKILLS = {
   },
   'foxfire-step': {
     id: 'foxfire-step', name: 'Foxfire Step', kind: 'active', tag: 'JADE', color: '#7fe0b8', icon: 'foxfire-step', cd: 7,
-    desc: 'Dash leaves a burning foxfire pool for 3 s.', fx: 'foxfire',
+    desc: 'Dash leaves a foxfire pool for 3s.', fx: 'foxfire',
   },
   'ink-tide': {
     id: 'ink-tide', name: 'Ink Tide', kind: 'active', tag: 'INK', color: '#7ba3bf', icon: 'ink-tide', cd: 6,
@@ -210,23 +210,23 @@ export const SKILLS = {
   },
   'sakura-guard': {
     id: 'sakura-guard', name: 'Sakura Guard', kind: 'active', tag: 'PETAL', color: '#f5b0c3', icon: 'sakura-guard', cd: 9,
-    desc: 'A 5s petal shield blocks 2 hits; +1 hit per rank.', fx: 'guard',
+    desc: 'Petal shield 4s, 2 hits; +1 hit per rank.', fx: 'guard',
   },
   'twin-fang': {
     id: 'twin-fang', name: 'Twin Fang', kind: 'passive', tag: 'PETAL', color: '#ffe3ea', icon: 'twin-fang',
-    desc: 'The finisher looses an extra blade wave (+5 dmg per rank).', fx: 'twin',
+    desc: 'Finisher adds a blade wave; +5 dmg per rank.', fx: 'twin',
   },
   'mirror-heart': {
     id: 'mirror-heart', name: 'Mirror Heart', kind: 'passive', tag: 'MIRROR', color: '#b4d3e6', icon: 'mirror-heart',
-    desc: 'A perfect parry restores one petal; more Bloom per rank.', fx: 'heart',
+    desc: 'Parry heals 1 petal; rank adds Bloom.', fx: 'heart',
   },
   'long-reach': {
     id: 'long-reach', name: 'Long Reach', kind: 'passive', tag: 'BELL', color: '#f6c453', icon: 'long-reach',
-    desc: 'All melee attacks reach 22% further per rank.', fx: 'reach',
+    desc: 'Melee reach +22% per rank.', fx: 'reach',
   },
   'wind-step': {
     id: 'wind-step', name: 'Wind Step', kind: 'passive', tag: 'JADE', color: '#7fe0b8', icon: 'wind-step',
-    desc: 'One extra dash charge; faster recharge per rank.', fx: 'wind',
+    desc: 'Extra dash charge; recharge -12%/rank.', fx: 'wind',
   },
   'fox-swap': {
     id: 'fox-swap', name: 'Fox Swap', kind: 'active', tag: 'JADE', color: '#7fe0b8', icon: 'fox-swap', cd: 5,
@@ -246,23 +246,23 @@ export const SKILLS = {
   },
   'fox-vigor': {
     id: 'fox-vigor', name: 'Fox Vigor', kind: 'passive', tag: 'JADE', color: '#7fe0b8', icon: 'fox-vigor',
-    desc: 'One extra max petal per rank.', fx: 'vigor',
+    desc: '+1 max petal per rank.', fx: 'vigor',
   },
   'moon-siphon': {
     id: 'moon-siphon', name: 'Moon Siphon', kind: 'passive', tag: 'MIRROR', color: '#b4d3e6', icon: 'moon-siphon',
-    desc: 'Clears pay 15% more Moon; Moonrise lasts +0.5s per rank.', fx: 'siphon',
+    desc: 'Moon +15% per rank; Moonrise +0.5s.', fx: 'siphon',
   },
   'quick-draw': {
     id: 'quick-draw', name: 'Quick Draw', kind: 'passive', tag: 'BELL', color: '#f6c453', icon: 'quick-draw',
-    desc: 'Parry window opens 0.02s wider per rank.', fx: 'quick',
+    desc: 'Parry window +0.02s per rank.', fx: 'quick',
   },
   'cleave-mastery': {
     id: 'cleave-mastery', name: 'Cleave Mastery', kind: 'passive', tag: 'PETAL', color: '#f5b0c3', icon: 'cleave-mastery',
-    desc: 'Wide cleave deals +15% damage and sweeps wider per rank.', fx: 'cleave',
+    desc: 'Cleave damage +15% per rank.', fx: 'cleave',
   },
   'thorn-retaliate': {
     id: 'thorn-retaliate', name: 'Thorn Petals', kind: 'passive', tag: 'PETAL', color: '#ffe3ea', icon: 'thorn-retaliate',
-    desc: 'A perfect parry bursts into damaging petals.', fx: 'thorn',
+    desc: 'Parry petal burst grows per rank.', fx: 'thorn',
   },
 };
 

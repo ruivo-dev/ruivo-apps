@@ -290,8 +290,9 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
 
 ## 6.2 Fluid combat layer
 
-- **Constants (`game.js`)**: `BUFFER_TIME = 0.32`, `CLEAVE_HOLD = 0.055`,
-  `FLIP_CD = 1.0`, `GATE_DWELL = 0.8`. `bufferInputs` writes `BUFFER_TIME` on tap.
+- **Constants (`game.js`)**: `BUFFER_TIME = 0.32`, `CLEAVE_HOLD = 0.15`,
+  `CLEAVE_REPEAT = 0.25`, `FLIP_CD = 1.0`, `GATE_DWELL = 0.8`. `bufferInputs`
+  writes `BUFFER_TIME` on tap.
 - **Heavy / cleave**: idle heavy press starts `HEAVY` immediately.
   `case 'attack'` upgrades `def.name === 'heavy'` at `a.t >= CLEAVE_HOLD`
   while `input.down('heavy')` is still true, before heavy's active frame,
@@ -689,4 +690,29 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
 - enemies-art/boss-art: wind-up coils idle/base silhouette, strike cutout
   only at contact. QA 127/127, 0 errors; noart clean; docs redesign-7.8.md
   + KG-086.
+
+## 7.9 Reliable layer
+- game.js: HEAVY dur .38 active [.18,.28], CLEAVE_HOLD .15, CLEAVE_REPEAT .25
+  with `p.cleaveRepeatT` gating idle hold-repeat and set at cleave end;
+  boss facing follows unlocked `trackSrc` telegraph then freezes; owner
+  guard in updateTelegraphs also checks boss stun/dead; cancelEnemyTelegraphs
+  added for stagger-immune branch, Kasa shield break, Glass Bell zone;
+  dash-exit aims held movement or 360° nearest; Sakura Guard shieldT
+  4.1/4.2/4.3; tutorial step2 peeks `cast`; centralized `toggleSetting`
+  denying locked rows.
+- main.js: rawSettings + effective `settings` with OS reduced-motion runtime
+  overlay (`syncEffectiveSettings`), media listener never writes prefs;
+  settings SR lock note; pause SR controls; copy cleanups; ART_VERSION 79;
+  art-failed body class.
+- render.js: HINA_HOLDS.heavy [.030,.045,.055,.050,.050,.050,.032,.028,.022,
+  .018]; buildArtEffect/draftRankEffect per-skill truthful effects (ASCII -);
+  BUILD panel py16/ph328, HP/weapon header, effective cd + per-skill effect
+  per art, full 2-line passives in 2 columns; draft effect wraps <=136px;
+  settings system-lock line; reduced-motion telegraph/ending/hub static.
+- hina.js: restored full hand+katana cutouts assets (revert cleanup);
+  up strips recover on rise, down on followSlam; no followCleave teleports;
+  flip no cast pose. core.js: interactive-button Enter/Space passthrough;
+  loadSettings returns raw prefs only. CSS: small hint hidden on non-coarse
+  title, coarse top-right, art-fallback top-right + hides hint.
+- QA 134/134, 0 errors; noart clean; live smoke; docs redesign-7.9.md + KG-087.
 

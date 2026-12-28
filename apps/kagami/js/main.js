@@ -63,7 +63,7 @@ const THIEF_ART = {
   cast: './assets/thief-cast.png',
   dash: './assets/thief-dash.png',
 };
-const ART_VERSION = '78';
+const ART_VERSION = '79';
 
 function loadImage(src) {
   return new Promise((resolve) => {
@@ -134,6 +134,7 @@ function tryApplyLoadedArt() {
 }
 function showArtFallback() {
   window.__ART_FAILED = true;
+  document.body.classList.add('art-failed');
   const el = document.getElementById('art-fallback');
   if (el) el.classList.add('show');
 }
@@ -157,26 +158,37 @@ ctx.imageSmoothingEnabled = false;
 
 const input = createInput({ target: window }).attach();
 const audio = new Audio();
-const settings = loadSettings();
-if (settings.reduced) settings.shake = false;
-audio.enabled = settings.sound !== false;
+// Raw user preferences persist; the OS reduced-motion switch is a runtime
+// overlay only (never written back, reverts when the OS preference clears).
+const rawSettings = loadSettings();
+const settings = { ...rawSettings };
 const reducedMq = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 const osReduced = () => Boolean(reducedMq && reducedMq.matches);
+function syncEffectiveSettings() {
+  const os = osReduced();
+  settings.reduced = Boolean(rawSettings.reduced || os);
+  settings.shake = Boolean(rawSettings.shake) && !settings.reduced;
+  settings.sound = Boolean(rawSettings.sound);
+  settings.osReduced = os;
+  settings.osLocked = os;
+}
+syncEffectiveSettings();
+audio.enabled = settings.sound !== false;
 
 function onSettingsChange(s) {
-  settings.shake = Boolean(s.shake);
-  settings.reduced = Boolean(s.reduced);
-  settings.sound = Boolean(s.sound);
-  // OS reduced-motion always wins over stored prefs.
-  if (osReduced()) settings.reduced = true;
-  if (settings.reduced) settings.shake = false;
+  const os = osReduced();
+  // Locked rows (OS reduces enabled) never mutate the stored user prefs.
+  if (!os) {
+    rawSettings.shake = Boolean(s.shake);
+    rawSettings.reduced = Boolean(s.reduced);
+  }
+  rawSettings.sound = Boolean(s.sound);
+  writeSettings(rawSettings);
+  syncEffectiveSettings();
   audio.setEnabled(settings.sound);
-  writeSettings(settings);
 }
 if (reducedMq) {
-  const onReduceChange = () => {
-    if (osReduced()) { settings.reduced = true; settings.shake = false; writeSettings(settings); }
-  };
+  const onReduceChange = () => { syncEffectiveSettings(); audio.setEnabled(settings.sound); };
   if (reducedMq.addEventListener) reducedMq.addEventListener('change', onReduceChange);
   else if (reducedMq.addListener) reducedMq.addListener(onReduceChange);
 }
@@ -218,15 +230,17 @@ input.firstInput(unlock);
 window.addEventListener('pointerdown', unlock);
 
 let lastSr = '';
+function srClean(t) { return String(t || '').replace(/\.+$/, ''); }
 function srBuildSummary(g) {
   const m = buildModel(g);
-  const arts = m.arts.filter((a) => !a.empty).map((a) => `${a.name} level ${a.rank}, cooldown ${a.cd.toFixed(1)} seconds`);
-  const pass = m.passives.map((p) => `${p.name} level ${p.rank}: ${p.desc}`);
-  const parts = [`Weapon ${m.weapon.name}: ${m.weapon.desc}.`];
+  const arts = m.arts.filter((a) => !a.empty).map((a) => `${a.name} level ${a.rank}, cooldown ${a.cd.toFixed(2)} seconds, ${srClean(a.desc)}`);
+  const pass = m.passives.map((p) => `${p.name} level ${p.rank}: ${srClean(p.desc)}`);
+  const parts = [`Weapon ${m.weapon.name}: ${srClean(m.weapon.desc)}.`];
   parts.push(arts.length ? `Arts: ${arts.join('; ')}.` : 'No arts equipped.');
   parts.push(pass.length ? `Passives: ${pass.join('; ')}.` : 'No passives yet.');
   if (m.mirror.length) parts.push(`Mirror upgrades: ${m.mirror.map((u) => `${u.name} level ${u.rank}`).join(', ')}.`);
   if (m.hp) parts.push(`HP ${m.hp.hp} of ${m.hp.max}.`);
+  parts.push('Controls: W A S D move, J attack, K heavy, hold K cleave, Q cast, L parry, Space dash, F form, M map. Up and Down select, Enter confirm, Escape resume.');
   return parts.join(' ');
 }
 
@@ -239,7 +253,7 @@ function updateSrStatus() {
   if (g.overlay === 'confirm') {
     const c = g.confirm || { title: 'Confirm', cursor: 0 };
     const choice = (c.cursor || 0) === 1 ? 'Yes, abandon run' : 'No, keep run';
-    txt = `Confirm: ${c.title}. ${c.sub ? c.sub + '. ' : ''}Selected: ${choice}. Left and Right change, Enter confirm, Escape cancel.`;
+    txt = `Confirm: ${srClean(c.title)}. ${c.sub ? srClean(c.sub) + '. ' : ''}Selected: ${choice}. Left and Right change, Enter confirm, Escape cancel.`;
   } else if (g.overlay === 'settings') {
     const rows = [
       ['Screen Shake', g.settings.shake ? 'on' : 'off'],
@@ -248,7 +262,8 @@ function updateSrStatus() {
       ['Back', ''],
     ];
     const sel = rows[g.overlayCursor || 0] || rows[0];
-    txt = `Settings. Selected: ${sel[0]}${sel[1] ? ', ' + sel[1] : ''}. Screen Shake ${rows[0][1]}, Reduced Motion ${rows[1][1]}, Sound ${rows[2][1]}. Up and Down select, Enter toggle, Escape back.`;
+    const lock = g.settings.osReduced ? ' Reduced Motion and Screen Shake are locked by system. ' : ' ';
+    txt = `Settings. Selected: ${sel[0]}${sel[1] ? ', ' + sel[1] : ''}. Screen Shake ${rows[0][1]}, Reduced Motion ${rows[1][1]}, Sound ${rows[2][1]}.${lock}Up and Down select, Enter toggle, Escape back.`;
   } else if (g.overlay === 'mirror') {
     const meta = (g.progress && g.progress.meta) || {};
     const u = MIRROR_UPGRADES[g.overlayCursor || 0] || MIRROR_UPGRADES[0];
@@ -258,7 +273,7 @@ function updateSrStatus() {
     txt = `Mirror of Night. ${meta.moon || 0} Moon shards. Selected: ${u.name}, level ${rank} of ${u.max}, ${u.desc}, ${price}. Up and Down select, Enter buy, Escape back.`;
   } else if (g.overlay === 'pause') {
     const items = ['Resume', 'Restart fight', 'Settings', 'Quit to title'];
-    txt = `Paused. Selected: ${items[g.overlayCursor || 0] || items[0]}. Up and Down select, Enter confirm, Escape resume. ${srBuildSummary(g)}`;
+    txt = `Paused. Selected: ${items[g.overlayCursor || 0] || items[0]}. ${srBuildSummary(g)}`;
   } else if (g.overlay === 'map') {
     const region = g.region || { act: '', name: '' };
     const boss = g.boss && !g.boss.dead && BOSSES[g.boss.bossId];
@@ -296,13 +311,13 @@ function updateSrStatus() {
     const deaths = (g.progress && g.progress.deaths) || 0;
     const moonTot = (g.progress && g.progress.meta && g.progress.meta.moon) || 0;
     const clears = (g.progress && g.progress.clears) || 0;
-    txt = `Ending: The Moon Remembers. Time ${mins}:${String(secs).padStart(2, '0')}. Deaths ${deaths}. Moon shards plus ${g.lastMoon || 0}, moon held ${moonTot}. Clears ${clears}. The sky remembers you. Press Enter to return to the Mirror Hall.`;
+    txt = `Ending: The Moon Remembers. Time ${mins}:${String(secs).padStart(2, '0')}. Deaths ${deaths}. Moon shards plus ${g.lastMoon || 0}, moon held ${moonTot}. Clears ${clears}. The sky remembers you. Press Enter after the scene settles to return to the Mirror Hall.`;
   } else if (g.scene === 'play') {
     if (g.stageIndex === 0 && g.tutorialT > 0 && !g.stageIntro) {
       txt = `Tutorial. ${tutorialMessage(g)}`;
     } else if (g.clearPhase === 'gates' && g.gates && g.gates.length) {
       const gs = g.gates.map((x) => `${x.label}: ${x.sub}`).join('; ');
-      const near = g.gateNear ? `Near ${g.gateNear.label}: ${g.gateNear.sub}. Hold position or press Enter.` : 'Walk into a gate ring to choose.';
+      const near = g.gateNear ? `Near ${g.gateNear.label}: ${g.gateNear.sub}. Stay in the ring for 0.8 seconds or press Enter.` : 'Walk into a gate ring to choose.';
       txt = `Room clear. Choose a gate. ${gs}. ${near}`;
     } else if (g.boss && !g.boss.dead) {
       const b = g.boss;
@@ -317,6 +332,8 @@ function updateSrStatus() {
 }
 function renderFrame() {
   tryApplyLoadedArt();
+  // Test-only fast path: keep SR state updating without painting every step.
+  if (window.__SKIP_DRAW) { updateSrStatus(); return; }
   if (game.scene === 'title' && !game.overlay) audio.setTrack('title');
   drawFrame(ctx, game);
   updateSrStatus();

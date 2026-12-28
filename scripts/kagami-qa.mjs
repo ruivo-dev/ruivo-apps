@@ -59,14 +59,18 @@ page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + 
 page.on('pageerror', (e) => errors.push('pageerror: ' + ((e && e.message) || String(e))));
 
 const results = [];
-const assert = (name, cond, detail = '') => { results.push({ name, ok: Boolean(cond), detail: detail || '' }); };
+const assert = (name, cond, detail = '') => { results.push({ name, ok: Boolean(cond), detail: detail || '' }); if (process.env.QA_LOG) { try { fs.appendFileSync(process.env.QA_LOG, `${cond ? 'PASS' : 'FAIL'} ${name}\n`); } catch (e) { /* ignore */ } } };
 const E = (fn, arg) => page.evaluate(fn, arg);
 const shot = async (name) => {
+  if (process.env.QA_FAST === '1') return '';
   const file = path.join(SHOTS, `kagami4-${name}.png`);
+  await page.evaluate(() => { window.__SKIP_DRAW = false; __step(0); });
   await page.screenshot({ path: file });
+  await page.evaluate(() => { window.__SKIP_DRAW = true; });
   return file;
 };
 const fastStage = () => page.evaluate(() => {
+  window.__SKIP_DRAW = true;
   if (window.__fastStageInstalled) return;
   window.__fastStageInstalled = true;
   const orig = __game.startStage;
@@ -79,6 +83,7 @@ const boot = async () => {
   await page.waitForFunction(() => window.__game && window.__step && window.__ART_LOADED !== false, null, { timeout: 15000 });
   await fastStage();
   await fastStage();
+  await page.evaluate(() => { window.__SKIP_DRAW = true; });
 };
 
 try {
@@ -260,7 +265,7 @@ try {
     p.buf = { light: 0, heavy: 0, dash: 0, skill: 0, flip: 0, parry: 0, bloom: 0 }; p.inv = 99; p.comboT = 0;
     const e = __game.debug.spawnEnemy('oni', 360, 306);
     e.rise = 0; e.state = 'idle'; e.cd = 999; e.hp = 200; e.maxHp = 200; e.poise = 99; e.maxPoise = 99;
-    __game.press('heavy'); __step(9);
+    __game.press('heavy'); __step(13);
     const ghost = g.afterimages.some((a) => a.soft === true);
     return { star: g.slashes.some((s) => s.kind === 'hit'), zoom: g.zoom, ghost };
   });
@@ -291,7 +296,7 @@ try {
     }
     const dummyDefs = {
       light1: { active: [0.052, 0.095], dur: 0.16 }, light2: { active: [0.052, 0.105], dur: 0.17 },
-      light3: { active: [0.060, 0.15], dur: 0.26 }, heavy: { active: [0.11, 0.22], dur: 0.34 },
+      light3: { active: [0.060, 0.15], dur: 0.26 }, heavy: { active: [0.18, 0.28], dur: 0.38 },
       cleave: { active: [0.13, 0.23], dur: 0.40 }, dashatk: { active: [0.034, 0.13], dur: 0.24 },
     };
     const sync = {};
@@ -442,7 +447,7 @@ try {
     const sp = (await import('./js/sprites.js?qa=51')).getSprites();
     const defs = {
       light1: { name: 'light1', dur: 0.16, active: [0.052, 0.095] }, light2: { name: 'light2', dur: 0.17, active: [0.052, 0.105] },
-      light3: { name: 'light3', dur: 0.26, active: [0.060, 0.15] }, heavy: { name: 'heavy', dur: 0.34, active: [0.11, 0.22] },
+      light3: { name: 'light3', dur: 0.26, active: [0.060, 0.15] }, heavy: { name: 'heavy', dur: 0.38, active: [0.18, 0.28] },
       cleave: { name: 'cleave', dur: 0.40, active: [0.13, 0.23] }, dashatk: { name: 'dashatk', dur: 0.24, active: [0.034, 0.13] },
     };
     const holds = {};
@@ -1244,11 +1249,11 @@ try {
     g.progress.meta.weapon = 'fan'; __game.startStage(0); __step(2); g.waves = []; g.enemies.length = 0; g.stageIntro = 0;
     let p = g.player; p.x = 260; p.y = 292; p.state = 'idle'; p.inv = 999; p.buf = {};
     const d1 = __game.debug.spawnEnemy('oni', 330, 292); d1.rise = 0; d1.state = 'idle'; d1.cd = 999; d1.hp = 500; d1.maxHp = 500; d1.poise = 99; d1.maxPoise = 99;
-    p.aimX = 1; p.aimY = 0; p.face = 1; __game.press('heavy'); __step(12); const fanDmg = 500 - d1.hp;
+    p.aimX = 1; p.aimY = 0; p.face = 1; __game.press('heavy'); __step(14); const fanDmg = 500 - d1.hp;
     g.progress.meta.weapon = 'odachi'; __game.startStage(0); __step(2); g.waves = []; g.enemies.length = 0; g.stageIntro = 0;
     p = g.player; p.x = 260; p.y = 292; p.state = 'idle'; p.inv = 999; p.buf = {}; p.aimX = 1; p.aimY = 0; p.face = 1;
     const d2 = __game.debug.spawnEnemy('oni', 330, 292); d2.rise = 0; d2.state = 'idle'; d2.cd = 999; d2.hp = 500; d2.maxHp = 500; d2.poise = 99; d2.maxPoise = 99;
-    __game.press('heavy'); __step(12); const odaDmg = 500 - d2.hp;
+    __game.press('heavy'); __step(14); const odaDmg = 500 - d2.hp;
     g.progress.meta.weapon = 'katana';
     // return to hub and enter the gate (fresh progress has not seen cold_open after storage clear? progress seen reset)
     g.enterHub(); __step(2); const h2 = g.hub; const gs = st('gate'); h2.x = gs.x; h2.y = gs.anchorY; __step(1);
@@ -1686,7 +1691,7 @@ try {
     __game.press('heavy'); __step(1);
     let pressedDuring = false, heavyHits = 0, lastHp2 = e.hp;
     for (let i = 0; i < 140; i++) {
-      if (!pressedDuring && p.state === 'attack' && p.atk && p.atk.def.name === 'heavy' && p.atk.t >= 0.195) { __game.press('heavy'); pressedDuring = true; }
+      if (!pressedDuring && p.state === 'attack' && p.atk && p.atk.def.name === 'heavy' && p.atk.t >= A.HEAVY.active[1] - 0.02) { __game.press('heavy'); pressedDuring = true; }
       __step(1);
       p.x = 280; p.y = 300; p.vx = 0; p.vy = 0; e.x = 344; e.y = 300; e.state = 'recover'; e.t = -1e9; e.poise = 999; e.kx = 0; e.ky = 0;
       if (e.hp < lastHp2) { heavyHits++; lastHp2 = e.hp; }
@@ -1702,7 +1707,7 @@ try {
       __step(1);
       p.x = 280; p.y = 300; p.vx = 0; p.vy = 0; e.x = 344; e.y = 300; e.state = 'recover'; e.t = -1e9; e.kx = 0; e.ky = 0;
       if (e.hp < 9999) firstHit = true;
-      if (firstHit && p.state === 'attack' && p.atk && p.atk.def.name === 'heavy' && p.atk.t >= 0.12) { lateReady = true; break; }
+      if (firstHit && p.state === 'attack' && p.atk && p.atk.def.name === 'heavy' && p.atk.t >= A.HEAVY.active[0] + 0.02) { lateReady = true; break; }
     }
     const hpBeforeLate = e.hp;
     // Hold the key without a fresh tap so only the late-upgrade window is tested.
@@ -1787,21 +1792,20 @@ try {
     }
     out.dashClose = { hit: dashHit, hp: 9999 - e.hp };
 
-    // 9. Vertical strips exit on follow-through drawings (not base) and the
-    // cleaned slash/rise/sweep assets no longer bake big white arcs.
+    // 9. Vertical strips exit on follow-through drawings (not base), and the
+    // contact cutouts keep the whole hand+katana silhouette (coverage guard).
     const baseUrl = S.idle[0].canvas.toDataURL();
     const vert = ['atk1U', 'atk1D', 'atk2U', 'atk2D', 'atk3U', 'atk3D', 'heavyU', 'heavyD', 'cleaveU', 'cleaveD', 'dashatkU', 'dashatkD'];
     const vertEnds = vert.every((k) => S[k] && S[k][S[k].length - 1].canvas.toDataURL() !== baseUrl);
-    const whiteArc = {};
-    for (const nm of ['slash', 'rise', 'sweep']) {
-      const im = new Image(); im.src = `./assets/hero-${nm}.png?v=qa78`;
-      await im.decode();
-      const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const cx = c.getContext('2d'); cx.drawImage(im, 0, 0);
-      const d = cx.getImageData(0, 0, c.width, c.height).data; let cnt = 0;
-      for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 40 && d[i] > 200 && d[i + 1] > 190 && d[i + 2] > 170) cnt++;
-      whiteArc[nm] = cnt;
-    }
-    out.anim = { vertEnds, whiteArc };
+    const cc = document.createElement('canvas'); cc.width = 224; cc.height = 144; const ccx = cc.getContext('2d');
+    const opaque = (fr) => {
+      ccx.clearRect(0, 0, 224, 144); ccx.drawImage(fr.canvas, 0, 0);
+      const d = ccx.getImageData(0, 0, 224, 144).data; let n = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 40) n++;
+      return n;
+    };
+    const cov = { slash: opaque(S.atk1[3]), rise: opaque(S.atk1U[3]), sweep: opaque(S.atk3[3]) };
+    out.anim = { vertEnds, cov };
 
     // 10. Weapon sidegrades: fan keeps damage close + move bonus; odachi has a real move cost.
     out.weapons = { fan: C.WEAPONS.fan, oda: C.WEAPONS.odachi };
@@ -1812,9 +1816,111 @@ try {
   assert('buffered light chain re-aims from movement/nearest target and lands after target moves behind', p78.chainAim.aimX < -0.5 && p78.chainAim.dealt > 0, JSON.stringify(p78.chainAim));
   assert('heavy pressed during recovery is buffered; holding K repeats cleave; late hold cannot double-hit', p78.heavyBuffer.pressedDuring && p78.heavyBuffer.heavyHits >= 2 && p78.holdRepeat.sawCleave && p78.holdRepeat.cleaveHits >= 2 && p78.lateHold.firstHit && p78.lateHold.lateReady && !p78.lateHold.sawCleave && p78.lateHold.extra === 0, JSON.stringify({ buf: p78.heavyBuffer, rep: p78.holdRepeat, late: p78.lateHold }));
   assert('dead or staggered enemies cancel their wind-up telegraphs with zero ghost damage', p78.ghostCancel.killHadTel && p78.ghostCancel.killTelGone && p78.ghostCancel.killHpLoss === 0 && p78.ghostCancel.staggerHadTel && p78.ghostCancel.staggerTelGone && p78.ghostCancel.staggerHpLoss === 0, JSON.stringify(p78.ghostCancel));
-  assert('Bell Widow cycles at least 3 moves at melee range; Sakura Guard never outlasts its cooldown', p78.widowMoves.length >= 3 && p78.guard.lv1.dur < p78.guard.lv1.cd && p78.guard.lv2.dur < p78.guard.lv2.cd && p78.guard.lv3.dur < p78.guard.lv3.cd, JSON.stringify({ moves: p78.widowMoves, guard: p78.guard }));
+  assert('Bell Widow cycles at least 3 moves at melee range; Sakura Guard never outlasts its cooldown', p78.widowMoves.length >= 3 && p78.guard.lv1.dur / p78.guard.lv1.cd <= 0.66 && p78.guard.lv2.dur / p78.guard.lv2.cd <= 0.66 && p78.guard.lv3.dur / p78.guard.lv3.cd <= 0.66, JSON.stringify({ moves: p78.widowMoves, guard: p78.guard }));
   assert('dash attack re-aims onto a close target passed by the dash; weapon sidegrades are not trap/dominator', p78.dashClose.hit && p78.dashClose.hp >= 68 && p78.weapons.fan.dmg >= 0.9 && p78.weapons.fan.move > 1 && p78.weapons.oda.dmg <= 1.25 && p78.weapons.oda.move <= 0.9, JSON.stringify({ dash: p78.dashClose, w: p78.weapons }));
-  assert('vertical strips exit on follow-through drawings and cleaned slash/rise/sweep assets have no wide white baked arcs', p78.anim.vertEnds && p78.anim.whiteArc.slash < 600 && p78.anim.whiteArc.rise < 330 && p78.anim.whiteArc.sweep < 390, JSON.stringify(p78.anim));
+  assert('vertical strips exit on follow-through drawings; slash/rise/sweep contact cutouts retain full hand+katana pixel coverage', p78.anim.vertEnds && p78.anim.cov.slash >= 6800 && p78.anim.cov.rise >= 4900 && p78.anim.cov.sweep >= 6600, JSON.stringify(p78.anim));
+
+  // 7k. 7.9 contracts: heavy vs cleave input timing & repeat cadence, tracked
+  // boss facing, Glass Bell immune stagger ghost-cancel, dash movement aim
+  const p79 = await E(() => {
+    const g = __game.game;
+    const A = __game.debug.ATTACKS;
+    function clean() {
+      __game.startStage(0); __step(2);
+      g.stageIntro = 0; g.tutorialT = 0; g.waves = []; g.enemies.length = 0; g.boss = null; g.gates = []; g.clearPhase = null;
+      g.telegraphs.length = 0; g.projectiles.length = 0; g.texts.length = 0; g.fx.length = 0; g.timers.length = 0; g.zones.length = 0;
+      g.hitstop = 0; g.slowmo = 0; g.overlay = null; g.scene = 'play'; g.dialogue = null;
+      g.progress.skills = []; g.progress.lv = {}; g.progress.meta.weapon = 'katana';
+      const p = g.player; p.x = 280; p.y = 300; p.vx = 0; p.vy = 0; p.state = 'idle'; p.stateT = 0; p.atk = null; p.face = 1; p.aimX = 1; p.aimY = 0;
+      p.inv = 999; p.hp = p.maxHp; p.maxHp = 8; p.buf = {}; p.combo = 0; p.comboT = 0; p.dashCharges = p.dashMax; p.dashRechargeT = 0; p.cds = {}; p.shield = 0; p.shieldT = 0; p.cleaveRepeatT = 0; p.moving = false;
+      __game.release(); __step(1); return p;
+    }
+    const dummy = (x) => { const e = __game.debug.spawnEnemy('oni', x, 300); e.rise = 0; e.state = 'recover'; e.t = -1e9; e.hp = 9999; e.maxHp = 9999; e.poise = 999; e.maxPoise = 999; e.kx = 0; e.ky = 0; return e; };
+    const out = {};
+
+    // 1. Tap stays HEAVY; holding >= 0.15s upgrades to CLEAVE; held cleave repeats with a real gap.
+    let p = clean(); let e = dummy(344);
+    __game.press('heavy'); let tapSawCleave = false;
+    for (let i = 0; i < 40 && e.hp >= 9999; i++) { __step(1); p.x = 280; p.y = 300; e.x = 344; e.state = 'recover'; e.t = -1e9; e.kx = 0; e.ky = 0; if (p.atk && p.atk.def.name === 'cleave') tapSawCleave = true; }
+    out.tap = { dmg: 9999 - e.hp, sawCleave: tapSawCleave };
+    __game.debug.killEnemy(e, 0, 0, false);
+    p = clean(); e = dummy(344);
+    __game.hold('heavy', true);
+    let firstCleave = -1, sawHeavyBefore = false;
+    for (let i = 0; i < 30; i++) {
+      __step(1); p.x = 280; p.y = 300; e.x = 344; e.state = 'recover'; e.t = -1e9;
+      const nm = p.state === 'attack' && p.atk ? p.atk.def.name : null;
+      if (nm === 'heavy' && firstCleave < 0) sawHeavyBefore = true;
+      if (nm === 'cleave' && firstCleave < 0) firstCleave = i;
+    }
+    __game.hold('heavy', false); __game.release();
+    out.threshold = { sawHeavyBefore, firstCleave };
+    __game.debug.killEnemy(e, 0, 0, false);
+    p = clean(); e = dummy(344);
+    __game.hold('heavy', true);
+    const starts = []; let lastAtk = null;
+    for (let i = 0; i < 230; i++) {
+      __step(1); p.x = 280; p.y = 300; e.x = 344; e.state = 'recover'; e.t = -1e9; e.kx = 0; e.ky = 0; e.poise = 999;
+      if (p.atk && p.atk !== lastAtk) { if (p.atk.def.name === 'cleave') starts.push(i); lastAtk = p.atk; }
+    }
+    __game.hold('heavy', false); __game.release();
+    out.repeat = { starts, gap: starts.length > 1 ? starts[1] - starts[0] : 0 };
+    __game.debug.killEnemy(e, 0, 0, false);
+
+    // 2. Boss facing follows a tracking telegraph and freezes when the tell locks.
+    __game.startStage(1); __step(2); if (g.dialogue) { g.finishDialogue(); __step(2); }
+    g.stageIntro = 0; g.tutorialT = 0; g.waves = []; g.enemies.length = 0;
+    p = g.player; p.inv = 999; p.hp = p.maxHp; p.x = 430; p.y = 300; p.state = 'idle';
+    const b = g.boss;
+    b.invuln = 0; b.busy = 0; b.cd = 0; b.cycle = 0; b.state = 'idle'; b.x = 320; b.y = 240; b.face = 1;
+    __step(1);
+    const tel = g.telegraphs.find((t) => t.trackSrc === b) || null;
+    let faceDuring = 0, axDuring = 0, faceLocked = 0, axLocked = 0;
+    if (tel) {
+      p.x = 210; p.y = 260; __step(2);
+      faceDuring = b.face; axDuring = tel.ax;
+      for (let i = 0; i < 40 && !tel.locked; i++) __step(1);
+      const lockFace = b.face;
+      p.x = 480; p.y = 320; __step(3);
+      faceLocked = b.face; axLocked = tel.ax;
+      out.face = { has: true, faceDuring, axDuring: +axDuring.toFixed(2), faceLocked, axLocked: +axLocked.toFixed(2), lockFace };
+    } else out.face = { has: false };
+
+    // 3. Glass Bell stagger (including stagger-immune path) cancels an enemy wind-up tell.
+    p = clean(); p.inv = 0; p.hp = p.maxHp; p.x = 280; p.y = 300;
+    g.progress.lv = { 'glass-bell': 1 };
+    const s = __game.debug.spawnEnemy('oni', 336, 300); s.rise = 0; s.state = 'chase'; s.cd = 0; s.hp = 500; s.maxHp = 500; s.poise = 99; s.maxPoise = 99;
+    let stel = null;
+    for (let i = 0; i < 60 && !stel; i++) { __step(1); stel = g.telegraphs.find((t) => t.src === s) || null; }
+    const hadTel = Boolean(stel);
+    s.staggerImmune = 1; s.cd = 9999; g.player.cds = {}; g.player.state = 'idle';
+    __game.debug.castSkill(g.player, 'glass-bell', 0);
+    let gone = false;
+    for (let i = 0; i < 100; i++) {
+      __step(1); g.player.x = 280; g.player.y = 300; s.x = 336; s.y = 300; s.kx = 0; s.ky = 0;
+      if (!g.telegraphs.some((t) => t.src === s)) gone = true;
+    }
+    out.bell = { hadTel, gone, hpLoss: g.player.maxHp - g.player.hp };
+    g.enemies.length = 0; g.zones.length = 0; g.telegraphs.length = 0;
+
+    // 4. Dash-attack exit obeys held movement (escape dash does not yank back).
+    p = clean(); p.x = 300; p.y = 300; p.face = 1; p.aimX = 1; p.aimY = 0;
+    e = dummy(260);
+    __game.hold('right', true); __game.press('dash'); __step(1); __game.press('light');
+    let dashAim = null;
+    for (let i = 0; i < 55; i++) {
+      __step(1); e.x = 260; e.state = 'recover'; e.t = -1e9; e.kx = 0; e.ky = 0;
+      if (p.atk && p.atk.def.name === 'dashatk') { dashAim = { x: +p.aimX.toFixed(2), y: +p.aimY.toFixed(2) }; if (p.atk.t > 0.06) break; }
+    }
+    __game.release();
+    out.dashAim = dashAim;
+    clean();
+    return out;
+  });
+  assert('heavy tap stays HEAVY; holding >=0.15s upgrades to CLEAVE; held cleave repeats with a real >=0.6s cadence', p79.tap.dmg === 68 && !p79.tap.sawCleave && p79.threshold.sawHeavyBefore && p79.threshold.firstCleave >= 9 && p79.repeat.starts.length >= 2 && p79.repeat.gap >= 36, JSON.stringify({ tap: p79.tap, thr: p79.threshold, rep: p79.repeat }));
+  assert('tracking boss telegraph drives boss facing and stays locked after the tell locks', p79.face.has && p79.face.faceDuring < 0 && p79.face.axDuring < -0.5 && p79.face.faceLocked < 0 && p79.face.axLocked < -0.3 && p79.face.lockFace < 0, JSON.stringify(p79.face));
+  assert('Glass Bell stagger (including immune path) cancels wind-up telegraphs with zero ghost damage', p79.bell.hadTel && p79.bell.gone && p79.bell.hpLoss === 0, JSON.stringify(p79.bell));
+  assert('dash-attack exit follows held movement input instead of snapping back toward a behind enemy', p79.dashAim && p79.dashAim.x > 0.7, JSON.stringify(p79.dashAim));
 
   // 8. Dialogue budget: exactly two conversation trees
   const dlg = await E(async () => { const m = await import('./js/content.js?qa=1'); return { keys: Object.keys(m.DIALOGUE), regions: m.REGIONS.length, skills: Object.keys(m.SKILLS).length, bosses: Object.keys(m.BOSSES).length }; });
@@ -2032,29 +2138,58 @@ try {
     g.progress.skills = []; g.progress.lv = {}; g.progress.meta.weapon = 'katana'; g.progress.meta.vit = 0; g.progress.deaths = 0; g.progress.clears = 0;
     return { titleSr1, titleSr2, settingsSr, pauseSr, model: { arts: model.arts, passives: model.passives, weapon: model.weapon, mirror: model.mirror, footer: model.footer, cd0: model.arts[0] && model.arts[0].cd }, model9Count: model9.passives.length, model9Footer: model9.footer, draftSr1, draftSr2, tutSr1, tutSr2, gatesSr, bossSr, endingSr, deadSr, hubMirrorSr, playSr1, playSr2 };
   });
-  assert('BUILD model is truthful: effective cooldown, passive meanings, weapon/mirror context, all 9 passives kept', ux.model.arts[0].cd.toFixed(2) === '4.56' && ux.model.arts[0].desc.includes('petals') && ux.model.passives.length === 7 && ux.model.passives.every((p) => p.desc && p.desc.length > 8) && ux.model.weapon.name === 'TESSEN FAN' && ux.model.mirror.some((m) => m.id === 'vit' && m.rank === 2) && ux.model.footer === 'ARTS 2/3 · PASSIVES 7' && ux.model9Count === 9 && ux.model9Footer === 'ARTS 2/3 · PASSIVES 9', JSON.stringify({ cd: ux.model.arts[0].cd, footer: ux.model.footer, m9: ux.model9Count }));
-  assert('SR reports selected title/settings/pause entries, build details and draft names/effects', ux.titleSr1 !== ux.titleSr2 && /Selected:/.test(ux.titleSr1) && /Reduced Motion/.test(ux.settingsSr) && /Selected: Reduced Motion/.test(ux.settingsSr) && /Selected: Restart fight/.test(ux.pauseSr) && /Petal Storm level 3, cooldown 4\.6 seconds/.test(ux.pauseSr) && /Fox Vigor level 2/.test(ux.pauseSr) && /TESSEN FAN/.test(ux.pauseSr) && /Petal Vitality level 2/i.test(ux.pauseSr) && !ux.pauseSr.includes('petal-storm') && /Selected: Fox Vigor, passive, level 2 to 3/.test(ux.draftSr1) && /Fox Vigor/.test(ux.draftSr1) && /Glass Bell/.test(ux.draftSr2) && !ux.draftSr1.includes('fox-vigor'), JSON.stringify({ t1: ux.titleSr1, t2: ux.titleSr2, set: ux.settingsSr, p: ux.pauseSr.slice(0, 150), d1: ux.draftSr1.slice(0, 160), d2: ux.draftSr2.slice(0, 160) }));
+  assert('BUILD model is truthful: effective cooldown, per-skill rank effects, passive meanings, weapon/mirror, all 9 passives kept', ux.model.arts[0].cd.toFixed(2) === '4.56' && ux.model.arts[0].desc.includes('petals') && ux.model.arts[0].effect.includes('DMG 36') && ux.model.passives.length === 7 && ux.model.passives.every((p) => p.desc && p.desc.length > 8) && ux.model.weapon.name === 'TESSEN FAN' && ux.model.mirror.some((m) => m.id === 'vit' && m.rank === 2) && ux.model.footer === 'ARTS 2/3 · PASSIVES 7' && ux.model9Count === 9 && ux.model9Footer === 'ARTS 2/3 · PASSIVES 9', JSON.stringify({ cd: ux.model.arts[0].cd, eff: ux.model.arts[0].effect, footer: ux.model.footer, m9: ux.model9Count }));
+  assert('SR reports selected title/settings/pause entries, build details and draft names/effects', ux.titleSr1 !== ux.titleSr2 && /Selected:/.test(ux.titleSr1) && /Reduced Motion/.test(ux.settingsSr) && /Selected: Reduced Motion/.test(ux.settingsSr) && /Selected: Restart fight/.test(ux.pauseSr) && /Petal Storm level 3, cooldown 4\.56 seconds/.test(ux.pauseSr) && /Fox Vigor level 2/.test(ux.pauseSr) && /TESSEN FAN/.test(ux.pauseSr) && /Petal Vitality level 2/i.test(ux.pauseSr) && /W A S D move/.test(ux.pauseSr) && !ux.pauseSr.includes('petal-storm') && /Selected: Fox Vigor, passive, level 2 to 3/.test(ux.draftSr1) && /Fox Vigor/.test(ux.draftSr1) && /Glass Bell/.test(ux.draftSr2) && !ux.draftSr1.includes('fox-vigor'), JSON.stringify({ t1: ux.titleSr1, t2: ux.titleSr2, set: ux.settingsSr, p: ux.pauseSr.slice(0, 150), d1: ux.draftSr1.slice(0, 160), d2: ux.draftSr2.slice(0, 160) }));
   assert('SR covers tutorial, gates, boss, ending, dead, hub mirror overlay and stays stable in normal play', /Tutorial\. WASD MOVE/.test(ux.tutSr1) && /Tutorial\. J ATTACK/.test(ux.tutSr2) && /Choose a gate/.test(ux.gatesSr) && /PASSIVE · FOX VIGOR/.test(ux.gatesSr) && /Near BOON/.test(ux.gatesSr) && /Boss THE BELL WIDOW\. Phase 1\. HP 100 percent/.test(ux.bossSr) && !/Enemies: 0/.test(ux.bossSr) && /Clears 3/.test(ux.endingSr) && /The sky remembers you/.test(ux.endingSr) && /Time 2:03/.test(ux.endingSr) && /Enter returns to the hall/.test(ux.deadSr) && /Escape goes to the title/.test(ux.deadSr) && /Depth 3 of 6/.test(ux.deadSr) && /Mirror of Night/.test(ux.hubMirrorSr) && /Selected: OPENING HAND/.test(ux.hubMirrorSr) && !/Mirror Hall\./.test(ux.hubMirrorSr) && ux.playSr1 === ux.playSr2 && !/Enemies:/.test(ux.playSr1), JSON.stringify({ t1: ux.tutSr1, t2: ux.tutSr2, gates: ux.gatesSr.slice(0, 120), boss: ux.bossSr, end: ux.endingSr.slice(0, 120), dead: ux.deadSr, hub: ux.hubMirrorSr.slice(0, 120), p1: ux.playSr1, p2: ux.playSr2 }));
 
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  const osSettings = await E(async () => {
-    localStorage.setItem('kagami_v4_settings', JSON.stringify({ shake: true, reduced: false, sound: true }));
-    const core = await import('./js/core.js?qa=78');
-    const s = core.loadSettings();
-    localStorage.removeItem('kagami_v4_settings');
-    return s;
+  // OS reduced-motion: runtime overlay only, never overwrites stored prefs,
+  // reverts when OS clears, and locks the two rows while active.
+  const rmCtx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const rmPage = await rmCtx.newPage();
+  await rmPage.goto(`http://127.0.0.1:${PORT}/index.html?step&noart`, { waitUntil: 'load' });
+  await rmPage.waitForFunction(() => window.__game && window.__KAGAMI_READY, null, { timeout: 15000 });
+  const rmE = (fn) => rmPage.evaluate(fn);
+  await rmE(() => localStorage.setItem('kagami_v4_settings', JSON.stringify({ shake: true, reduced: false, sound: true })));
+  await rmPage.reload({ waitUntil: 'load' });
+  await rmPage.waitForFunction(() => window.__game && window.__KAGAMI_READY, null, { timeout: 15000 });
+  const rmBefore = await rmE(() => ({ reduced: __game.settings.reduced, shake: __game.settings.shake, os: __game.settings.osReduced, raw: JSON.parse(localStorage.getItem('kagami_v4_settings') || 'null') }));
+  await rmPage.emulateMedia({ reducedMotion: 'reduce' });
+  await rmPage.waitForFunction(() => window.__game && __game.settings.osReduced === true, null, { timeout: 5000 }).catch(() => {});
+  await rmPage.waitForTimeout(40);
+  const rmOn = await rmE(() => ({ reduced: __game.settings.reduced, shake: __game.settings.shake, os: __game.settings.osReduced, raw: JSON.parse(localStorage.getItem('kagami_v4_settings') || 'null') }));
+  const rmLock = await rmE(() => {
+    const g = __game.game; g.goTitle(); __step(1); g.overlay = 'settings'; g.overlayReturn = 'title'; g.overlayCursor = 1; __step(1);
+    const sr = document.getElementById('sr-status').textContent;
+    __game.press('confirm'); __step(2); // locked Reduced Motion row: must stay ON
+    return { sr, reduced: g.settings.reduced, shake: g.settings.shake };
   });
-  await page.emulateMedia({ reducedMotion: null });
-  assert('OS reduced-motion preference overrides stored prefs and forces shake off', osSettings.reduced === true && osSettings.shake === false, JSON.stringify(osSettings));
+  // Ending frames are static under reduced motion.
+  const endStill = await rmE(() => {
+    const g = __game.game; g.overlay = null; g.scene = 'ending'; g.endingT = 5; g.clock = 10;
+    __game.loop.advance(0); const a = document.getElementById('view').toDataURL();
+    g.clock = 12; __game.loop.advance(0); const b = document.getElementById('view').toDataURL();
+    return a === b;
+  });
+  await rmPage.emulateMedia({ reducedMotion: 'no-preference' });
+  await rmPage.waitForFunction(() => window.__game && __game.settings.osReduced === false, null, { timeout: 5000 }).catch(() => {});
+  await rmPage.waitForTimeout(40);
+  const rmOff = await rmE(() => ({ reduced: __game.settings.reduced, shake: __game.settings.shake, os: __game.settings.osReduced, raw: JSON.parse(localStorage.getItem('kagami_v4_settings') || 'null') }));
+  await rmPage.reload({ waitUntil: 'load' });
+  await rmPage.waitForFunction(() => window.__game && window.__KAGAMI_READY, null, { timeout: 15000 });
+  const rmReload = await rmE(() => ({ reduced: __game.settings.reduced, shake: __game.settings.shake }));
+  await rmCtx.close();
+  assert('OS reduced-motion is a runtime overlay: locks rows, keeps raw prefs, reverts when OS clears, and freezes ending', rmBefore.reduced === false && rmBefore.shake === true && rmOn.reduced === true && rmOn.shake === false && rmOn.os === true && rmOn.raw && rmOn.raw.reduced === false && /locked by system/.test(rmLock.sr) && rmLock.reduced === true && rmLock.shake === false && endStill === true && rmOff.reduced === false && rmOff.shake === true && rmOff.raw && rmOff.raw.reduced === false && rmReload.reduced === false && rmReload.shake === true, JSON.stringify({ before: rmBefore, on: rmOn, lock: rmLock, endStill, off: rmOff, reload: rmReload }));
 
   const kickTest = await E(() => {
     const g = __game.game;
+    window.__SKIP_DRAW = false;
     __game.startStage(0); __step(2); g.stageIntro = 0; g.tutorialT = 0; g.waves = []; g.enemies.length = 0; g.telegraphs.length = 0; g.overlay = null;
     const p = g.player; p.x = 300; p.y = 300; p.state = 'idle'; p.inv = 999;
     g.settings.reduced = false; g.settings.shake = false; g.zoom = 0; __game.loop.advance(0); const a = document.getElementById('view').toDataURL();
     g.zoom = 0.06; __game.loop.advance(0); const b = document.getElementById('view').toDataURL();
     g.settings.shake = true; __game.loop.advance(0); const c = document.getElementById('view').toDataURL();
     g.settings.shake = false; g.zoom = 0;
+    window.__SKIP_DRAW = true;
     return { sameOff: a === b, diffOn: a !== c };
   });
   assert('screen shake OFF also disables impact zoom kick; shake ON restores it', kickTest.sameOff && kickTest.diffOn, JSON.stringify(kickTest));
@@ -2070,6 +2205,70 @@ try {
   });
   await mobileCtx.close();
   assert('coarse landscape shows keyboard-required notice instead of a resize instruction', !mobileHint.portrait && mobileHint.display === 'block' && mobileHint.coarse && /KEYBOARD REQUIRED/.test(mobileHint.text) && !/RESIZE/.test(mobileHint.text), JSON.stringify(mobileHint));
+
+  // Tutorial prompt 3 accepts Q cast (instant cast) as completion.
+  const tutQ = await E(() => {
+    const g = __game.game; __game.startStage(0); __step(2); g.stageIntro = 0; g.waves = []; g.enemies.length = 0;
+    g.tutorialDone = false; g.progress.tutorialDone = false; g.tutorialStep = 2; g.tutorialT = 6;
+    const p = g.player; p.state = 'idle'; p.castCd = 0;
+    __game.press('cast'); __step(2);
+    return { done: g.tutorialDone && g.progress.tutorialDone, step: g.tutorialStep, castCd: +(p.castCd || 0).toFixed(2) };
+  });
+  assert('tutorial final prompt advances on Q cast (instant cast) and completes', tutQ.done && tutQ.castCd > 0, JSON.stringify(tutQ));
+
+  // Draft effect lines fit the card and every drawn glyph exists; passive
+  // descriptions fit 2 wrapped lines in the 2-column BUILD layout.
+  const fit = await E(async () => {
+    const r = await import('./js/render.js');
+    const C = await import('./js/content.js');
+    const core = await import('./js/core.js');
+    const bad = [], missing = [], maxLines = { draft: 0, passive: 0 };
+    let maxDraftW = 0, maxPassiveW = 0;
+    for (const id of Object.keys(C.SKILLS)) {
+      for (const next of [1, 2, 3]) {
+        const effect = r.draftRankEffect(id, next);
+        const lines = core.wrapLines(effect, 136, 1);
+        maxLines.draft = Math.max(maxLines.draft, lines.length);
+        for (const ln of lines) {
+          const w = core.textWidth(ln, 1); maxDraftW = Math.max(maxDraftW, w);
+          if (w > 136) bad.push([id, next, ln, w]);
+        }
+        const all = `${effect} ${r.buildArtEffect(id, next)} ${C.SKILLS[id].desc}`;
+        for (const ch of all) { const uc = ch.toUpperCase(); if (uc !== ' ' && !core.hasGlyph(uc)) missing.push([id, next, ch]); }
+        if (C.SKILLS[id].kind === 'passive') {
+          if (!/DMG \+/.test(effect)) {
+            const pl = core.wrapLines(C.SKILLS[id].desc, 136, 1);
+            maxLines.passive = Math.max(maxLines.passive, pl.length);
+            for (const ln of pl) maxPassiveW = Math.max(maxPassiveW, core.textWidth(ln, 1));
+          }
+        }
+      }
+    }
+    const effects = {
+      guard: r.draftRankEffect('sakura-guard', 2), foxfire: r.draftRankEffect('foxfire-step', 2),
+      storm1: r.draftRankEffect('petal-storm', 1), glass: r.draftRankEffect('glass-bell', 2),
+    };
+    return { bad, missing, maxLines, maxDraftW, maxPassiveW, effects };
+  });
+  assert('draft rank effects wrap inside cards, use real per-skill scaling and only supported glyphs', fit.bad.length === 0 && fit.maxLines.draft <= 2 && fit.maxLines.passive <= 2 && fit.maxPassiveW <= 136 && fit.missing.length === 0 && /3 HITS/.test(fit.effects.guard) && !/DMG/.test(fit.effects.guard) && /POOL 8/.test(fit.effects.foxfire) && !/\+0%/.test(fit.effects.storm1) && /STUN 1\.65s/.test(fit.effects.glass), JSON.stringify(fit));
+
+  // Art fallback RELOAD ART is keyboard reachable and hides the small hint.
+  const fbCtx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const fbPage = await fbCtx.newPage();
+  let fbNavs = 0;
+  fbPage.on('framenavigated', () => { fbNavs++; });
+  await fbPage.route('**/hero-base.png*', (r) => r.abort());
+  await fbPage.goto(`http://127.0.0.1:${PORT}/index.html?step`, { waitUntil: 'domcontentloaded' });
+  await fbPage.waitForFunction(() => window.__game && window.__KAGAMI_READY, null, { timeout: 15000 });
+  await fbPage.waitForFunction(() => window.__ART_LOADED === true, null, { timeout: 25000 });
+  const fbBefore = await fbPage.evaluate(() => {
+    const btn = document.getElementById('art-retry'); btn.focus();
+    return { failed: window.__ART_FAILED === true, active: document.activeElement && document.activeElement.id, display: getComputedStyle(document.getElementById('art-fallback')).display, hint: getComputedStyle(document.getElementById('small-hint')).display };
+  });
+  await fbPage.keyboard.press('Enter');
+  await fbPage.waitForTimeout(700);
+  await fbCtx.close();
+  assert('art fallback shows RELOAD ART, hides the small hint, and the button activates from the keyboard', fbBefore.failed && fbBefore.active === 'art-retry' && fbBefore.display === 'flex' && fbBefore.hint === 'none' && fbNavs >= 2, JSON.stringify({ fbBefore, fbNavs }));
 
   const failed = results.filter((r) => !r.ok);
   const report = { ok: failed.length === 0 && errors.length === 0, passed: results.length - failed.length, total: results.length, failed, errors, shots: fs.readdirSync(SHOTS).filter((f) => f.startsWith('kagami4-')) };

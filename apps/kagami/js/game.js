@@ -20,7 +20,8 @@ const FLIP_CD = 1.0;
 const GATE_DWELL = 0.8;
 const GATE_RY = 0.636;
 const BUFFER_TIME = 0.32;
-const CLEAVE_HOLD = 0.055;
+const CLEAVE_HOLD = 0.15;
+const CLEAVE_REPEAT = 0.25;
 const TUTORIAL_STEP_TIME = 6;
 const BASIC_CAST_CD = 1.0;
 const STYLE_DECAY_AFTER = 2.4;
@@ -33,7 +34,7 @@ const LIGHT = [
   { name: 'light2', dur: 0.17, active: [0.052, 0.105], range: 68, arc: 1.55, dmg: 13, poise: 1, kb: 160, lunge: 75, sfx: 'swing2', heavy: false },
   { name: 'light3', dur: 0.26, active: [0.060, 0.15], range: 82, arc: 2.1, dmg: 18, poise: 2, kb: 240, lunge: 110, sfx: 'heavy', heavy: true },
 ];
-const HEAVY = { name: 'heavy', dur: 0.34, active: [0.11, 0.22], range: 90, arc: 2.3, dmg: 68, poise: 3, kb: 300, lunge: 70, sfx: 'heavy', heavy: true };
+const HEAVY = { name: 'heavy', dur: 0.38, active: [0.18, 0.28], range: 90, arc: 2.3, dmg: 68, poise: 3, kb: 300, lunge: 70, sfx: 'heavy', heavy: true };
 const CLEAVE = { name: 'cleave', dur: 0.40, active: [0.13, 0.23], range: 110, arc: 2.35, dmg: 78, poise: 4, kb: 200, lunge: 70, sfx: 'heavy', heavy: true, ring: true };
 const DASH_ATK = { name: 'dashatk', dur: 0.24, active: [0.034, 0.13], range: 100, arc: 2.4, dmg: 68, poise: 3, kb: 260, lunge: 120, sfx: 'swing2', heavy: true };
 function weaponById(id) { return WEAPONS[id] || WEAPONS.katana; }
@@ -742,7 +743,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       x: 320, y: 292, r: 12, vx: 0, vy: 0, aimX: 1, aimY: 0, face: 1,
       hp: MAX_HP, maxHp: MAX_HP,
       state: 'idle', stateT: 0, atk: null, combo: 0, comboT: 0,
-      buf: {}, dashCharges: dashMax(), dashMax: dashMax(), dashRechargeT: 0, dashT: 0, dashDirX: 1, dashDirY: 0,
+      buf: {}, dashCharges: dashMax(), dashMax: dashMax(), dashRechargeT: 0, dashT: 0, dashDirX: 1, dashDirY: 0, cleaveRepeatT: 0,
       dashBuf: null, inv: 0, hurtT: 0, parryT: 0, parryCd: 0, parrySuccessT: 0,
       flipCd: 0, flipT: 0, flipStruck: false, form: 'sakura',
       chargeT: 0, hitFlash: 0, moveT: 0, moving: false, runT: 0,
@@ -1082,7 +1083,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         p.shield = 2 + (lvl - 1);
         // Duration stays below cooldown at every rank (5 / 5.4 / 5.8s vs
         // 9 / 7.92 / 6.84s) so the ward cannot be kept up permanently.
-        p.shieldT = 5 + 0.4 * (lvl - 1);
+        p.shieldT = 4.1 + 0.1 * (lvl - 1);
         spawnFx('petalStorm', { x: px, y: py - 4, dur: 0.3, scale: 0.55 });
         ringFx(px, py - 20, 14, 52, PAL.petal3, 0.4, 3, 0.8);
         burst(px, py - 20, { n: 16, kind: 'petal', cols: [PAL.petal3, PAL.petal4, PAL.paper], speed: 150, dur: 0.5, vz: 50 });
@@ -1255,7 +1256,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         game.audio.sfx('block');
         burst(e.x - dirX * 14, e.y - 26, { n: 3, kind: 'spark', cols: [PAL.paper, PAL.steel3], speed: 120, dur: 0.25 });
         if (e.poise <= 0) {
-          e.poise = e.maxPoise; e.shieldDown = 2.2; e.staggerT = 1.1; e.state = 'stagger'; e.t = 0;
+          e.poise = e.maxPoise; e.shieldDown = 2.2; e.staggerT = 1.1; e.state = 'stagger'; e.t = 0; cancelEnemyTelegraphs(e);
           addStatusText(e, e.x, e.y - 58, 'GUARD BREAK', PAL.amber4, 1);
           game.audio.sfx('heavyhit');
         }
@@ -1378,7 +1379,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   function staggerEnemy(e, time = 1.2) {
     if (!e || e.dead) return;
     if (e.isBoss) { e.stunT = Math.max(e.stunT || 0, time * 0.7); e.busy = Math.max(e.busy || 0, 0.35); return; }
-    if (e.staggerImmune > 0) { e.staggerT = Math.max(e.staggerT || 0, time * 0.35); e.state = 'stagger'; e.t = 0; return; }
+    if (e.staggerImmune > 0) { e.staggerT = Math.max(e.staggerT || 0, time * 0.35); e.state = 'stagger'; e.t = 0; cancelEnemyTelegraphs(e); return; }
     e.staggerT = Math.max(e.staggerT || 0, time);
     e.staggerImmune = 1.8;
     e.state = 'stagger'; e.t = 0; e.kx = 0; e.ky = 0;
@@ -1964,7 +1965,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (b.state === 'dead') return;
 
     const aim = bossAim(b);
-    if (!(b.busy > 0.08 || b.dashT > 0) && Math.abs(aim.dx) > 0.05) b.face = aim.dx < 0 ? -1 : 1;
+    const activeTrack = game.telegraphs.find((t) => t.trackSrc === b && !t.locked);
+    if (activeTrack && Math.abs(activeTrack.ax) > 0.05) b.face = activeTrack.ax < 0 ? -1 : 1;
+    else if (!(b.busy > 0.08 || b.dashT > 0) && Math.abs(aim.dx) > 0.05) b.face = aim.dx < 0 ? -1 : 1;
 
     if (b.bossId === 'bell_widow') updateBellWidow(b, dt, aim);
     else if (b.bossId === 'ink_crane') updateInkCrane(b, dt, aim);
@@ -2610,8 +2613,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
               dealHit(t, z.dmg, { poise: 2, kb: 60, skill: true, dirX: 0, dirY: 0 });
               if (!t.dead) {
                 if (t.isBoss) { t.stunT = Math.max(t.stunT || 0, z.stun * 0.75); t.busy = Math.max(t.busy || 0, 0.45); }
-                else if (!(t.staggerImmune > 0)) { t.staggerT = Math.max(t.staggerT || 0, z.stun); t.staggerImmune = 1.8; t.state = 'stagger'; t.t = 0; }
-                else { t.staggerT = Math.max(t.staggerT || 0, z.stun * 0.35); t.state = 'stagger'; t.t = 0; }
+                else if (!(t.staggerImmune > 0)) { t.staggerT = Math.max(t.staggerT || 0, z.stun); t.staggerImmune = 1.8; t.state = 'stagger'; t.t = 0; cancelEnemyTelegraphs(t); }
+                else { t.staggerT = Math.max(t.staggerT || 0, z.stun * 0.35); t.state = 'stagger'; t.t = 0; cancelEnemyTelegraphs(t); }
                 t.markT = 1.1;
               }
             }
@@ -2694,7 +2697,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         if (!t.fired) {
           t.fired = true;
           const s = t.src;
-          const cancelled = s && (s.dead || s.staggerT > 0 || s.state === 'stagger');
+          const owner = s || (t.trackSrc && t.trackSrc.isBoss ? t.trackSrc : null);
+          const cancelled = owner && (owner.dead || owner.staggerT > 0 || owner.stunT > 0 || owner.state === 'stagger');
           if (t.onFire && !cancelled) t.onFire();
         }
       }
@@ -2748,6 +2752,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   // -------------------------------------------------------------------------
 
   function updatePlayer(p, dt) {
+    p.cleaveRepeatT = Math.max(0, (p.cleaveRepeatT || 0) - dt);
     if (p.dead) {
       p.deadT += dt;
       if (p.deadT >= 0.85 && !game.overlay) {
@@ -2837,7 +2842,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
 
         if (tryCastBuffered(p, false)) break;
         if (p.buf.cast > 0 && p.castCd <= 0) { consume(p, 'cast'); if (basicCast(p)) break; }
-        if (p.buf.heavy > 0 || game.input.down('heavy')) {
+        if (p.buf.heavy > 0 || (game.input.down('heavy') && (p.cleaveRepeatT || 0) <= 0)) {
           consume(p, 'heavy');
           let dx = p.moving ? ax : p.face, dy = p.moving ? ay : 0;
           const aa = autoAim(p, 195); if (aa) { dx = aa[0]; dy = aa[1]; }
@@ -2876,8 +2881,10 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
           else { p.vx = 0; p.vy = 0; }
           if (p.dashBuf) {
             const b = p.dashBuf; p.dashBuf = null;
-            const aa = nearestTargetAny(p, 240);
-            const ddx = aa ? aa[0] : p.dashDirX, ddy = aa ? aa[1] : p.dashDirY;
+            // Match chain rule: held movement wins; neutral uses 360° nearest.
+            let ddx = p.dashDirX, ddy = p.dashDirY;
+            if (ax || ay) { const ml = Math.hypot(ax, ay) || 1; ddx = ax / ml; ddy = ay / ml; }
+            else { const aa = nearestTargetAny(p, 240); if (aa) { ddx = aa[0]; ddy = aa[1]; } }
             startAttack(p, DASH_ATK, ddx, ddy);
             consume(p, 'light'); consume(p, 'heavy');
             void b;
@@ -2944,8 +2951,10 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
           }
         }
         const activeEnd = def.active[1];
-        // Cancels / chains after the active frames.
-        if (a.t >= activeEnd - 0.03) {
+        // Cancels / chains after the active frames, but always leave at least
+        // one rendered beat after the contact frame lands.
+        const chainAt = Math.max(def.active[0] + 0.02, activeEnd - 0.03);
+        if (a.t >= chainAt) {
           if (tryCastBuffered(p, false)) break;
           if (p.buf.cast > 0 && p.castCd <= 0) { consume(p, 'cast'); if (basicCast(p)) break; }
           if (p.buf.flip > 0 && p.flipCd <= 0) { consume(p, 'flip'); if (startFlip(p)) break; }
@@ -2972,7 +2981,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
             if (def.name === 'heavy') { consume(p, 'light'); const [lx, ly] = aimLink(); startAttack(p, LIGHT[0], lx, ly); break; }
           }
         }
-        if (a.t >= def.dur) { p.state = 'idle'; p.stateT = 0; p.atk = null; }
+        if (a.t >= def.dur) { if (def.name === 'cleave') p.cleaveRepeatT = CLEAVE_REPEAT; p.state = 'idle'; p.stateT = 0; p.atk = null; }
         break;
       }
       case 'charge': {
@@ -3307,6 +3316,16 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   // Update
   // -------------------------------------------------------------------------
 
+  function toggleSetting(k) {
+    const s = game.settings;
+    if ((k === 'reduced' || k === 'shake') && s.osReduced) { game.audio.sfx('deny'); return; }
+    if (k === 'shake' && s.reduced) { game.audio.sfx('deny'); return; }
+    s[k] = !s[k];
+    if (k === 'reduced' && s.reduced) s.shake = false;
+    if (onSettingsChange) onSettingsChange(s);
+    game.audio.sfx('confirm');
+  }
+
   function updateOverlayInput() {
     if (game.overlay === 'confirm') {
       const c = game.confirm || { action: 'new', cursor: 0 };
@@ -3347,9 +3366,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       if (game.input.tap('confirm') || game.input.tap('light')) {
         const k = items[game.overlayCursor];
         if (k === 'back') { closeSettings(); return true; }
-        if (k === 'sound') { game.settings.sound = !game.settings.sound; onSettingsChange && onSettingsChange(game.settings); }
-        else { game.settings[k] = !game.settings[k]; onSettingsChange && onSettingsChange(game.settings); }
-        game.audio.sfx('confirm');
+        toggleSetting(k);
       }
       return true;
     }
@@ -3467,8 +3484,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         else if (game.input.tap('confirm') || game.input.tap('light')) {
           const k = items[game.overlayCursor];
           if (k === 'back') { game.overlay = null; game.overlayCursor = 0; game.audio.sfx('ui'); }
-          else if (k === 'sound') { game.settings.sound = !game.settings.sound; onSettingsChange && onSettingsChange(game.settings); game.audio.sfx('confirm'); }
-          else { game.settings[k] = !game.settings[k]; onSettingsChange && onSettingsChange(game.settings); game.audio.sfx('confirm'); }
+          else toggleSetting(k);
         }
         return;
       }
@@ -3513,7 +3529,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const stp = game.tutorialStep || 0;
       const didAction = stp === 0 ? Boolean(pl.moving)
         : stp === 1 ? (pl.state === 'attack' || pl.state === 'charge')
-        : (pl.state === 'cast' || pl.state === 'flip' || pl.state === 'parry' || pl.state === 'dash');
+        : (pl.state === 'cast' || pl.state === 'flip' || pl.state === 'parry' || pl.state === 'dash' || Boolean(game.input.peek && game.input.peek('cast')));
       const skip = game.input.tap('confirm');
       if (game.tutorialT <= 0 || skip || didAction) {
         if (skip) game.input.consume('confirm');

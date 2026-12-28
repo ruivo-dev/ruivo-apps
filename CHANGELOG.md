@@ -3,6 +3,26 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 7.9.0 — Reliable (2026-12-28)
+
+- **Combat P1s**: HEAVY wind-up 0.38s + CLEAVE hold threshold 0.15s (tap
+  stays HEAVY); hold-repeat cleave gains 0.25s recovery gap (sustained hold
+  below light DPS); boss facing follows tracking tells and freezes at lock;
+  ghost-telegraph cancellation added for stagger-immune/Kasa shield-break/
+  Glass Bell paths and stunned boss owners; dash exit obeys held movement;
+  Sakura Guard 4.1/4.2/4.3s (≤63% lv3 uptime); per-skill truthful effects.
+- **Animation**: restored full-silhouette hero slash/rise/sweep cutouts
+  (reverted over-aggressive arc cleanup); removed followCleave recovery
+  teleports; up/down strips recover on rise/slam poses; flip drops cast
+  sparkle; fallback notice relocated + keyboard-native buttons;
+  willReadFrequently readback canvases; ART_VERSION 79.
+- **UX**: tutorial Q-cast advances; OS reduced-motion is a runtime overlay
+  (keeps raw prefs, locks/reverts rows, freezes ending/hub/telegraph motion);
+  BUILD shows HP/weapon/per-skill rank effects/effective cooldowns and full
+  passive meanings (9-passive fit); draft effect lines wrap inside cards;
+  ASCII minus; small-hint overlap/coarse portrait fixes; SR copy fixes.
+  QA 134/134; footer `v7.9 · RELIABLE`.
+
 ## KAGAMI 7.8.0 — True Aim (2026-12-28)
 
 - **Combat P0**: buffered light chains re-aim from movement/nearest target

@@ -82,6 +82,10 @@ export function createInput({ target = typeof window !== 'undefined' ? window : 
 
   function onKeyDown(e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    // Let native buttons/links handle Enter/Space (e.g. RELOAD ART, RELOAD GAME).
+    const el = e.target;
+    const tag = el && el.tagName ? String(el.tagName).toUpperCase() : '';
+    if ((e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') && (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el && el.isContentEditable))) return;
     const action = KEYMAP[e.code];
     if (!action) return;
     e.preventDefault();
@@ -697,15 +701,13 @@ export function clearSave() {
 }
 
 export function loadSettings() {
-  const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const base = { shake: true, reduced: reduce, sound: true };
+  // Stored user preferences only; the OS reduced-motion preference is applied
+  // at runtime in main.js (never written back over the user's stored prefs).
+  const base = { shake: true, reduced: false, sound: true };
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) Object.assign(base, JSON.parse(raw));
   } catch { /* ignore */ }
-  // The OS reduced-motion preference always composes on top of stored prefs.
-  if (reduce) base.reduced = true;
-  if (base.reduced) base.shake = false;
   return base;
 }
 

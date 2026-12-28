@@ -436,7 +436,7 @@ function bossHsvToRgb(h, s, v) {
 function recolorBossFrame(spr, kind) {
   const c = document.createElement('canvas');
   c.width = spr.canvas.width; c.height = spr.canvas.height;
-  const g = c.getContext('2d');
+  const g = c.getContext('2d', { willReadFrequently: true });
   g.imageSmoothingEnabled = false;
   g.drawImage(spr.canvas, 0, 0);
   const id = g.getImageData(0, 0, c.width, c.height);

@@ -190,10 +190,11 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
 
 - **Rule 19 — input is answered on press.** Heavy swings immediately on tap
   (never a charge stance waiting for key-up); continuing to hold heavy
-  upgrades the same swing into CLEAVE at 0.055 s, checked only while
-  `CLEAVE_HOLD <= atk.t < HEAVY.active[0]` so it never upgrades after active
-  frames and never double-hits. Holding K repeats cleave; a heavy press
-  during heavy recovery is buffered. Input buffer is 0.32 s.
+  upgrades the same swing into CLEAVE at 0.15 s, checked only while
+  `CLEAVE_HOLD <= atk.t < HEAVY.active[0]` (HEAVY active starts 0.18 s), so
+  normal taps stay HEAVY and it never upgrades after active frames or
+  double-hits. Holding K repeats cleave after a 0.25 s recovery gap; a heavy
+  press during heavy recovery is buffered. Input buffer is 0.32 s.
 - **Rule 20 — movement is isotropic and cancel-friendly.** Top-down speed is
   equal on both axes, accel/stop use damp 22, dashes keep momentum into a
   held direction, and any attack can be dash-cancelled after 2 ticks
@@ -455,4 +456,23 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
   cooldown `base*(1-0.12*(rank-1))`, shows passive meanings, weapon and
   Mirror ranks, and all owned passives; draft cards show next-rank deltas.
 - QA 127/127; attack sheet `qa-shots/kagami-7.8-attack-sheet.png`.
+
+## 7.9 Reliable pass
+- **Rule 74 — HEAVY is reachable by a normal tap.** CLEAVE_HOLD 0.15s,
+  HEAVY dur 0.38s active [0.18,0.28]; held cleave repeats only after a
+  0.25s gap so sustained hold-K is below light-chain DPS.
+- **Rule 75 — boss facing follows its live tell.** While a tracking
+  telegraph is unlocked, boss facing follows tel.ax; once locked, facing
+  freezes with it (no facing/hitbox contradiction).
+- **Rule 76 — every stagger path cancels source telegraphs.** Stagger-immune,
+  Kasa shield-break and Glass Bell paths plus `onFire` owner guards.
+- **Rule 77 — dash-attack aim follows held movement**, neutral falls back to
+  360° nearest; matches chain re-aim semantics. Chain links unlock at
+  `max(active[0]+0.02, activeEnd-0.03)` so the contact drawing lands for at
+  least one 60 Hz tick before a buffered follow-up starts.
+- **Rule 78 — build/draft numbers are per-skill truthful.** Active rank
+  effects come from `buildArtEffect` (no generic DMG% on utility skills,
+  no missing minus glyph); draft effect lines wrap within the card; QA scans
+  every skill/rank for width/lines/glyphs.
+- QA 134/134; attack sheet `qa-shots/kagami-7.9-attack-sheet.png`.
 
