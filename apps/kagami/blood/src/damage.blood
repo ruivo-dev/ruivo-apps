@@ -591,6 +591,11 @@ priv fn hit_player(mut w: World, dmg: f32, src_x: f32, src_y: f32, parryable: bo
         if p.perfect_dodged == 0 {
             p.perfect_dodged = 1
             p.perfect_dodge_t = 0.5
+            // Round 13 (Dash Resets trick): a perfect dodge refills one charge.
+            if p.dash_charges < p.dash_max {
+                p.dash_charges += 1
+                if p.dash_charges >= p.dash_max { p.dash_recharge_t = 0.0 }
+            }
             w.player = p
             add_bloom(mut w, 12.0)
             add_style(mut w, 12.0)

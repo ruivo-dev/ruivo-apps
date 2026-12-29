@@ -548,11 +548,20 @@ try {
     return { ok: r.ok, steps: r.steps, di, m0, d0, moon: g.meta.moon, deaths: g.meta.deaths };
   });
   ok('standing still in a wave can kill the keeper (death path)', dead.ok && dead.di && dead.di.pay > 0, JSON.stringify({ steps: dead.steps, pay: dead.di && dead.di.pay }));
-  ok('death banks Moon and increments deaths', dead.moon > dead.m0 && dead.deaths === dead.d0 + 1, `${dead.m0}->${dead.moon}`);
+  // Round 13 instant retry: banking is deferred until the player leaves, so
+  // at the death card Moon is un-banked but the death already counted.
+  ok('death counts but defers Moon banking (retry forfeits pay)', dead.moon === dead.m0 && dead.deaths === dead.d0 + 1, `${dead.m0}->${dead.moon} deaths ${dead.d0}->${dead.deaths}`);
   await page.evaluate(() => window.__step(20));
   shots.push(await shot('dead'));
   await page.evaluate(() => window.__qa.tap('confirm', 2));
-  ok('death overlay Enter returns to hall', await snap(() => window.__game.scene === 'hub'));
+  const retried = await snap(() => { const s = window.__snap(); return { scene: window.__game.scene, hp: s.player.hp, maxHp: s.player.maxHp, runScene: s.runScene }; });
+  ok('death overlay Enter instantly retries the chamber at full HP', retried.scene === 'run' && retried.hp === retried.maxHp && retried.runScene === 1, JSON.stringify(retried));
+  // Die again on purpose, then Esc banks the pay and returns to the hall.
+  await page.evaluate(() => { const g = window.__game; g.debug.setHp(0); window.__qa.until((s) => s.runScene === 7, 400); });
+  const moonBeforeEsc = await snap(() => window.__game.meta.moon);
+  await page.evaluate(() => window.__qa.tap('pause', 2));
+  const banked = await snap(() => ({ scene: window.__game.scene, moon: window.__game.meta.moon }));
+  ok('death overlay Esc banks Moon and returns to hall', banked.scene === 'hub' && banked.moon > moonBeforeEsc, `${moonBeforeEsc}->${banked.moon} scene=${banked.scene}`);
 
   // abandon run: pause -> ABANDON RUN -> confirm overlay -> CONFIRM -> title, no run save
   const abandon = await page.evaluate(() => {

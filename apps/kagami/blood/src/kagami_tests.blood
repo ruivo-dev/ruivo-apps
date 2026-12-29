@@ -298,6 +298,8 @@ test "movement, dash i-frames, basic cast, form flip and Moonrise" {
     assert r == 3
     assert (w.events & EV_PERFECT_DODGE) != 0
     assert w.player.bloom > bloom0
+    // Round 13: the perfect dodge refunds the spent dash charge.
+    assert w.player.dash_charges == 2
     // Moonrise triggers automatically at 100 bloom.
     let w2 = test_world_gates()
     w2.player.bloom = 100.0

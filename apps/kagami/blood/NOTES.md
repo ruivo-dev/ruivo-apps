@@ -293,4 +293,11 @@ Build output: `apps/kagami/kagami.wasm` (see `build.sh`).
     sumi/nekomata/oni rebuilt 4->8 frames, and an 8-frame custom Hina run
     cycle — all RD Flow generated, wired in `sheetrig` (yokai windup plays
     4 frames, strike 2, recover 2; boss tell/strike/recover likewise). QA 78/78.
+32. **Round 13 (mostly JS; one Blood line)**: game-feel tricks audit
+    (`docs/kagami/game-feel-tricks-audit.md`). Perfect dodge refunds 1 dash
+    charge in `hit_player` dash branch. Death flow: `handleDeath` defers Moon
+    banking (stash stage-start save in `deadRetrySave`); Enter = instant
+    chamber retry at full HP (pay forfeited), Esc = bank + hall. Boss bar
+    ghost drain, velocity camera look-ahead, heavy-hit echo layers (JS).
+    Blood 35/35, QA 79/79.
 

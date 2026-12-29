@@ -404,13 +404,38 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     host.run.deadHandled = true;
     const bonus = Math.round(snap.header.moonBonus || 0);
     const pay = Math.max(0, 12 + 4 * (snap.header.stage | 0) + bonus);
-    host.meta.moon += pay;
+    // Round 13 (Instant Retries trick): stash the stage-start save and defer
+    // Moon banking until the player leaves — Enter retries, Esc banks.
+    host.deadRetrySave = host.runSave ? { ...host.runSave } : null;
+    host.deadBanked = false;
     host.meta.deaths += 1;
     host.meta.totalTime += snap.header.runTime;
     host.meta.bestStage = Math.max(host.meta.bestStage, snap.header.stage | 0);
     saveMeta(host.meta);
     saveRun(null); host.runSave = null;
     host.deadInfo = { pay, total: host.meta.moon, depth: (snap.header.stage | 0) + 1, bonus };
+  }
+
+  function bankDeathPay() {
+    if (host.deadBanked || !host.deadInfo) return;
+    host.deadBanked = true;
+    host.meta.moon += host.deadInfo.pay;
+    if (host.deadInfo) host.deadInfo.total = host.meta.moon;
+    saveMeta(host.meta);
+  }
+
+  function retryFromDeath() {
+    const r = host.deadRetrySave;
+    host.deadRetrySave = null;
+    if (!r || !host.run) { bankDeathPay(); returnToHubFromRun(); return; }
+    r.hp = +r.maxHp || 8;
+    host.deadBanked = false;
+    host.deadInfo = null;
+    saveRun(r); host.runSave = r;
+    host.run.deadHandled = false; host.run.endHandled = false; host.run.savedKey = '';
+    host.camCx = null; host.camCy = null;
+    continueRun();
+    setToast('CHAMBER RETRIED', '#ffe9a8');
   }
 
   function returnToHubFromRun() {
@@ -660,10 +685,11 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
       return;
     }
     const snap0 = host.snap;
-    // Dead overlay: Enter returns to the hall, Esc to title.
+    // Dead overlay: Enter instantly retries the chamber (pay forfeited),
+    // Esc banks the Moon pay and returns to the Mirror Hall.
     if (snap0 && snap0.header.runScene === RUN_SCENE.DEAD) {
-      if (ev.confirm) { audio.sfx('confirm'); returnToHubFromRun(); }
-      else if (ev.back) { audio.sfx('ui'); host.run = null; host.snap = null; goTitle(); }
+      if (ev.confirm) { audio.sfx('confirm'); retryFromDeath(); }
+      else if (ev.back) { audio.sfx('ui'); bankDeathPay(); returnToHubFromRun(); }
       return;
     }
     const sceneNow = snap0 ? snap0.header.runScene : 0;
@@ -954,7 +980,7 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     }
     if (h.runScene === RUN_SCENE.DEAD) {
       const d = host.deadInfo || {};
-      return `You fell. Depth ${d.depth || 1} of 6. Moon banked ${d.pay || 0}. Moon held ${d.total || 0}. Enter returns to the Mirror Hall. Escape returns to title.`;
+      return `You fell. Depth ${d.depth || 1} of 6. Press Enter to instantly retry this chamber (Moon pay forfeited), or Escape to bank ${d.pay || 0} Moon and return to the Mirror Hall.`;
     }
     if (h.runScene === RUN_SCENE.DRAFT) {
       const ch = snap.choices.draft;

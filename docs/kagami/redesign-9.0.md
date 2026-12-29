@@ -609,9 +609,38 @@ Follow-up to 12b ("generate way more strips" / "add more frames").
   (49.14 s). No Blood changes.
 
 
+## 2o. Round 13 — game-feel tricks audit (from Jessica Daniels' 20-tricks carousel)
+
+Source: https://x.com/Jessica74087045/status/2137682677822079089 — a 20-card
+"Game Design Field Notes" carousel. Full audit mapping all 20 tricks to
+KAGAMI evidence: `docs/kagami/game-feel-tricks-audit.md`. The game already
+implemented ~12 of them (buffering, hitstop, cancels, telegraphs, i-frames,
+soft-aim, attack slots, last-chance revive, layered synth hits…); round 13
+closes the five applicable gaps:
+
+- **Delayed health bars (13)**: boss HP bar draws a pale ghost strip that
+  holds the pre-hit value 0.35 s then drains.
+- **Camera look-ahead (07)**: follow target now blends aim intent with
+  sustained velocity direction (was aim-only).
+- **Dash resets (17)**: a perfect dodge instantly refunds 1 dash charge
+  (tessen finisher refund already existed).
+- **Layered impact sounds (18)**: heavy hits gain delayed echo-tail layers
+  (low thump + filtered noise) under the crack/weight layers.
+- **Instant retries (19)**: death card **Enter instantly retries the chamber**
+  at full HP from the stage-start save; Moon pay is deferred and only banked
+  on **Esc** (retry forfeits it — no death-farming). Death count still
+  increments immediately.
+- Platformer-only tricks (coyote time, faster falling, variable jump height)
+  documented as N/A with their top-down analogues noted in the audit.
+
+**Verification**: Blood **35/35** (perfect-dodge refund asserted), core-check
+**30/30**, QA **79/79** (death retry + deferred-banking checks). Demo
+re-recorded (49.36 s).
+
+
 ### Demo video
 
-`qa-shots/kagami-9.0-demo.mp4` (49.14 s, 1280×720, H.264/AAC; music-only track
+`qa-shots/kagami-9.0-demo.mp4` (49.36 s, 1280×720, H.264/AAC; music-only track
 muxed from the in-game loops) — recorded live in real-time via
 `apps/kagami/dev/demo-video.mjs` (Playwright WebM capture + ffmpeg): title →
 cold-open dialogue → arena combat (light chain, cast, Petal Storm, dash →

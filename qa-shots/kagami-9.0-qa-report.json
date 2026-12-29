@@ -277,11 +277,15 @@
       "ok": true
     },
     {
-      "name": "death banks Moon and increments deaths",
+      "name": "death counts but defers Moon banking (retry forfeits pay)",
       "ok": true
     },
     {
-      "name": "death overlay Enter returns to hall",
+      "name": "death overlay Enter instantly retries the chamber at full HP",
+      "ok": true
+    },
+    {
+      "name": "death overlay Esc banks Moon and returns to hall",
       "ok": true
     },
     {

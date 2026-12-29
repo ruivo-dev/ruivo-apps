@@ -607,8 +607,14 @@ function drawRun(ctx, host, art, time, dt) {
   const zoom = 1 + (reduced ? 0 : clamp(h.zoom || 0, -0.05, 0.12) * 0.7);
   let camX = 0, camY = 140;
   if (camOn) {
-    const tcx = clamp(p.x + (p.aimX || 0) * 16, -70, 710);
-    const tcy = clamp(p.y + (p.aimY || 0) * 10, 190, 450);
+    // Round 13 (Camera Look-Ahead trick): blend aim intent with sustained
+    // velocity direction so the view leads where the Keeper is heading.
+    const tsp = Math.hypot(p.vx || 0, p.vy || 0);
+    const vdx = tsp > 40 ? (p.vx || 0) / tsp : 0, vdy = tsp > 40 ? (p.vy || 0) / tsp : 0;
+    const lookX = clamp((p.aimX || 0) * 8 + vdx * 16, -22, 22);
+    const lookY = clamp((p.aimY || 0) * 5 + vdy * 10, -14, 14);
+    const tcx = clamp(p.x + lookX, -70, 710);
+    const tcy = clamp(p.y + lookY, 190, 450);
     host.camCx = host.camCx == null ? tcx : host.camCx + (tcx - host.camCx) * Math.min(1, dt * 5.5);
     host.camCy = host.camCy == null ? tcy : host.camCy + (tcy - host.camCy) * Math.min(1, dt * 5.5);
     camX = host.camCx - W / 2; camY = host.camCy - H / 2;
@@ -1246,8 +1252,20 @@ function drawHud(ctx, host, snap, time) {
     drawDisplay(ctx, def.name, W / 2, y0 + 6, { scale: 1, color: '#fff3d6', align: 'center', outline: '#070a14' });
     // phase pips
     drawText(ctx, b.phase ? 'ENRAGED' : 'PHASE 1', x0 + bw2 - 2, y0 + 6, { size: 1, color: b.phase ? '#ff8f66' : UI.steel2, align: 'right' });
-    // hp bar
+    // hp bar with delayed ghost drain (round 13, Delayed Health Bars trick):
+    // a pale strip holds the pre-hit value briefly, then drains to current.
     const frac = clamp(b.hp / Math.max(1, b.maxHp), 0, 1);
+    const nowT = host.time || 0;
+    if (host._bgMax !== b.maxHp || host._bgFrac == null) { host._bgFrac = frac; host._bgMax = b.maxHp; host._bgHitT = nowT; }
+    if (frac > host._bgFrac) { host._bgFrac = frac; host._bgHitT = nowT; }
+    else if (frac < host._bgFrac - 0.001) {
+      if (nowT - (host._bgHitT ?? nowT) > 0.35) {
+        const dtBar = clamp(nowT - (host._bgLastT ?? nowT), 0, 0.05);
+        host._bgFrac = Math.max(frac, host._bgFrac - dtBar * 0.85);
+      }
+    } else host._bgHitT = nowT;
+    host._bgLastT = nowT;
+    if (host._bgFrac > frac + 0.002) bar(ctx, x0, y0 + 18, bw2, 8, host._bgFrac, 'rgba(255,214,188,0.75)', { edge: null });
     bar(ctx, x0, y0 + 18, bw2, 8, frac, b.phase >= 1 ? '#ff6a5a' : '#e84a3c', { glow: true });
     // phase notch at 50%
     ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fillRect(Math.round(x0 + bw2 * 0.5), y0 + 18, 1, 8);
@@ -1582,11 +1600,11 @@ function drawDead(ctx, host, snap, time) {
   panel(ctx, px, py, pw, ph, { fill: 'rgba(8,12,26,0.96)', border: 'rgba(232,74,60,0.8)' });
   drawDisplay(ctx, 'THE MOON REMEMBERS YOU', W / 2, py + 16, { scale: 1, color: '#ff9a8a', align: 'center' });
   drawText(ctx, `DEPTH ${d.depth} OF 6`, W / 2, py + 38, { size: 1, color: UI.steel2, align: 'center' });
-  drawText(ctx, `MOON BANKED  +${d.pay}`, W / 2, py + 56, { size: 2, color: UI.goldHi, align: 'center' });
+  drawText(ctx, `MOON PAY  +${d.pay}`, W / 2, py + 56, { size: 2, color: UI.goldHi, align: 'center' });
   drawText(ctx, `MOON HELD  ${d.total}`, W / 2, py + 78, { size: 1, color: UI.paper, align: 'center' });
   drawText(ctx, `FOES ${snap.header.kills | 0} · TIME ${fmtTime(snap.header.runTime || 0)} · STAGE ${d.depth}/6`, W / 2, py + 92, { size: 1, color: UI.steel3, align: 'center' });
-  drawText(ctx, 'ENTER · RETURN TO THE MIRROR HALL', W / 2, py + 118, { size: 1, color: '#ffe9a8', align: 'center' });
-  drawText(ctx, 'ESC · TITLE', W / 2, py + 134, { size: 1, color: UI.steel2, align: 'center' });
+  drawText(ctx, 'ENTER · RETRY THE CHAMBER INSTANTLY (PAY FORFEITED)', W / 2, py + 118, { size: 1, color: '#ffe9a8', align: 'center' });
+  drawText(ctx, `ESC · BANK +${d.pay} MOON & RETURN TO HALL`, W / 2, py + 134, { size: 1, color: UI.steel2, align: 'center' });
 }
 
 // ---------------------------------------------------------------------------
