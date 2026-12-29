@@ -1,0 +1,709 @@
+namespace kagami
+
+priv fn raw_player_dmg(w: World, base: f32, flags: u32) -> f32 {
+    let dmg = base * damage_rank(w)
+    if (flags & DF_CLEAVE) != 0 {
+        dmg *= 1.0 + 0.15 * skill_lv(w, SK_CLEAVE_MASTERY).to_f32()
+    }
+    if (flags & DF_DASH) != 0 {
+        dmg *= 1.0 + 0.25 * skill_lv(w, SK_DASH_FANG).to_f32()
+    }
+    if (flags & DF_CRIT) != 0 {
+        dmg *= 1.6
+    }
+    dmg
+}
+
+priv fn line_to_wall(x: f32, y: f32, dirx: f32, diry: f32, max_len: f32, r: f32) -> f32 {
+    let t = max_len
+    if dirx > 0.0001 {
+        let tx = (FLOOR_X1 - r - x) / dirx
+        if tx < t { t = tx }
+    } else if dirx < -0.0001 {
+        let tx = (FLOOR_X0 + r - x) / dirx
+        if tx < t { t = tx }
+    }
+    if diry > 0.0001 {
+        let ty = (FLOOR_Y1 - r - y) / diry
+        if ty < t { t = ty }
+    } else if diry < -0.0001 {
+        let ty = (FLOOR_Y0 + r - y) / diry
+        if ty < t { t = ty }
+    }
+    maxf(0.0, t)
+}
+
+priv fn stagger_enemy(mut w: World, idx: u64, time: f32, drop_shield: bool) {
+    if idx >= MAX_ENEMIES { return }
+    let e = w.enemies[idx]
+    if e.active == 0 { return }
+    clear_enemy_tells(mut w, idx.to_u32())
+    e.tell_idx = -1
+    e.state = ES_STUNNED
+    e.state_t = 0.0
+    e.state_dur = time
+    e.stun_t = time
+    e.hit_done = 0
+    e.kb_x = 0.0
+    e.kb_y = 0.0
+    if drop_shield && e.kind == 2 {
+        e.flags &= ~1u32
+        e.shield_break_t = maxf(e.shield_break_t, 1.5)
+    }
+    e.hit_flash = 0.1
+    w.enemies[idx] = e
+    w.events |= EV_STUN
+    spawn_text(mut w, TX_CALLOUT, e.x, e.y - 58.0, TXT_STUNNED, 1.0, 0.7)
+    fx_ring(mut w, FX_GOLD_RING, e.x, e.y, 34.0, 2.0, 0.25)
+}
+
+priv fn kill_enemy(mut w: World, idx: u64, dirx: f32, diry: f32, heavy: bool) {
+    if idx >= MAX_ENEMIES { return }
+    let e = w.enemies[idx]
+    if e.active == 0 { return }
+    clear_enemy_tells(mut w, idx.to_u32())
+    e.active = 0
+    e.hp = 0.0
+    e.tell_idx = -1
+    w.enemies[idx] = e
+    w.kills += 1
+    w.gilt += if e.elite != 0 { 3 } else { 1 }
+    w.events |= EV_KILL
+    add_style(mut w, 8.0)
+    add_bloom(mut w, 6.0)
+    // Hades II: kills return a sliver of Magick for the next Omega move.
+    let pk = w.player
+    pk.magick = minf(pk.magick_max, pk.magick + 6.0)
+    w.player = pk
+    w.hitstop = maxf(w.hitstop, if heavy { 0.06 } else { 0.04 })
+    w.shake = maxf(w.shake, if heavy { 0.5 } else { 0.32 })
+    w.zoom = maxf(w.zoom, if heavy { 0.16 } else { 0.10 })
+    // Round 11: last arena kill gets a clear beat (hitstop + slow-mo + callout).
+    if w.scene == SCENE_ARENA && w.wave + 1 >= w.wave_count && count_alive_enemies(w) == 0 {
+        w.hitstop = maxf(w.hitstop, 0.085)
+        w.slowmo = maxf(w.slowmo, 0.32)
+        w.zoom = maxf(w.zoom, 0.20)
+        w.shake = maxf(w.shake, 0.6)
+        spawn_text(mut w, TX_CALLOUT, w.player.x, w.player.y - 90.0, TXT_CLEAR, 2.0, 0.9)
+        fx_ring(mut w, FX_GOLD_RING, e.x, e.y, 74.0, 2.0, 0.34)
+    }
+    spawn_fx(mut w, FX_DEATH_POP, e.x, e.y, 0.0, 0.0, 0.4, 42.0 + e.r, 0.0, e.kind.to_f32(), 0.0)
+    fx_hit_spark(mut w, e.x, e.y - 20.0, 16.0, 6.0)
+    fx_ring(mut w, FX_SHOCK_RING, e.x, e.y, 32.0, 4.0, 0.26)
+    let _ = dirx
+    let _ = diry
+}
+
+priv fn raw_poise_mult(flags: u32) -> f32 {
+    if (flags & DF_LIGHT) != 0 { 2.5 }
+    else if (flags & (DF_HEAVY | DF_CLEAVE | DF_DASH)) != 0 { 5.0 }
+    else { 4.0 }
+}
+
+priv fn damage_enemy(mut w: World, idx: u64, base: f32, poise: f32, kb: f32, dirx: f32, diry: f32, flags: u32, bloom_gain: f32) -> f32 {
+    if idx >= MAX_ENEMIES { return 0.0 }
+    let e = w.enemies[idx]
+    if e.active == 0 || e.hp <= 0.0 { return 0.0 }
+    let dot = (flags & DF_DOT) != 0
+    let crit = (flags & DF_CRIT) != 0
+    let heavy = ((flags & (DF_HEAVY | DF_CLEAVE | DF_DASH)) != 0) && !dot
+    let light = (flags & DF_LIGHT) != 0 && !dot
+    let skill_hit = (flags & DF_SKILL) != 0 && !dot
+    let raw0 = raw_player_dmg(w, base, flags)
+    let raw = raw0
+    let shield_up = e.kind == 2 && (e.flags & 1) != 0 && e.shield_break_t <= 0.0
+    let broke_shield = false
+    if shield_up && !dot {
+        let forced = (flags & (DF_HEAVY | DF_CLEAVE | DF_DASH | DF_PARRY_STAGGER)) != 0
+        if forced {
+            broke_shield = true
+        } else {
+            raw *= 0.35
+        }
+    }
+    let dmg = maxf(1.0, std.f32.round(raw))
+    e.hp -= dmg
+    e.hit_flash = 0.14
+    e.hurt_t = maxf(e.hurt_t, if heavy { 0.22 } else { 0.11 })
+    if !dot { e.mark_t = maxf(e.mark_t, 0.15) }
+    // Tessen Fan: light-chain hits slow non-boss enemies for 0.8 s.
+    if !dot && light {
+        let slow = fan_light_slow(w)
+        if slow > 0.0 {
+            e.slow_t = maxf(e.slow_t, slow)
+            e.flags |= 2u32
+        }
+    }
+    // Knockback (frozen during windup/strike, or no-knock flags)
+    if !dot && (flags & DF_NO_KNOCK) == 0 && e.state != ES_WINDUP && e.state != ES_STRIKE {
+        let wkb = weapon_kb_mul(w) * (if e.kind == 4 { 0.5 } else { 1.0 })
+        e.kb_x += dirx * kb * wkb
+        e.kb_y += diry * kb * wkb * 0.65
+    }
+
+    // Kasa shield handling and poise
+    if broke_shield {
+        e.flags &= ~1u32
+        e.shield_break_t = 1.5
+        e.poise = e.poise_max
+        clear_enemy_tells(mut w, idx.to_u32())
+        e.tell_idx = -1
+        if e.hp > 0.0 {
+            e.state = ES_STUNNED
+            e.state_t = 0.0
+            e.state_dur = 0.8
+            e.stun_t = 0.8
+            e.hit_done = 0
+            w.events |= EV_STUN
+            spawn_text(mut w, TX_CALLOUT, e.x, e.y - 58.0, TXT_STUNNED, 1.0, 0.7)
+            fx_ring(mut w, FX_GOLD_RING, e.x, e.y, 40.0, 2.0, 0.28)
+        }
+    } else if !dot && poise > 0.0 && e.hp > 0.0 && e.state != ES_STUNNED {
+        e.poise -= poise
+        if e.poise <= 0.0 {
+            e.poise = e.poise_max
+            let stun_time: f32 = 0.85
+            if e.kind == 2 && (e.flags & 1) != 0 {
+                e.flags &= ~1u32
+                e.shield_break_t = 1.5
+                stun_time = 0.8
+            }
+            clear_enemy_tells(mut w, idx.to_u32())
+            e.tell_idx = -1
+            e.state = ES_STUNNED
+            e.state_t = 0.0
+            e.state_dur = stun_time
+            e.stun_t = stun_time
+            e.hit_done = 0
+            e.kb_x = 0.0
+            e.kb_y = 0.0
+            w.events |= EV_STUN
+            spawn_text(mut w, TX_CALLOUT, e.x, e.y - 58.0, TXT_STUNNED, 1.0, 0.7)
+            fx_ring(mut w, FX_GOLD_RING, e.x, e.y, 36.0, 2.0, 0.25)
+        }
+    }
+
+    if !dot {
+        w.events |= EV_HIT_ENEMY
+        let style_gain = if light { 3.0 } else if heavy { 8.0 } else if skill_hit { 4.0 } else { 3.0 }
+        add_style(mut w, style_gain)
+        let bloom_base = if bloom_gain > 0.0 { bloom_gain } else if light { 5.0 } else if heavy { 9.0 } else { 4.0 }
+        add_bloom(mut w, bloom_base)
+        w.hitstop = maxf(w.hitstop, if crit { 0.075 } else if heavy { 0.06 } else { 0.035 })
+        w.shake = maxf(w.shake, if crit { 0.52 } else if heavy { 0.42 } else { 0.16 })
+        w.zoom = maxf(w.zoom, if crit { 0.18 } else if heavy { 0.13 } else { 0.045 })
+        let txt_kind = if crit { TX_CRIT } else { TX_DMG }
+        let size = if crit || heavy { 2.0 } else { 1.0 }
+        spawn_text(mut w, txt_kind, e.x + rng_range(mut w, -8.0, 8.0), e.y - 62.0, dmg, size, 0.65)
+        fx_hit_spark_dir(mut w, e.x - dirx * 8.0, e.y - 24.0, if heavy { 15.0 } else { 8.0 }, if crit || heavy { 2.0 } else { 0.0 }, dirx, diry)
+        if crit { spawn_fx(mut w, FX_CAST_RING, e.x, e.y, 0.0, 0.0, 0.22, 24.0, 0.0, 6.0, 0.0) }
+    } else {
+        add_bloom(mut w, 0.4)
+    }
+
+    w.enemies[idx] = e
+    if e.hp <= 0.0 {
+        kill_enemy(mut w, idx, dirx, diry, heavy)
+    }
+    dmg
+}
+
+// ── Boss damage / state ─────────────────────────────────────────────────────
+
+priv fn boss_break(mut w: World, duration: f32) {
+    let b = w.boss
+    if b.present == 0 || b.state == BS_DEAD { return }
+    b.state = BS_STUN
+    b.state_t = 0.0
+    b.state_dur = duration
+    b.break_t = duration
+    b.stun_t = duration
+    b.poise = b.poise_max
+    b.poise_idle_t = 0.0
+    b.counter_stance = 0
+    b.stance_t = 0.0
+    b.dash_hit = 0
+    b.move_stage = 0
+    w.boss = b
+    clear_boss_pressure(mut w)
+    w.events |= EV_BOSS_BREAK
+    spawn_text(mut w, TX_CALLOUT, b.x, b.y - 92.0, TXT_BREAK, 2.0, 1.0)
+    fx_ring(mut w, FX_GOLD_RING, b.x, b.y, 104.0, 2.0, 0.34)
+    fx_ring(mut w, FX_SHOCK_RING, b.x, b.y, 80.0, 2.0, 0.3)
+    fx_hit_spark(mut w, b.x, b.y - 34.0, 18.0, 2.0)
+    fx_flash(mut w, 255.0, 233.0, 168.0, 0.4)
+    w.shake = maxf(w.shake, 0.8)
+    w.zoom = maxf(w.zoom, 0.18)
+    w.slowmo = maxf(w.slowmo, 0.25)
+    w.hitstop = maxf(w.hitstop, 0.08)
+}
+
+priv fn boss_phase_shift(mut w: World) {
+    let b = w.boss
+    if b.present == 0 || b.state == BS_DEAD { return }
+    b.hp = maxf(1.0, b.hp)
+    b.state = BS_PHASE
+    b.state_t = 0.0
+    b.state_dur = 1.2
+    b.invuln = 1.2
+    b.poise = b.poise_max
+    b.poise_idle_t = 0.0
+    b.break_t = 0.0
+    b.stun_t = 0.0
+    b.counter_stance = 0
+    b.stance_t = 0.0
+    b.dash_hit = 0
+    b.move_stage = 0
+    b.aim_x = 1.0
+    b.aim_y = 0.0
+    w.boss = b
+    clear_boss_pressure(mut w)
+    w.events |= EV_BOSS_PHASE
+    // Shockwave ring r140 red, dmg 1, after 0.2s delay over 0.6s
+    spawn_ring_effect(mut w, b.x, b.y, 140.0, 0.6, 1.0, 0.2)
+    fx_ring(mut w, FX_SHOCK_RING, b.x, b.y, 150.0, if b.kind == 1 { 3.0 } else { 1.0 }, 0.5)
+    spawn_fx(mut w, FX_BOSS_SLAM, b.x, b.y, 0.0, 0.0, 0.4, 110.0, 0.0, 2.0, 0.0)
+    if b.kind == 1 { fx_flash(mut w, 127.0, 224.0, 184.0, 0.45) } else { fx_flash(mut w, 214.0, 58.0, 63.0, 0.45) }
+    w.shake = maxf(w.shake, 1.0)
+    w.zoom = maxf(w.zoom, 0.25)
+    w.slowmo = maxf(w.slowmo, 0.4)
+    w.hitstop = maxf(w.hitstop, 0.1)
+}
+
+priv fn kill_boss(mut w: World) {
+    let b = w.boss
+    if b.present == 0 || b.state == BS_DEAD { return }
+    b.hp = 0.0
+    b.state = BS_DEAD
+    b.state_t = 0.0
+    b.state_dur = 1.0
+    b.invuln = 99.0
+    b.death_t = 0.0
+    b.counter_stance = 0
+    b.stance_t = 0.0
+    b.break_t = 0.0
+    b.stun_t = 0.0
+    b.move_stage = 0
+    w.boss = b
+    w.boss_dead_done = 0
+    clear_stage_pressure(mut w)
+    w.events |= EV_BOSS_DIE
+    w.events |= EV_ROOM_CLEAR
+    w.kills += 1
+    w.gilt += 8
+    let _ = heal_player(mut w, 1.0)
+    spawn_fx(mut w, FX_DEATH_POP, b.x, b.y, 0.0, 0.0, 0.8, 120.0, 0.0, b.kind.to_f32() + 10.0, 0.0)
+    fx_ring(mut w, FX_SHOCK_RING, b.x, b.y, 200.0, 6.0, 0.7)
+    fx_ring(mut w, FX_PETAL_NOVA, b.x, b.y, 160.0, 0.0, 0.6)
+    fx_flash(mut w, 255.0, 243.0, 224.0, 0.5)
+    w.shake = maxf(w.shake, 1.0)
+    w.zoom = maxf(w.zoom, 0.25)
+    w.slowmo = maxf(w.slowmo, 0.6)
+    w.hitstop = maxf(w.hitstop, 0.12)
+}
+
+priv fn boss_on_parried(mut w: World) {
+    let b = w.boss
+    if b.present == 0 || b.state == BS_DEAD || b.state == BS_PHASE { return }
+    b.poise -= 35.0
+    b.poise_idle_t = 1.5
+    if b.poise <= 0.0 {
+        b.poise = 0.0
+        w.boss = b
+        boss_break(mut w, 1.0)
+    } else {
+        b.state = BS_RECOVER
+        b.state_t = 0.0
+        b.state_dur = 0.45
+        b.dash_hit = 0
+        b.counter_stance = 0
+        b.stance_t = 0.0
+        b.move_stage = 0
+        w.boss = b
+        clear_boss_telegraphs(mut w)
+        fx_ring(mut w, FX_GOLD_RING, b.x, b.y, 54.0, 2.0, 0.28)
+    }
+}
+
+priv fn trigger_counter(mut w: World) {
+    let b = w.boss
+    if b.present == 0 || b.state == BS_DEAD { return }
+    let p = w.player
+    b.counter_stance = 0
+    b.stance_t = 0.0
+    b.stance_cd = 4.0
+    let nx = clamp_floor_x(p.x - p.aim_x * 70.0, b.r)
+    let ny = clamp_floor_y(p.y - p.aim_y * 50.0, b.r)
+    let dx = p.x - nx
+    let dy = p.y - ny
+    let d = maxf(0.001, std.f32.sqrt(dx * dx + dy * dy))
+    let ux = dx / d
+    let uy = dy / d
+    let len = line_to_wall(nx, ny, ux, uy, 220.0, b.r)
+    b.x = nx
+    b.y = ny
+    b.lock_x = nx
+    b.lock_y = ny
+    b.lock_ax = ux
+    b.lock_ay = uy
+    b.lock_a = len
+    b.dash_from_x = nx
+    b.dash_from_y = ny
+    b.dash_to_x = nx + ux * len
+    b.dash_to_y = ny + uy * len
+    b.dash_dir_x = ux
+    b.dash_dir_y = uy
+    b.dash_len = len
+    b.dash_hit = 0
+    b.strike_hit = 0
+    b.aim_x = ux
+    b.aim_y = uy
+    b.face = signf(ux)
+    b.state = BS_TELL
+    b.state_t = 0.0
+    b.state_dur = 0.35
+    b.move_id = 0
+    b.move_age = 0.0
+    b.move_stage = 1
+    b.move_serial += 1
+    w.boss = b
+    clear_boss_telegraphs(mut w)
+    spawn_telegraph(mut w, TS_LINE, nx, ny, ux, uy, len, 17.0, ST_GOLD, 0.35, 9, 1, 0, 0.0)
+    w.events |= EV_BOSS_TELL
+    spawn_fx(mut w, FX_COUNTER_FLASH, nx, ny, 0.0, 0.0, 0.3, 60.0, 0.0, 6.0, 0.0)
+    spawn_fx(mut w, FX_BLINK, nx, ny, ux, uy, 0.25, 0.0, 0.0, 6.0, 0.0)
+    spawn_text(mut w, TX_CALLOUT, nx, ny - 86.0, TXT_COUNTER, 2.0, 0.9)
+    fx_flash(mut w, 255.0, 243.0, 224.0, 0.28)
+    w.shake = maxf(w.shake, 0.4)
+    w.zoom = maxf(w.zoom, 0.12)
+    w.slowmo = maxf(w.slowmo, 0.25)
+    w.hitstop = maxf(w.hitstop, 0.07)
+}
+
+priv fn damage_boss(mut w: World, base: f32, poise: f32, kb: f32, dirx: f32, diry: f32, flags: u32, bloom_gain: f32) -> f32 {
+    let b = w.boss
+    if b.present == 0 || b.state == BS_DEAD || b.invuln > 0.0 || b.state == BS_PHASE { return 0.0 }
+    let dot = (flags & DF_DOT) != 0
+    let crit = (flags & DF_CRIT) != 0
+    let light = (flags & DF_LIGHT) != 0
+    let heavy = ((flags & (DF_HEAVY | DF_CLEAVE | DF_DASH)) != 0) && !dot
+    let skill_hit = (flags & DF_SKILL) != 0 && !dot
+    if b.kind == 2 && b.counter_stance != 0 && !dot {
+        if (flags & (DF_LIGHT | DF_HEAVY | DF_CLEAVE | DF_DASH | DF_SKILL)) != 0 {
+            trigger_counter(mut w)
+            return 0.0
+        }
+    }
+    let raw = raw_player_dmg(w, base, flags)
+    if light && !crit && b.state != BS_STUN {
+        raw *= 0.875
+    }
+    if b.state == BS_STUN {
+        raw *= 1.3
+    }
+    let dmg = maxf(1.0, std.f32.round(raw))
+    b.hp -= dmg
+    b.hit_flash = 0.12
+    w.boss = b
+
+    if !dot {
+        w.events |= EV_HIT_ENEMY
+        let style_gain = if light { 3.0 } else if heavy { 8.0 } else if skill_hit { 4.0 } else { 3.0 }
+        add_style(mut w, style_gain)
+        let bloom_base = if bloom_gain > 0.0 { bloom_gain } else if light { 5.0 } else if heavy { 9.0 } else { 4.0 }
+        add_bloom(mut w, bloom_base)
+        w.hitstop = maxf(w.hitstop, if crit { 0.075 } else if heavy { 0.06 } else { 0.034 })
+        w.shake = maxf(w.shake, if crit { 0.54 } else if heavy { 0.42 } else { 0.16 })
+        w.zoom = maxf(w.zoom, if crit { 0.19 } else if heavy { 0.13 } else { 0.045 })
+        let txt_kind = if crit { TX_CRIT } else { TX_DMG }
+        let size = if crit || heavy { 2.0 } else { 1.0 }
+        spawn_text(mut w, txt_kind, b.x + rng_range(mut w, -10.0, 10.0), b.y - 82.0, dmg, size, 0.7)
+        fx_hit_spark_dir(mut w, b.x - dirx * 10.0, b.y - 34.0, if heavy { 17.0 } else { 9.0 }, if crit || heavy { 2.0 } else { 0.0 }, dirx, diry)
+        if crit { spawn_fx(mut w, FX_CAST_RING, b.x, b.y, 0.0, 0.0, 0.24, 30.0, 0.0, 6.0, 0.0) }
+        if heavy {
+            fx_ring(mut w, FX_GOLD_RING, b.x, b.y, 56.0, 2.0, 0.22)
+        }
+        let _ = kb
+    } else {
+        add_bloom(mut w, 0.4)
+    }
+
+    if b.hp <= 0.0 {
+        w.boss = b
+        kill_boss(mut w)
+        return dmg
+    }
+    if b.phase == 0 && b.hp <= b.max_hp * 0.5 {
+        w.boss = b
+        boss_phase_shift(mut w)
+        return dmg
+    }
+    if !dot && poise > 0.0 && b.state != BS_STUN {
+        b.poise -= poise * raw_poise_mult(flags)
+        b.poise_idle_t = 1.5
+        if b.poise <= 0.0 {
+            b.poise = 0.0
+            w.boss = b
+            boss_break(mut w, 1.0)
+            return dmg
+        }
+    }
+    w.boss = b
+    dmg
+}
+
+// ── Player damage / parry ───────────────────────────────────────────────────
+
+priv fn parry_success(mut w: World, src_x: f32, src_y: f32, attacker_kind: u32, attacker_idx: u32) {
+    let p = w.player
+    p.parry_success_t = 0.35
+    p.riposte_t = 0.85
+    p.inv = maxf(p.inv, 0.12)
+    p.state = PS_IDLE
+    p.state_t = 0.0
+    p.state_dur = 0.0
+    p.parry_t = 0.0
+    p.atk_kind = AK_NONE
+    p.atk_active = 0
+    p.vx = 0.0
+    p.vy = 0.0
+    if skill_has(w, SK_PARRY_TEMPO) {
+        for i: u64 in 0..3 {
+            p.skill_cds[i] = maxf(0.0, p.skill_cds[i] - 1.0)
+        }
+    }
+    w.player = p
+    w.events |= EV_PARRY
+    add_style(mut w, 30.0)
+    add_bloom(mut w, 12.0)
+    spawn_text(mut w, TX_CALLOUT, p.x, p.y - 82.0, TXT_PARRY, 2.0, 0.8)
+    spawn_fx(mut w, FX_PARRY_FLASH, p.x, p.y, 0.0, 0.0, 0.3, 54.0, 0.0, 2.0, 0.0)
+    spawn_fx(mut w, FX_GOLD_RING, p.x, p.y, 0.0, 0.0, 0.28, 68.0, 0.0, 2.0, 0.0)
+    fx_hit_spark(mut w, p.x + p.face * 16.0, p.y - 28.0, 16.0, 2.0)
+    fx_flash(mut w, 255.0, 233.0, 168.0, 0.35)
+    w.shake = maxf(w.shake, 0.6)
+    w.zoom = maxf(w.zoom, 0.16)
+    w.slowmo = maxf(w.slowmo, 0.22)
+    w.hitstop = maxf(w.hitstop, 0.05)
+    let _ = src_x
+    let _ = src_y
+
+    // Mirror Heart: heal 1 and +8 bloom per rank
+    let mh = skill_lv(w, SK_MIRROR_HEART)
+    if mh > 0 {
+        let _ = heal_player(mut w, 1.0)
+        add_bloom(mut w, 8.0 * mh.to_f32())
+    }
+    // Thorn Retaliate: parry burst
+    let th = skill_lv(w, SK_THORN_RETALIATE)
+    if th > 0 {
+        let rr = 70.0 + 6.0 * th.to_f32()
+        let td = 12.0 + 6.0 * th.to_f32()
+        spawn_fx(mut w, FX_PETAL_NOVA, p.x, p.y, 0.0, 0.0, 0.34, rr, 0.0, 0.0, 0.0)
+        fx_ring(mut w, FX_SHOCK_RING, p.x, p.y, rr, 0.0, 0.28)
+        area_hit_targets(mut w, p.x, p.y, rr, td, 1.0, 130.0, DF_SKILL, 3.0)
+    }
+    // Destroy enemy projectiles within radius 46
+    for i: u64 in 0..MAX_PROJECTILES {
+        let pr = w.projectiles[i]
+        if pr.active != 0 && pr.team == 1 {
+            if dist(pr.x, pr.y, p.x, p.y) <= 46.0 + pr.r {
+                w.projectiles[i].active = 0
+                spawn_fx(mut w, FX_INK_SPLASH, pr.x, pr.y, 0.0, 0.0, 0.3, pr.r * 2.2, 0.0, pr.kind.to_f32(), 0.0)
+                fx_hit_spark(mut w, pr.x, pr.y, 9.0, 2.0)
+            }
+        }
+    }
+    // Stagger attacker
+    if attacker_kind == 2 {
+        boss_on_parried(mut w)
+    } else if attacker_kind == 1 {
+        stagger_enemy(mut w, attacker_idx.to_u64(), 1.2, true)
+    }
+}
+
+priv fn revive_player(mut w: World) {
+    let p = w.player
+    p.hp = minf(p.max_hp, 4.0)
+    p.state = PS_IDLE
+    p.state_t = 0.0
+    p.state_dur = 0.0
+    p.atk_kind = AK_NONE
+    p.atk_active = 0
+    p.hurt_t = 0.0
+    p.inv = 1.5
+    p.vx = 0.0
+    p.vy = 0.0
+    p.bloom = 0.0
+    p.bloom_t = 0.0
+    p.hit_flash = 0.2
+    w.player = p
+    w.revive_used = 1
+    w.events |= EV_REVIVE
+    spawn_fx(mut w, FX_REVIVE, p.x, p.y, 0.0, 0.0, 0.7, 150.0, 0.0, 0.0, 0.0)
+    fx_ring(mut w, FX_SHOCK_RING, p.x, p.y, 150.0, 0.0, 0.55)
+    fx_ring(mut w, FX_GOLD_RING, p.x, p.y, 110.0, 2.0, 0.5)
+    fx_flash(mut w, 255.0, 227.0, 234.0, 0.5)
+    w.shake = maxf(w.shake, 0.8)
+    w.zoom = maxf(w.zoom, 0.2)
+    w.slowmo = maxf(w.slowmo, 0.4)
+    w.hitstop = maxf(w.hitstop, 0.08)
+    // invulnerability burst staggers nearby enemies
+    for i: u64 in 0..MAX_ENEMIES {
+        let e = w.enemies[i]
+        if e.active != 0 && dist(e.x, e.y, p.x, p.y) <= 150.0 + e.r {
+            stagger_enemy(mut w, i, 0.9, true)
+        }
+    }
+}
+
+priv fn kill_player_now(mut w: World) {
+    if (w.flags & 2) != 0 && w.revive_used == 0 {
+        revive_player(mut w)
+        return
+    }
+    let p = w.player
+    p.hp = 0.0
+    p.state = PS_DEAD
+    p.state_t = 0.0
+    p.state_dur = 0.85
+    p.atk_kind = AK_DEAD
+    p.atk_t = 0.0
+    p.atk_dur = 0.85
+    p.atk_active = 0
+    p.vx = 0.0
+    p.vy = 0.0
+    p.dead_t = 0.0
+    w.player = p
+    w.events |= EV_DEATH
+    spawn_fx(mut w, FX_DEATH_POP, p.x, p.y, 0.0, 0.0, 0.6, 80.0, 0.0, 0.0, 0.0)
+    fx_flash(mut w, 255.0, 243.0, 224.0, 0.5)
+    w.shake = maxf(w.shake, 1.0)
+    w.zoom = maxf(w.zoom, 0.25)
+    w.slowmo = maxf(w.slowmo, 0.7)
+    w.hitstop = maxf(w.hitstop, 0.1)
+}
+
+priv fn hit_player(mut w: World, dmg: f32, src_x: f32, src_y: f32, parryable: bool, attacker_kind: u32, attacker_idx: u32) -> u32 {
+    let p = w.player
+    if p.state == PS_DEAD { return 0 }
+    if p.state == PS_DASH {
+        if p.perfect_dodged == 0 {
+            p.perfect_dodged = 1
+            p.perfect_dodge_t = 0.5
+            // Round 13 (Dash Resets trick): a perfect dodge refills one charge.
+            if p.dash_charges < p.dash_max {
+                p.dash_charges += 1
+                if p.dash_charges >= p.dash_max { p.dash_recharge_t = 0.0 }
+            }
+            w.player = p
+            add_bloom(mut w, 12.0)
+            add_style(mut w, 12.0)
+            w.events |= EV_PERFECT_DODGE
+            spawn_text(mut w, TX_CALLOUT, p.x, p.y - 74.0, TXT_DODGE, 1.0, 0.7)
+            fx_hit_spark(mut w, p.x, p.y - 24.0, 10.0, 4.0)
+            fx_flash(mut w, 180.0, 220.0, 255.0, 0.18)
+            w.slowmo = maxf(w.slowmo, 0.28)
+            w.hitstop = maxf(w.hitstop, 0.05)
+        }
+        return 3
+    }
+    if p.inv > 0.0 { return 0 }
+    let parry_window = 0.14 + 0.02 * skill_lv(w, SK_QUICK_DRAW).to_f32() + w.parry_bonus + (if w.weapon == 0 { 0.02 } else { 0.0 })
+    if parryable && p.state == PS_PARRY && p.parry_t >= 0.0 && p.parry_t <= parry_window {
+        parry_success(mut w, src_x, src_y, attacker_kind, attacker_idx)
+        return 2
+    }
+    if p.shield > 0 && p.shield_t > 0.0 {
+        p.shield -= 1
+        p.inv = maxf(p.inv, 0.35)
+        p.hit_flash = 0.08
+        let broke = p.shield == 0
+        if broke { p.shield_t = 0.0 }
+        w.player = p
+        if broke { w.events |= EV_PLAYER_SHIELD_BREAK }
+        spawn_text(mut w, TX_CALLOUT, p.x, p.y - 72.0, TXT_SHIELD, 1.0, 0.7)
+        fx_ring(mut w, FX_GOLD_RING, p.x, p.y, 44.0, if broke { 2.0 } else { 0.0 }, 0.26)
+        spawn_fx(mut w, FX_PARRY_FLASH, p.x, p.y, 0.0, 0.0, 0.24, 36.0, 0.0, 0.0, 0.0)
+        add_style(mut w, 4.0)
+        w.shake = maxf(w.shake, 0.25)
+        return 4
+    }
+    // Take the hit
+    p.hp -= dmg
+    p.inv = 1.0
+    p.hurt_t = 0.25
+    p.state = PS_HURT
+    p.state_t = 0.0
+    p.state_dur = 0.20
+    p.atk_kind = AK_HURT
+    p.atk_t = 0.0
+    p.atk_dur = 0.20
+    p.atk_active = 0
+    p.parry_t = 0.0
+    p.parry_success_t = 0.0
+    p.charge_t = 0.0
+    p.charge_held = 0
+    p.hit_mask = 0
+    p.hit_boss = 0
+    p.hit_flash = 1.0
+    let dx = p.x - src_x
+    let dy = p.y - src_y
+    let d = maxf(0.001, std.f32.sqrt(dx * dx + dy * dy))
+    let ux = dx / d
+    let uy = dy / d
+    p.hurt_dir_x = ux
+    p.hurt_dir_y = uy
+    p.vx = ux * 170.0
+    p.vy = uy * 170.0
+    w.style_score = 0.0
+    w.style_t = 0.0
+    w.style_rank = 0
+    p.bloom = maxf(0.0, p.bloom - 18.0)
+    w.player = p
+    w.events |= EV_PLAYER_HURT
+    spawn_text(mut w, TX_PLAYER_DMG, p.x, p.y - 70.0, dmg, 2.0, 0.7)
+    fx_hit_spark(mut w, p.x, p.y - 24.0, 14.0, 1.0)
+    fx_ring(mut w, FX_SHOCK_RING, p.x, p.y, 40.0, 1.0, 0.24)
+    fx_flash(mut w, 255.0, 90.0, 60.0, 0.35)
+    w.shake = maxf(w.shake, 0.8)
+    w.zoom = maxf(w.zoom, 0.17)
+    w.slowmo = maxf(w.slowmo, 0.24)
+    w.hitstop = maxf(w.hitstop, 0.075)
+    if p.hp <= 0.0 {
+        kill_player_now(mut w)
+    }
+    1
+}
+
+// ── Area helpers ────────────────────────────────────────────────────────────
+
+priv fn area_hit_targets(mut w: World, x: f32, y: f32, r: f32, base: f32, poise: f32, kb: f32, flags: u32, bloom_gain: f32) {
+    for i: u64 in 0..MAX_ENEMIES {
+        let e = w.enemies[i]
+        if e.active != 0 && e.hp > 0.0 {
+            let d = dist(e.x, e.y, x, y)
+            if d <= r + e.r {
+                let inv = 1.0 / maxf(1.0, d)
+                let dx = (e.x - x) * inv
+                let dy = (e.y - y) * inv
+                let _ = damage_enemy(mut w, i, base, poise, kb, dx, dy, flags, bloom_gain)
+            }
+        }
+    }
+    let b = w.boss
+    if b.present != 0 && b.state != BS_DEAD && b.state != BS_PHASE {
+        let d = dist(b.x, b.y, x, y)
+        if d <= r + b.r {
+            let inv = 1.0 / maxf(1.0, d)
+            let dx = (b.x - x) * inv
+            let dy = (b.y - y) * inv
+            let _ = damage_boss(mut w, base, poise, kb, dx, dy, flags, bloom_gain)
+        }
+    }
+}
+
+priv fn heal_boss_pressure_and_enemies(mut w: World) {
+    // no-op placeholder kept for symmetry
+    let _ = w
+}

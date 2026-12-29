@@ -1,0 +1,1764 @@
+namespace kagami
+
+priv fn test_world_gates() -> World {
+    let w = World.new()
+    w.scene = SCENE_GATES
+    w.gate_count = 0
+    w
+}
+
+priv fn test_step(mut w: World, held: u32, pressed: u32, ax: f32, ay: f32, dt: f32, mut out: [f32]) -> u32 {
+    tick_world(mut w, held, pressed, ax, ay, dt, mut out)
+}
+
+test "rng is deterministic and seed-dependent" {
+    let a = World.new()
+    a.rng = 0x1234
+    let a1 = rng_next(mut a)
+    let a2 = rng_next(mut a)
+    let a3 = rng_unit(mut a)
+    let b = World.new()
+    b.rng = 0x1234
+    let b1 = rng_next(mut b)
+    let b2 = rng_next(mut b)
+    let b3 = rng_unit(mut b)
+    assert a1 == b1 && a2 == b2 && a3 == b3
+    let c = World.new()
+    c.rng = 0x9abc
+    let c1 = rng_next(mut c)
+    assert c1 != a1
+    assert a3 >= 0.0 && a3 <= 1.0
+    let lo: f32 = 0.0
+    let hi: f32 = 0.0
+    for _i in 0..20 {
+        let v = rng_range(mut a, -3.0, 5.0)
+        if v < -3.0 || v > 5.0 { lo = 1.0 }
+        hi += 1.0
+    }
+    assert lo == 0.0 && hi == 20.0
+}
+
+test "player light chain frame windows and snapshot offsets" {
+    let w = test_world_gates()
+    let out = [0.0f32; 3584]
+    // First light starts on the press tick.
+    let ev0 = test_step(mut w, 0, IN_LIGHT, 0.0, 0.0, 0.01, mut out)
+    assert (ev0 & EV_STAGE_START) == 0
+    assert w.player.atk_kind == AK_LIGHT1
+    assert w.player.state == PS_ATTACK
+    assert w.player.atk_t < 0.052
+    // Advance: active window opens at .080, closes at .155.
+    let saw_swing: u32 = 0
+    let saw_active: u32 = 0
+    let saw_inactive_after: u32 = 0
+    let i: u64 = 0
+    while i < 30 {
+        let ev = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out)
+        if (ev & EV_SWING_LIGHT) != 0 { saw_swing = 1 }
+        let t = w.player.atk_t
+        if w.player.atk_kind == AK_LIGHT1 {
+            if t >= 0.080 && t <= 0.155 {
+                if w.player.atk_active == 1 { saw_active = 1 }
+            }
+            if t > 0.16 && w.player.atk_active == 0 { saw_inactive_after = 1 }
+        }
+        i += 1
+    }
+    assert saw_swing == 1
+    assert saw_active == 1
+    assert saw_inactive_after == 1
+    // Chain: press light during L1, buffered link starts L2 after active[1].
+    let w2 = test_world_gates()
+    let _ = test_step(mut w2, 0, IN_LIGHT, 0.0, 0.0, 0.01, mut out)
+    let k: u64 = 0
+    while w2.player.atk_kind == AK_LIGHT1 && k < 40 {
+        let press = if k == 3 { IN_LIGHT } else { 0 }
+        let _ = test_step(mut w2, 0, press, 0.0, 0.0, 0.01, mut out)
+        k += 1
+    }
+    assert w2.player.atk_kind == AK_LIGHT2
+    // Snapshot header / player / choices offsets.
+    let _ = test_step(mut w2, 0, 0, 0.0, 0.0, 0.01, mut out)
+    assert out[0] == SCENE_GATES.to_f32()
+    assert out[40] == 900.0
+    assert out[128] == w2.player.x
+    assert out[128 + 10] == w2.player.atk_kind.to_f32()
+    assert out[128 + 14] == w2.player.hp
+    assert out[OFF_CHOICES + 64 + 5] == w2.levels[5].to_f32()
+}
+
+test "heavy hold upgrades to cleave and repeats" {
+    let w = test_world_gates()
+    let out = [0.0f32; 3584]
+    let saw_cleave: u32 = 0
+    // Tap heavy without holding -> stays heavy.
+    let _ = test_step(mut w, 0, IN_HEAVY, 0.0, 0.0, 0.01, mut out)
+    let i: u64 = 0
+    while i < 70 {
+        let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out)
+        if w.player.atk_kind == AK_CLEAVE { saw_cleave = 1 }
+        i += 1
+    }
+    assert saw_cleave == 0
+    assert w.player.atk_kind == AK_NONE
+    // Hold heavy through .15s -> upgrades in place to cleave.
+    let w2 = test_world_gates()
+    let _ = test_step(mut w2, IN_HEAVY, IN_HEAVY, 0.0, 0.0, 0.01, mut out)
+    assert w2.player.atk_kind == AK_HEAVY
+    let upgraded: u32 = 0
+    let repeat_seen: u32 = 0
+    let cleave_starts: u32 = 0
+    let prev_t: f32 = 0.0
+    let j: u64 = 0
+    while j < 130 {
+        let ev = test_step(mut w2, IN_HEAVY, 0, 0.0, 0.0, 0.01, mut out)
+        if w2.player.atk_kind == AK_CLEAVE {
+            if upgraded == 0 { upgraded = 1 }
+            if w2.player.atk_t < prev_t { cleave_starts += 1 }
+            if (ev & EV_SWING_CLEAVE) != 0 { repeat_seen += 1 }
+        }
+        prev_t = w2.player.atk_t
+        j += 1
+    }
+    assert upgraded == 1
+    assert cleave_starts >= 1
+    assert repeat_seen >= 2
+    // Releasing stops repeat and returns to idle.
+    let k: u64 = 0
+    while k < 60 && w2.player.state == PS_ATTACK {
+        let _ = test_step(mut w2, 0, 0, 0.0, 0.0, 0.01, mut out)
+        k += 1
+    }
+    assert w2.player.state == PS_IDLE
+}
+
+test "parry success riposte and window expiry" {
+    let w = test_world_gates()
+    let out = [0.0f32; 3584]
+    spawn_enemy(mut w, 0, 380.0, 292.0, false)
+    w.enemies[0].state = ES_CHASE
+    w.enemies[0].cd = 10.0
+    // Enter parry and absorb a parryable hit.
+    let _ = start_parry(mut w)
+    assert w.player.state == PS_PARRY
+    let r1 = hit_player(mut w, 1.0, 380.0, 292.0, true, 1, 0)
+    assert r1 == 2
+    assert (w.events & EV_PARRY) != 0
+    assert w.player.riposte_t > 0.8
+    assert w.enemies[0].state == ES_STUNNED
+    assert w.enemies[0].stun_t == 1.2
+    assert w.style_score >= 30.0
+    // Next light attack is a crit riposte: 14 * 1.6 = 22.4 -> 22 on 23 hp.
+    w.enemies[0].state = ES_CHASE
+    w.enemies[0].cd = 10.0
+    w.enemies[0].hp = 23.0
+    w.enemies[0].x = 370.0
+    w.enemies[0].y = 292.0
+    let _ = test_step(mut w, 0, IN_LIGHT, 0.0, 0.0, 0.01, mut out)
+    let i: u64 = 0
+    while i < 25 && w.enemies[0].hp > 0.0 {
+        let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out)
+        i += 1
+    }
+    assert w.enemies[0].hp == 1.0
+    // Window expires: late parry eats the hit.
+    let w2 = test_world_gates()
+    spawn_enemy(mut w2, 0, 380.0, 292.0, false)
+    w2.enemies[0].state = ES_CHASE
+    w2.enemies[0].cd = 10.0
+    let _ = start_parry(mut w2)
+    for _i in 0..20 {
+        let _ = test_step(mut w2, 0, 0, 0.0, 0.0, 0.01, mut out)
+    }
+    let hp0 = w2.player.hp
+    let r2 = hit_player(mut w2, 1.0, 380.0, 292.0, true, 1, 0)
+    assert r2 == 1
+    assert w2.player.hp == hp0 - 1.0
+    // Quick Draw widens the window.
+    let w3 = test_world_gates()
+    w3.levels[SK_QUICK_DRAW] = 2
+    let _ = start_parry(mut w3)
+    for _i in 0..15 {
+        let _ = test_step(mut w3, 0, 0, 0.0, 0.0, 0.01, mut out)
+    }
+    let r3 = hit_player(mut w3, 1.0, 380.0, 292.0, true, 0, 0)
+    assert r3 == 2
+    // Parry success destroys enemy projectiles within 46px.
+    let w4 = test_world_gates()
+    spawn_enemy(mut w4, 0, 380.0, 292.0, false)
+    add_projectile(mut w4, 1, PK_INK, 340.0, 292.0, 0.0, 0.0, 8.0, 1.0, 1, 3.0, 0.0, 0.0, 0.0, 0, 0, 0.0)
+    let _ = start_parry(mut w4)
+    let r4 = hit_player(mut w4, 1.0, 380.0, 292.0, true, 1, 0)
+    assert r4 == 2
+    assert w4.projectiles[0].active == 0
+}
+
+test "skills: petal storm, glass bell, thunder seal duo and mirror barrage" {
+    let out = [0.0f32; 3584]
+    // Petal Storm damage + Tempest Bloom heal
+    let w = test_world_gates()
+    spawn_enemy(mut w, 4, 370.0, 292.0, false)
+    w.enemies[0].state = ES_CHASE
+    w.enemies[0].cd = 10.0
+    w.player.hp = 5.0
+    w.levels[SK_TEMPEST_BLOOM] = 1
+    let _ = grant_skill_force(mut w, SK_PETAL_STORM, 1)
+    assert w.player.skill_ids[0] == SK_PETAL_STORM.to_i32()
+    let ok = cast_skill(mut w, 0)
+    assert ok
+    assert (w.events & EV_SKILL_CAST) != 0
+    assert w.enemies[0].hp == 118.0 - 26.0
+    assert w.player.hp == 6.0
+    assert w.player.skill_cds[0] > 5.5
+    // Glass Bell: stuns non-boss and adds +40 poise to boss.
+    let w2 = test_world_gates()
+    spawn_enemy(mut w2, 0, 350.0, 292.0, false)
+    w2.enemies[0].state = ES_CHASE
+    w2.enemies[0].cd = 10.0
+    let _ = grant_skill_force(mut w2, SK_GLASS_BELL, 1)
+    let ok2 = cast_skill(mut w2, 0)
+    assert ok2
+    assert w2.enemies[0].state == ES_STUNNED
+    assert w2.enemies[0].stun_t == 1.8
+    let w3 = test_world_gates()
+    w3.scene = SCENE_BOSS
+    spawn_boss(mut w3, 0)
+    w3.boss.state = BS_IDLE
+    w3.boss.x = 360.0
+    w3.boss.y = 292.0
+    let _ = grant_skill_force(mut w3, SK_GLASS_BELL, 1)
+    let ok3 = cast_skill(mut w3, 0)
+    assert ok3
+    assert w3.boss.poise == 180.0
+    // Thunder Seal detonates twice with Storm Seal duo.
+    let w4 = test_world_gates()
+    w4.scene = SCENE_ARENA
+    w4.wave_delay = 9999.0
+    spawn_enemy(mut w4, 4, 410.0, 292.0, false)
+    w4.enemies[0].state = ES_CHASE
+    w4.enemies[0].cd = 10.0
+    let _ = grant_skill_force(mut w4, SK_THUNDER_SEAL, 1)
+    let _ = grant_skill_force(mut w4, SK_STORM_SEAL, 1)
+    assert w4.levels[SK_THUNDER_SEAL] == 1
+    assert w4.levels[SK_STORM_SEAL] == 1
+    let ok4 = cast_skill(mut w4, 0)
+    assert ok4
+    assert w4.enemies[0].hp == 118.0
+    for _i in 0..36 {
+        update_delayed(mut w4, 0.01)
+    }
+    assert w4.enemies[0].hp == 98.0
+    for _i in 0..30 {
+        update_delayed(mut w4, 0.01)
+    }
+    assert w4.enemies[0].hp == 89.0
+    // Mirror Barrage fires a bonus blade on every art cast.
+    let w5 = test_world_gates()
+    w5.levels[SK_MIRROR_BARRAGE] = 1
+    let _ = grant_skill_force(mut w5, SK_PETAL_STORM, 1)
+    let _ = cast_skill(mut w5, 0)
+    let proj_count: u32 = 0
+    for i: u64 in 0..MAX_PROJECTILES {
+        if w5.projectiles[i].active != 0 { proj_count += 1 }
+    }
+    assert proj_count == 1
+    let _ = out
+}
+
+test "movement, dash i-frames, basic cast, form flip and Moonrise" {
+    let w = test_world_gates()
+    let out = [0.0f32; 3584]
+    // Move right with held axis for 30 ticks.
+    for _i in 0..30 {
+        let _ = test_step(mut w, IN_RIGHT, 0, 1.0, 0.0, 1.0 / 60.0, mut out)
+    }
+    assert w.player.x > 340.0
+    assert w.player.moving == 1
+    // Flip form (0 -> 1) and cooldown gate.
+    let ev = test_step(mut w, 0, IN_FLIP, 0.0, 0.0, 0.01, mut out)
+    assert (ev & EV_FORM_SWAP) != 0
+    assert w.player.form == 1
+    let _ = test_step(mut w, 0, IN_FLIP, 0.0, 0.0, 0.01, mut out)
+    assert w.player.form == 1
+    // Basic cast spawns a player blade and starts cooldown.
+    let ev2 = test_step(mut w, 0, IN_CAST, 0.0, 0.0, 0.01, mut out)
+    assert (ev2 & EV_CAST) != 0
+    assert w.player.cast_cd > 0.9
+    let player_projs: u32 = 0
+    for i: u64 in 0..MAX_PROJECTILES {
+        if w.projectiles[i].active != 0 && w.projectiles[i].team == 0 { player_projs += 1 }
+    }
+    assert player_projs == 1
+    // Dash consumes a charge, and a hit during dash is a perfect dodge.
+    let _ = test_step(mut w, IN_RIGHT, IN_DASH, 1.0, 0.0, 0.01, mut out)
+    assert w.player.state == PS_DASH
+    assert w.player.dash_charges == 1
+    let bloom0 = w.player.bloom
+    let r = hit_player(mut w, 1.0, w.player.x + 30.0, w.player.y, true, 0, 0)
+    assert r == 3
+    assert (w.events & EV_PERFECT_DODGE) != 0
+    assert w.player.bloom > bloom0
+    // Round 13: the perfect dodge refunds the spent dash charge.
+    assert w.player.dash_charges == 2
+    // Moonrise triggers automatically at 100 bloom.
+    let w2 = test_world_gates()
+    w2.player.bloom = 100.0
+    let evm = test_step(mut w2, 0, 0, 0.0, 0.0, 0.01, mut out)
+    assert (evm & EV_MOONRISE) != 0
+    assert w2.player.bloom == 0.0
+    assert w2.player.bloom_t > 5.0
+}
+
+test "enemy telegraphs stay locked and tokens gate windups" {
+    let w = World.new()
+    w.scene = SCENE_ARENA
+    w.wave_delay = 9999.0
+    let out = [0.0f32; 3584]
+    spawn_enemy(mut w, 0, 420.0, 292.0, false)
+    let e = w.enemies[0]
+    e.state = ES_CHASE
+    e.cd = 0.0
+    e.cd = 100.0
+    w.enemies[0] = e
+    let gx = w.enemies[0].x
+    let gy = w.enemies[0].y
+    start_enemy_windup(mut w, 0)
+    assert w.enemies[0].state == ES_WINDUP
+    let tel_i: u64 = 999
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        if w.telegraphs[i].active != 0 { tel_i = i; break }
+    }
+    assert tel_i < MAX_TELEGRAPHS
+    assert w.telegraphs[tel_i].locked == 1
+    assert w.telegraphs[tel_i].shape == TS_CONE
+    let tx0 = w.telegraphs[tel_i].x
+    let ty0 = w.telegraphs[tel_i].y
+    let tax0 = w.telegraphs[tel_i].ax
+    let tay0 = w.telegraphs[tel_i].ay
+    // Even if the player teleports, the tell stays put.
+    w.player.x = 200.0
+    w.player.y = 200.0
+    // Damage during windup must not move the enemy (frozen knockback).
+    let _ = damage_enemy(mut w, 0, 5.0, 0.0, 500.0, 1.0, 0.0, DF_LIGHT, 0.0)
+    assert w.enemies[0].x == gx
+    assert w.enemies[0].y == gy
+    let _ = update_enemies(mut w, 0.01)
+    update_telegraphs(mut w, 0.01)
+    // Enemy telegraphs are owned by the wind-up timer: update_telegraphs must
+    // not age them (round 11). A second call leaves t untouched.
+    let tel_t0 = w.telegraphs[tel_i].t
+    update_telegraphs(mut w, 0.05)
+    assert w.telegraphs[tel_i].t == tel_t0
+    assert w.telegraphs[tel_i].x == tx0
+    assert w.telegraphs[tel_i].y == ty0
+    assert w.telegraphs[tel_i].ax == tax0
+    assert w.telegraphs[tel_i].ay == tay0
+    assert w.telegraphs[tel_i].t > 0.0
+    // Token: two melee windups occupy both slots; third melee has no token.
+    let w2 = World.new()
+    spawn_enemy(mut w2, 0, 300.0, 200.0, false)
+    spawn_enemy(mut w2, 0, 320.0, 200.0, false)
+    spawn_enemy(mut w2, 0, 340.0, 200.0, false)
+    spawn_enemy(mut w2, 1, 400.0, 200.0, false)
+    for i: u64 in 0..4 {
+        let e2 = w2.enemies[i]
+        e2.state = ES_CHASE
+        w2.enemies[i] = e2
+    }
+    w2.enemies[0].state = ES_WINDUP
+    w2.enemies[1].state = ES_WINDUP
+    assert !enemy_token_ok(w2, 2)
+    assert enemy_token_ok(w2, 3)
+    w2.enemies[3].state = ES_WINDUP
+    let w3 = World.new()
+    spawn_enemy(mut w3, 1, 300.0, 200.0, false)
+    spawn_enemy(mut w3, 1, 330.0, 200.0, false)
+    w3.enemies[0].state = ES_WINDUP
+    w3.enemies[1].state = ES_CHASE
+    assert !enemy_token_ok(w3, 1)
+    let _ = out
+}
+
+test "boss light armor, parry stagger, break, and phase shift" {
+    let w = World.new()
+    w.scene = SCENE_BOSS
+    spawn_boss(mut w, 0)
+    w.boss.state = BS_IDLE
+    // Base stats: Bell Widow HP 4400, poise max 220.
+    assert w.boss.max_hp == 4400.0
+    assert w.boss.poise_max == 220.0
+    // Light chain armor ×0.875: round(12 * 0.875) = round(10.5) = 11
+    let _ = damage_boss(mut w, 12.0, 1.0, 100.0, 1.0, 0.0, DF_LIGHT, 0.0)
+    assert w.boss.hp == 4400.0 - 11.0
+    // Heavy is unarmored: 64
+    let _ = damage_boss(mut w, 64.0, 3.0, 100.0, 1.0, 0.0, DF_HEAVY, 0.0)
+    assert w.boss.hp == 4400.0 - 11.0 - 64.0
+    // Poise break at <= 0 poise: heavy poise 3 * 5 = 15 on 10 poise -> BREAK 1.0s
+    w.boss.poise = 10.0
+    let _ = damage_boss(mut w, 10.0, 3.0, 100.0, 1.0, 0.0, DF_HEAVY, 0.0)
+    assert w.boss.state == BS_STUN
+    assert w.boss.break_t == 1.0
+    assert w.boss.poise == 220.0
+    assert (w.events & EV_BOSS_BREAK) != 0
+    // Break multiplier 1.3: 100 -> 130
+    let hp_before = w.boss.hp
+    let _ = damage_boss(mut w, 100.0, 0.0, 100.0, 1.0, 0.0, DF_HEAVY, 0.0)
+    assert w.boss.hp == hp_before - 130.0
+    // Stun expires -> idle.
+    for _i in 0..160 {
+        update_boss(mut w, 0.01)
+    }
+    assert w.boss.state != BS_STUN
+    // Phase shift at <= 50% hp: 2250 - 100 = 2150 <= 2200 -> state PHASE, invuln 1.2.
+    w.boss.hp = 2250.0
+    w.boss.state = BS_IDLE
+    w.events = 0
+    let _ = damage_boss(mut w, 100.0, 0.0, 0.0, 1.0, 0.0, DF_HEAVY, 0.0)
+    assert w.boss.state == BS_PHASE
+    assert (w.events & EV_BOSS_PHASE) != 0
+    assert w.boss.invuln > 1.1
+    // Invulnerable during phase shift
+    let hpp = w.boss.hp
+    let _ = damage_boss(mut w, 100.0, 0.0, 0.0, 1.0, 0.0, DF_HEAVY, 0.0)
+    assert w.boss.hp == hpp
+    for _i in 0..130 {
+        update_boss(mut w, 0.01)
+    }
+    assert w.boss.phase == 1
+    // Parry gives +35 poise damage; breaking from parry enters break.
+    w.boss.poise = 20.0
+    w.boss.state = BS_IDLE
+    w.boss.invuln = 0.0
+    boss_on_parried(mut w)
+    assert w.boss.state == BS_STUN
+    assert w.boss.poise == 220.0
+    // Non-breaking parry interrupts into a 0.45s stagger.
+    w.boss.state = BS_STRIKE
+    w.boss.state_dur = 1.0
+    w.boss.state_t = 0.0
+    boss_on_parried(mut w)
+    assert w.boss.state == BS_RECOVER
+    assert w.boss.state_dur == 0.45
+}
+
+test "gates, draft, shop, and events progress the run" {
+    let out = [0.0f32; 3584]
+    // Draft: owned active upgrades plus new actives.
+    let w = test_world_gates()
+    w.levels[0] = 1
+    w.player.skill_ids[0] = 0
+    build_draft_choices(mut w, 0)
+    assert w.draft_count == 3
+    assert w.draft_ids[0] != w.draft_ids[1] && w.draft_ids[1] != w.draft_ids[2]
+    let _ = open_draft(mut w, 0)
+    assert w.scene == SCENE_DRAFT
+    assert (w.events & EV_DRAFT_OPEN) != 0
+    let pick_id = w.draft_ids[0]
+    let pick_rank = w.draft_rank[0]
+    let r = action_impl(mut w, 1, 0)
+    assert r == 1
+    assert w.levels[pick_id] == pick_rank
+    assert w.scene == SCENE_BOSS
+    assert w.stage == 1
+    // Full active slots: unowned actives excluded from draft.
+    let wf = test_world_gates()
+    wf.player.skill_ids = [0, 1, 2]
+    wf.levels[0] = 3
+    wf.levels[1] = 3
+    wf.levels[2] = 3
+    build_draft_choices(mut wf, 0)
+    for i: u64 in 0..wf.draft_count.to_u64() {
+        assert wf.draft_ids[i] != 3
+    }
+    // Shop: 2 rank-ups + Mystery Boon (type 2, cost 14) fill 3 slots.
+    let ws = test_world_gates()
+    ws.stage = 2
+    ws.levels[0] = 1
+    ws.levels[15] = 1
+    ws.player.skill_ids[0] = 0
+    ws.gilt = 100
+    ws.gate_count = 3
+    ws.gate_types = [GATE_BOON_ACTIVE, GATE_SHOP, GATE_MOON]
+    ws.gate_x = [128.0, 320.0, 512.0]
+    ws.gate_y = [256.0, 256.0, 256.0]
+    ws.gate_r = 44.0
+    let gp = gate_pick(mut ws, 1)
+    assert gp
+    assert ws.scene == SCENE_SHOP
+    assert ws.shop_n == 3
+    assert ws.shop_count == 3
+    assert ws.shop[0].kind == 1 && ws.shop[1].kind == 1
+    assert ws.shop[2].kind == 2 && ws.shop[2].id == 0 && ws.shop[2].cost == 14
+    assert ws.shop[2].sold == 0
+    assert (ws.events & EV_SHOP_OPEN) != 0
+    let g0 = ws.gilt
+    let cost0 = ws.shop[0].cost
+    let buy_id = ws.shop[0].id
+    let lv_before = ws.levels[buy_id]
+    assert action_impl(mut ws, 2, 0) == 1
+    assert ws.gilt == g0 - cost0
+    assert ws.levels[buy_id] == lv_before + 1
+    assert ws.shop[0].sold == 1
+    assert action_impl(mut ws, 2, 0) == 0
+    // Insufficient gilt fails and does not mark sold.
+    ws.gilt = 0
+    assert action_impl(mut ws, 2, 2) == 0
+    assert ws.shop[2].sold == 0
+    // Mystery Boon buys and grants a new active rank 1.
+    ws.gilt = 100
+    assert action_impl(mut ws, 2, 2) == 1
+    assert ws.gilt == 86
+    assert ws.shop[2].sold == 1
+    assert ws.player.skill_ids[1] >= 0
+    assert ws.levels[ws.player.skill_ids[1].to_u64()] == 1
+    assert action_impl(mut ws, 2, 2) == 0
+    assert action_impl(mut ws, 3, 0) == 1
+    assert ws.scene == SCENE_BOSS
+    assert ws.stage == 3
+    // Shop with 1 rank-up: rank-up, Mystery Boon, Petal Tonic (cost 6, heal 3).
+    let wt = test_world_gates()
+    wt.stage = 2
+    wt.levels[0] = 1
+    wt.player.skill_ids[0] = 0
+    wt.gilt = 100
+    build_shop_offers(mut wt)
+    assert wt.shop_n == 3
+    assert wt.shop[0].kind == 1
+    assert wt.shop[1].kind == 2 && wt.shop[1].cost == 14
+    assert wt.shop[2].kind == 0 && wt.shop[2].cost == 6
+    wt.scene = SCENE_SHOP
+    wt.player.hp = 3.0
+    assert action_impl(mut wt, 2, 2) == 1
+    assert wt.gilt == 94
+    assert wt.player.hp == 6.0
+    // Event mirror_bargain A upgrades highest skill and loses 1 hp.
+    let we = test_world_gates()
+    we.stage = 4
+    we.event_id = 0
+    we.event_opt_count = 2
+    we.player.hp = 5.0
+    we.levels[2] = 2
+    we.levels[17] = 1
+    we.player.skill_ids[0] = 2
+    event_choose(mut we, 0)
+    assert we.levels[2] == 3
+    assert we.player.hp == 4.0
+    assert we.stage == 5
+    assert we.scene == SCENE_BOSS
+    // Event lantern_fox B grants an unowned passive.
+    let wl = test_world_gates()
+    wl.event_id = 1
+    wl.event_opt_count = 2
+    wl.player.hp = 2.0
+    event_choose(mut wl, 0)
+    assert wl.player.hp == wl.player.max_hp
+    assert wl.gilt == 8
+    let wl2 = test_world_gates()
+    wl2.event_id = 1
+    wl2.event_opt_count = 2
+    event_choose(mut wl2, 1)
+    let owned_passives: u32 = 0
+    for id: u32 in 15..29 {
+        if wl2.levels[id] > 0 { owned_passives += 1 }
+    }
+    for id: u32 in 32..41 {
+        if wl2.levels[id] > 0 { owned_passives += 1 }
+    }
+    assert owned_passives == 1
+    // Rest and Moon gates
+    let wr = test_world_gates()
+    wr.stage = 0
+    wr.player.hp = 4.0
+    wr.gate_count = 2
+    wr.gate_types = [GATE_REST, GATE_MOON, 0]
+    wr.gate_x = [176.0, 464.0, 0.0]
+    wr.gate_y = [256.0, 256.0, 0.0]
+    wr.gate_r = 44.0
+    assert gate_pick(mut wr, 0)
+    assert wr.player.hp == 7.0
+    assert wr.moon_bonus == 8.0
+    assert wr.stage == 1
+    let _ = out
+}
+
+test "full simulated run reaches ENDING" {
+    let w = World.new()
+    let out = [0.0f32; 3584]
+    begin_run_setup(mut w, 7, 0, 8.0, 8.0, 0.0, 1.0, 0)
+    // Opening layout: stage 0 arena, first tick emits STAGE_START.
+    assert w.stage == 0
+    assert w.scene == SCENE_ARENA
+    let ev0 = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+    assert (ev0 & EV_STAGE_START) != 0
+    for stage: u32 in 0..6 {
+        assert w.stage == stage
+        if w.kind == 0 {
+            // Arena: spawn each of 3 waves, debug kill-all, wait for next/gates.
+            for wave_i: u32 in 0..3 {
+                assert w.wave == wave_i
+                for _t in 0..45 {
+                    let _ = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+                }
+                assert count_alive_enemies(w) > 0
+                let kr = debug_impl(mut w, 1, 0.0, 0.0)
+                assert kr == 1
+                assert count_alive_enemies(w) == 0
+                if wave_i < 2 {
+                    for _t in 0..60 {
+                        let _ = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+                    }
+                }
+            }
+            for _t in 0..45 {
+                let _ = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+            }
+            assert w.scene == SCENE_GATES
+            let expect_gates = if stage == 0 || stage == 2 || stage == 4 { 3 } else { 2 }
+            assert w.gate_count == expect_gates
+        } else {
+            // Boss: damage to 52% (triggers phase shift), wait, then kill.
+            assert w.boss.present == 1
+            let big = w.boss.max_hp * 0.52
+            let d1 = debug_impl(mut w, 3, big, 0.0)
+            assert d1 == 1
+            assert w.boss.state == BS_PHASE
+            assert (w.events & EV_BOSS_PHASE) != 0
+            for _t in 0..110 {
+                let _ = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+            }
+            assert w.boss.phase == 1
+            // Skip the boss with debug to verify phase skip + death.
+            let d2 = debug_impl(mut w, 3, 999999.0, 0.0)
+            assert d2 == 1
+            assert w.boss.hp == 0.0
+            for _t in 0..110 {
+                let _ = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+            }
+            if stage < 5 {
+                assert w.scene == SCENE_GATES
+            } else {
+                assert w.scene == SCENE_ENDING
+            }
+        }
+        if stage < 5 {
+            assert w.scene == SCENE_GATES
+            let gtype = w.gate_types[0]
+            let acted = action_impl(mut w, 5, 0)
+            assert acted == 1
+            if gtype == GATE_BOON_ACTIVE || gtype == GATE_BOON_PASSIVE {
+                assert w.scene == SCENE_DRAFT
+                assert (w.events & EV_DRAFT_OPEN) != 0
+                assert w.draft_count > 0
+                let picked = action_impl(mut w, 1, 0)
+                assert picked == 1
+            } else if gtype == GATE_SHOP {
+                assert w.scene == SCENE_SHOP
+                assert action_impl(mut w, 3, 0) == 1
+            } else if gtype == GATE_EVENT {
+                assert w.scene == SCENE_EVENT
+                assert action_impl(mut w, 4, 0) == 1
+            }
+            assert w.stage == stage + 1
+        }
+    }
+    assert w.scene == SCENE_ENDING
+    assert w.stage == 5
+    // ENDING is a quiet scene.
+    let eve = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+    assert eve == 0
+    assert out[0] == SCENE_ENDING.to_f32()
+}
+
+test "death, revive, and ending via debug stage advance" {
+    let w = World.new()
+    let out = [0.0f32; 3584]
+    begin_run_setup(mut w, 3, 0, 8.0, 8.0, 0.0, 1.0, 2)
+    // debug set hp, then lethal hit with Second Wind flag revives at 4.
+    let _ = debug_impl(mut w, 4, 1.0, 0.0)
+    let r = hit_player(mut w, 5.0, 400.0, 292.0, false, 0, 0)
+    assert r == 1
+    assert w.player.hp == 4.0
+    assert w.revive_used == 1
+    assert (w.events & EV_REVIVE) != 0
+    // Second lethal hit kills: dead anim .85s -> SCENE_DEAD, quiet.
+    w.player.inv = 0.0
+    let _ = hit_player(mut w, 99.0, 400.0, 292.0, false, 0, 0)
+    assert w.player.state == PS_DEAD
+    for _t in 0..70 {
+        let _ = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+    }
+    assert w.scene == SCENE_DEAD
+    let evd = test_step(mut w, 0, IN_LIGHT, 0.0, 0.0, 1.0 / 60.0, mut out)
+    assert evd == 0
+    // Debug stage advance from stage 0 goes to stage 1 (boss).
+    let w2 = World.new()
+    begin_run_setup(mut w2, 5, 0, 8.0, 8.0, 0.0, 1.0, 0)
+    assert debug_impl(mut w2, 10, 0.0, 0.0) == 1
+    assert w2.stage == 1
+    assert w2.scene == SCENE_BOSS
+    assert w2.boss.present == 1
+    // debug skip boss to phase 1 and bloom fill
+    assert debug_impl(mut w2, 7, 0.0, 0.0) == 1
+    assert w2.boss.phase == 1
+    assert w2.boss.hp <= w2.boss.max_hp * 0.5
+    assert debug_impl(mut w2, 12, 0.0, 0.0) == 1
+    assert w2.player.bloom == 100.0
+    // debug grant / gilt / teleport / cooldown clear / hp set
+    assert debug_impl(mut w2, 5, 3.0, 2.0) == 1
+    assert w2.levels[3] == 2
+    assert debug_impl(mut w2, 8, 42.0, 0.0) == 1
+    assert w2.gilt == 42
+    assert debug_impl(mut w2, 11, 200.0, 200.0) == 1
+    assert w2.player.x == 200.0 && w2.player.y == 200.0
+    w2.player.skill_cds = [3.0, 3.0, 3.0]
+    assert debug_impl(mut w2, 9, 0.0, 0.0) == 1
+    assert w2.player.skill_cds[0] == 0.0
+    assert debug_impl(mut w2, 4, 6.0, 0.0) == 1
+    assert w2.player.hp == 6.0
+}
+
+test "mirror thief counter negates hit and blinks behind with shade dash tell" {
+    let w = World.new()
+    w.scene = SCENE_BOSS
+    spawn_boss(mut w, 2)
+    let p = w.player
+    p.x = 320.0
+    p.y = 292.0
+    p.aim_x = 1.0
+    p.aim_y = 0.0
+    w.player = p
+    let b = w.boss
+    b.x = 260.0
+    b.y = 292.0
+    b.state = BS_TELL
+    b.state_t = 0.0
+    b.state_dur = 1.1
+    b.move_id = 3
+    b.counter_stance = 1
+    b.stance_t = 1.1
+    b.stance_cd = 4.0
+    w.boss = b
+    let hp0 = w.boss.hp
+    w.events = 0
+    let d = damage_boss(mut w, 100.0, 1.0, 0.0, 1.0, 0.0, DF_HEAVY, 0.0)
+    assert d == 0.0
+    assert w.boss.hp == hp0
+    assert w.boss.counter_stance == 0
+    assert w.boss.state == BS_TELL
+    assert w.boss.move_id == 0
+    assert w.boss.state_dur == 0.35
+    assert w.boss.x < 320.0
+    let gold_lane: u32 = 0
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        if w.telegraphs[i].active != 0 && w.telegraphs[i].style == ST_GOLD && w.telegraphs[i].shape == TS_LINE {
+            gold_lane = 1
+        }
+    }
+    assert gold_lane == 1
+    // Counter stance times out harmlessly if not struck.
+    let w2 = World.new()
+    w2.scene = SCENE_BOSS
+    spawn_boss(mut w2, 2)
+    w2.boss.state = BS_TELL
+    w2.boss.state_dur = 1.1
+    w2.boss.move_id = 3
+    w2.boss.counter_stance = 1
+    for _i in 0..130 {
+        update_boss(mut w2, 0.01)
+    }
+    assert w2.boss.counter_stance == 0
+    assert w2.boss.state != BS_TELL || w2.boss.move_id != 3
+    // Debug set hp 0 kills (or revives when Second Wind is owned).
+    let w3 = World.new()
+    begin_run_setup(mut w3, 2, 0, 8.0, 8.0, 0.0, 1.0, 0)
+    let _ = debug_impl(mut w3, 4, 0.0, 0.0)
+    assert w3.player.state == PS_DEAD
+    assert (w3.events & EV_DEATH) != 0
+}
+
+test "attack economy, weapon identities and cleave repeat cadence" {
+    let out = [0.0f32; 3584]
+    let l1 = atk_def(AK_LIGHT1)
+    assert l1.dmg == 14.0 && l1.poise == 1.0 && l1.act0 == 0.080 && l1.act1 == 0.155 && l1.dur == 0.28
+    let l2 = atk_def(AK_LIGHT2)
+    assert l2.dmg == 17.0 && l2.poise == 1.0 && l2.act0 == 0.080 && l2.act1 == 0.150
+    let l3 = atk_def(AK_LIGHT3)
+    assert l3.dmg == 28.0 && l3.poise == 3.0 && l3.dur == 0.42
+    let hv = atk_def(AK_HEAVY)
+    assert hv.dmg == 40.0 && hv.poise == 3.0 && hv.dur == 0.52 && hv.act0 == 0.19 && hv.act1 == 0.30
+    let cl = atk_def(AK_CLEAVE)
+    assert cl.dmg == 52.0 && cl.poise == 4.0 && cl.dur == 0.56 && cl.act0 == 0.16 && cl.act1 == 0.28
+    let da = atk_def(AK_DASHATK)
+    assert da.dmg == 34.0 && da.poise == 3.0 && da.dur == 0.34
+    assert da.dmg < hv.dmg && hv.dmg < cl.dmg
+    assert da.act0 == 0.050 && da.act1 == 0.150 && da.range == 102.0 && da.arc == 2.45
+    // Boss poise damage multipliers.
+    assert raw_poise_mult(DF_LIGHT) == 2.5
+    assert raw_poise_mult(DF_HEAVY) == 5.0
+    assert raw_poise_mult(DF_CLEAVE) == 5.0
+    assert raw_poise_mult(DF_DASH) == 5.0
+    assert raw_poise_mult(DF_SKILL) == 4.0
+    // Boss light-chain armor ×0.875 (L3: 24 * 0.875 = 21).
+    let wb = World.new()
+    wb.scene = SCENE_BOSS
+    spawn_boss(mut wb, 0)
+    wb.boss.state = BS_IDLE
+    let _ = damage_boss(mut wb, 24.0, 3.0, 100.0, 1.0, 0.0, DF_LIGHT, 0.0)
+    assert wb.boss.hp == 4400.0 - 21.0
+    // Weapon multipliers and identities.
+    let wk = World.new()
+    wk.weapon = 0
+    assert weapon_dmg_mul(wk) == 1.0 && weapon_reach_mul(wk) == 1.0 && weapon_kb_mul(wk) == 1.0
+    assert weapon_lunge_mul(wk) == 1.0 && weapon_move_mul(wk) == 1.0
+    assert weapon_poise_mul(wk, AK_HEAVY) == 1.15 && weapon_poise_mul(wk, AK_CLEAVE) == 1.15
+    assert weapon_poise_mul(wk, AK_LIGHT3) == 1.0 && weapon_poise_mul(wk, AK_DASHATK) == 1.0
+    assert cleave_upgrade_threshold(wk) == 0.15
+    let wf = World.new()
+    wf.weapon = 1
+    assert weapon_dmg_mul(wf) == 0.94 && weapon_reach_mul(wf) == 0.98 && weapon_move_mul(wf) == 1.12
+    assert weapon_kb_mul(wf) == 0.9 && weapon_lunge_mul(wf) == 0.9
+    assert weapon_poise_mul(wf, AK_HEAVY) == 1.0
+    assert fan_light_slow(wf) == 0.8
+    let wo = World.new()
+    wo.weapon = 2
+    assert weapon_dmg_mul(wo) == 1.2 && weapon_reach_mul(wo) == 1.08 && weapon_kb_mul(wo) == 1.1
+    assert weapon_lunge_mul(wo) == 0.78 && weapon_move_mul(wo) == 0.88
+    assert weapon_poise_mul(wo, AK_HEAVY) == 1.5 && weapon_poise_mul(wo, AK_CLEAVE) == 1.5
+    assert cleave_upgrade_threshold(wo) == 0.11
+    // Katana parry window +0.02 (0.16); fan window stays 0.14.
+    let wp = test_world_gates()
+    let pp = wp.player
+    pp.state = PS_PARRY
+    pp.parry_t = 0.15
+    wp.player = pp
+    assert hit_player(mut wp, 1.0, 400.0, 292.0, true, 0, 0) == 2
+    let wp2 = test_world_gates()
+    wp2.weapon = 1
+    let pp2 = wp2.player
+    pp2.weapon = 1
+    pp2.state = PS_PARRY
+    pp2.parry_t = 0.15
+    wp2.player = pp2
+    assert hit_player(mut wp2, 1.0, 400.0, 292.0, true, 0, 0) == 1
+    // Fan: light hits slow enemies 0.8 s, basic cast cooldown ×0.9, L3 dash refund.
+    spawn_enemy(mut wf, 0, 380.0, 292.0, false)
+    wf.enemies[0].state = ES_CHASE
+    let _ = damage_enemy(mut wf, 0, 12.0, 0.0, 0.0, 1.0, 0.0, DF_LIGHT, 0.0)
+    assert wf.enemies[0].slow_t == 0.8
+    assert (wf.enemies[0].flags & 2) != 0
+    assert basic_cast(mut wf)
+    assert wf.player.cast_cd > 0.89 && wf.player.cast_cd < 0.91
+    let wk2 = test_world_gates()
+    assert basic_cast(mut wk2)
+    assert wk2.player.cast_cd > 0.99 && wk2.player.cast_cd < 1.01
+    let wc2 = test_world_gates()
+    wc2.weapon = 1
+    wc2.player.weapon = 1
+    wc2.player.dash_max = 2
+    wc2.player.dash_charges = 0
+    attack_start_fx(mut wc2, AK_LIGHT3, atk_def(AK_LIGHT3))
+    assert wc2.player.dash_charges == 1
+    // Cleave hold repeat: 0.42 s cadence, 0.80× repeat damage on the boss.
+    let wcr = test_world_gates()
+    spawn_boss(mut wcr, 0)
+    let bcr = wcr.boss
+    bcr.x = 360.0
+    bcr.y = 292.0
+    bcr.state = BS_IDLE
+    wcr.boss = bcr
+    let _ = test_step(mut wcr, IN_HEAVY, IN_HEAVY, 0.0, 0.0, 1.0 / 60.0, mut out)
+    let swings: u32 = 0
+    let drops_ok: u32 = 0
+    let t_first: f32 = 0.0
+    let t_second: f32 = 0.0
+    let t_third: f32 = 0.0
+    let sim_t: f32 = 0.0
+    for _i in 0..200 {
+        let hp_before = wcr.boss.hp
+        let ev = test_step(mut wcr, IN_HEAVY, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+        sim_t += 1.0 / 60.0
+        if (ev & EV_SWING_CLEAVE) != 0 {
+            swings += 1
+            let drop = hp_before - wcr.boss.hp
+            if swings == 1 {
+                t_first = sim_t
+                if drop == 52.0 { drops_ok += 1 }
+            } else if swings == 2 {
+                t_second = sim_t
+                if drop == 42.0 { drops_ok += 1 }
+            } else if swings == 3 {
+                t_third = sim_t
+                if drop == 42.0 { drops_ok += 1 }
+            }
+        }
+    }
+    assert swings >= 3
+    assert drops_ok == 3
+    // cadence 0.42 s + ~0.06 s real hitstop hold per connect
+    assert t_second - t_first > 0.43 && t_second - t_first < 0.53
+    assert t_third - t_second > 0.43 && t_third - t_second < 0.53
+    // Odachi reaches cleave earlier (0.11 s) than katana (0.15 s).
+    let wko = test_world_gates()
+    wko.weapon = 2
+    wko.player.weapon = 2
+    let _ = test_step(mut wko, IN_HEAVY, IN_HEAVY, 0.0, 0.0, 1.0 / 60.0, mut out)
+    let od_steps: u32 = 0
+    while wko.player.atk_kind == AK_HEAVY && od_steps < 20 {
+        let _ = test_step(mut wko, IN_HEAVY, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+        od_steps += 1
+    }
+    assert wko.player.atk_kind == AK_CLEAVE && od_steps <= 8
+    let wkk = test_world_gates()
+    let _ = test_step(mut wkk, IN_HEAVY, IN_HEAVY, 0.0, 0.0, 1.0 / 60.0, mut out)
+    let kat_steps: u32 = 0
+    while wkk.player.atk_kind == AK_HEAVY && kat_steps < 20 {
+        let _ = test_step(mut wkk, IN_HEAVY, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+        kat_steps += 1
+    }
+    assert wkk.player.atk_kind == AK_CLEAVE && kat_steps >= 9 && kat_steps > od_steps
+}
+
+test "three-option arena gates and moon_forge event" {
+    let out = [0.0f32; 3584]
+    let w0 = World.new()
+    w0.stage = 0
+    enter_gates(mut w0)
+    assert w0.scene == SCENE_GATES
+    assert w0.gate_count == 3
+    assert w0.gate_types[0] == GATE_BOON_ACTIVE && w0.gate_types[1] == GATE_REST && w0.gate_types[2] == GATE_SPIRIT
+    assert w0.gate_x[0] == -80.0 && w0.gate_x[1] == 320.0 && w0.gate_x[2] == 720.0
+    assert w0.gate_y[0] == 320.0 && w0.gate_y[1] == 320.0 && w0.gate_y[2] == 320.0
+    assert w0.gate_r == 44.0
+    let w2 = World.new()
+    w2.stage = 2
+    enter_gates(mut w2)
+    assert w2.gate_count == 3
+    assert w2.gate_types[0] == GATE_BOON_ACTIVE && w2.gate_types[1] == GATE_SHOP && w2.gate_types[2] == GATE_MOON
+    let w4 = World.new()
+    w4.stage = 4
+    enter_gates(mut w4)
+    assert w4.gate_count == 3
+    assert w4.gate_types[0] == GATE_BOON_PASSIVE && w4.gate_types[1] == GATE_EVENT && w4.gate_types[2] == GATE_SPIRIT
+    let w1 = World.new()
+    w1.stage = 1
+    enter_gates(mut w1)
+    assert w1.gate_count == 2
+    assert w1.gate_types[0] == GATE_BOON_ACTIVE && w1.gate_types[1] == GATE_BOON_PASSIVE
+    assert w1.gate_x[0] == -40.0 && w1.gate_x[1] == 680.0
+    let w3 = World.new()
+    w3.stage = 3
+    enter_gates(mut w3)
+    assert w3.gate_count == 2
+    assert w3.gate_types[0] == GATE_BOON_ACTIVE && w3.gate_types[1] == GATE_BOON_PASSIVE
+    let w5 = World.new()
+    w5.stage = 5
+    enter_gates(mut w5)
+    assert w5.scene == SCENE_ENDING && w5.gate_count == 0
+    // Third gate dwell + auto-pick works (stage 0 gate 2 = SPIRIT -> stage 1).
+    let wg = World.new()
+    enter_gates(mut wg)
+    assert debug_impl(mut wg, 6, 2.0, 0.0) == 1
+    assert wg.player.x == 720.0
+    let _ = test_step(mut wg, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+    assert out[9] == 2.0
+    for _i in 0..55 {
+        let _ = test_step(mut wg, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+    }
+    assert wg.stage == 1
+    assert wg.scene == SCENE_BOSS
+    // Moon Forge event: TEMPER upgrades an owned skill, QUENCH +16 gilt.
+    let we = test_world_gates()
+    we.stage = 4
+    we.event_id = 2
+    we.event_opt_count = 2
+    we.levels[3] = 1
+    we.player.skill_ids[0] = 3
+    event_choose(mut we, 0)
+    assert we.levels[3] == 2
+    assert we.stage == 5
+    let we2 = test_world_gates()
+    we2.stage = 4
+    we2.event_id = 2
+    we2.event_opt_count = 2
+    we2.gilt = 0
+    event_choose(mut we2, 1)
+    assert we2.gilt == 16
+    // No upgradeable skill -> +16 moonBonus.
+    let we3 = test_world_gates()
+    we3.stage = 4
+    we3.event_id = 2
+    we3.event_opt_count = 2
+    we3.moon_bonus = 0.0
+    event_choose(mut we3, 0)
+    assert we3.moon_bonus == 16.0
+    // Event selection covers ids 0..2 and avoids immediate repeats.
+    let wo = test_world_gates()
+    let prev: i32 = -1
+    for _i in 0..12 {
+        open_event(mut wo)
+        let id = wo.event_id
+        assert id >= 0 && id <= 2
+        if prev >= 0 { assert id != prev }
+        prev = id
+        assert wo.event_opt_count == 2
+    }
+}
+
+test "Moonfall flags, resume scaling, shop edge cases and lighter FX" {
+    let wn = World.new()
+    wn.scene = SCENE_ARENA
+    wn.flags = 0
+    spawn_enemy(mut wn, 0, 400.0, 200.0, false)
+    assert wn.enemies[0].max_hp == 20.0
+    assert enemy_speed_mul(wn) == 1.0
+    // Rise FX is lighter: cast ring r18 dur .4, shock ring r24.
+    let cast_ok: u32 = 0
+    let shock_ok: u32 = 0
+    for i: u64 in 0..MAX_FX {
+        let f = wn.fxs[i]
+        if f.active != 0 && f.kind == FX_CAST_RING && f.a == 18.0 && f.dur == 0.4 { cast_ok = 1 }
+        if f.active != 0 && f.kind == FX_SHOCK_RING && f.a == 24.0 { shock_ok = 1 }
+    }
+    assert cast_ok == 1 && shock_ok == 1
+    let wm = World.new()
+    wm.scene = SCENE_ARENA
+    wm.flags = 4
+    spawn_enemy(mut wm, 0, 400.0, 200.0, false)
+    assert wm.enemies[0].max_hp == 25.0
+    assert enemy_speed_mul(wm) == 1.05
+    spawn_enemy(mut wm, 2, 300.0, 200.0, true)
+    assert wm.enemies[1].max_hp == 92.0
+    // Kill burst shock ring r32.
+    let _ = damage_enemy(mut wn, 0, 999.0, 0.0, 0.0, 1.0, 0.0, DF_SKILL, 0.0)
+    let kill_ring: u32 = 0
+    for i: u64 in 0..MAX_FX {
+        let f = wn.fxs[i]
+        if f.active != 0 && f.kind == FX_SHOCK_RING && f.a == 32.0 { kill_ring = 1 }
+    }
+    assert kill_ring == 1
+    // Resume with Moonfall: boss HP ×1.25 on top of base 4400/5600/7200.
+    let wb0 = World.new()
+    resume_run_setup(mut wb0, 9, 0, 1, 8.0, 8.0, 0.0, 1.0, 4, 0, 0.0, 0.0)
+    assert wb0.scene == SCENE_BOSS && wb0.stage == 1
+    assert wb0.boss.max_hp == 5500.0
+    let wb1 = World.new()
+    resume_run_setup(mut wb1, 9, 0, 3, 8.0, 8.0, 0.0, 1.0, 4, 0, 0.0, 0.0)
+    assert wb1.boss.max_hp == 7000.0
+    let wb2 = World.new()
+    resume_run_setup(mut wb2, 9, 0, 5, 8.0, 8.0, 0.0, 1.0, 4, 0, 0.0, 0.0)
+    assert wb2.boss.max_hp == 9000.0
+    // Resume without Moonfall keeps base HP and restores run fields.
+    let wr = World.new()
+    resume_run_setup(mut wr, 9, 0, 5, 12.0, 7.0, 0.0, 1.0, 0, 33, 4.5, 12.0)
+    assert wr.stage == 5 && wr.scene == SCENE_BOSS
+    assert wr.boss.max_hp == 7200.0 && wr.boss.poise_max == 220.0
+    assert wr.player.max_hp == 12.0 && wr.player.hp == 7.0
+    assert wr.gilt == 33 && wr.moon_bonus == 4.5
+    let wr3 = World.new()
+    resume_run_setup(mut wr3, 9, 0, 3, 8.0, 8.0, 0.0, 1.0, 0, 0, 0.0, 0.0)
+    assert wr3.boss.max_hp == 5600.0
+    // Shop with zero rank-ups and full active slots: Mystery Boon + tonic only.
+    let wsf = test_world_gates()
+    wsf.player.skill_ids = [0, 1, 2]
+    wsf.levels[0] = 3
+    wsf.levels[1] = 3
+    wsf.levels[2] = 3
+    build_shop_offers(mut wsf)
+    assert wsf.shop_n == 2
+    assert wsf.shop[0].kind == 2 && wsf.shop[0].cost == 14
+    assert wsf.shop[1].kind == 0 && wsf.shop[1].cost == 6
+    wsf.scene = SCENE_SHOP
+    wsf.gilt = 100
+    assert action_impl(mut wsf, 2, 0) == 1
+    let got_passive: u32 = 0
+    for id: u32 in 15..29 {
+        if wsf.levels[id] == 1 { got_passive += 1 }
+    }
+    for id: u32 in 32..41 {
+        if wsf.levels[id] == 1 { got_passive += 1 }
+    }
+    assert got_passive == 1
+    assert wsf.gilt == 86
+}
+
+test "telegraph geometry: yokai lanes, widow barrage, thief ring" {
+    // Ranged yokai telegraph lanes: len 210, half-width pr + PLAYER_R (17..18).
+    for kind: u32 in 0..7 {
+        if kind == 1 || kind == 3 || kind == 6 {
+            let w = World.new()
+            w.scene = SCENE_ARENA
+            w.wave_delay = 9999.0
+            spawn_enemy(mut w, kind, 420.0, 292.0, false)
+            let e = w.enemies[0]
+            e.state = ES_CHASE
+            e.cd = 100.0
+            w.enemies[0] = e
+            start_enemy_windup(mut w, 0)
+            let lanes: u32 = 0
+            let pr: f32 = if kind == 3 { 7.0 } else { 8.0 }
+            for i: u64 in 0..MAX_TELEGRAPHS {
+                let t = w.telegraphs[i]
+                if t.active != 0 && t.owner == 0 && t.shape == TS_LINE && t.kind == 5 {
+                    lanes += 1
+                    assert t.a == 210.0
+                    assert t.b == pr + 10.0
+                    assert t.style == ST_TEAL
+                }
+            }
+            let want_lanes: u32 = if kind == 1 { 1 } else { 3 }
+            assert lanes == want_lanes
+        }
+    }
+    // Bell Widow BELL_BARRAGE lanes: 5 teal lanes len 220, half-width 8 + PLAYER_R = 18.
+    let wb = World.new()
+    wb.scene = SCENE_BOSS
+    spawn_boss(mut wb, 0)
+    let b = wb.boss
+    b.state = BS_TELL
+    b.state_dur = 0.6
+    b.move_id = 3
+    wb.boss = b
+    boss_setup_tell(mut wb, 0)
+    let blanes: u32 = 0
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        let t = wb.telegraphs[i]
+        if t.active != 0 && t.owner == 1 && t.shape == TS_LINE && t.kind == 5 {
+            blanes += 1
+            assert t.a == 220.0 && t.b == 18.0 && t.style == ST_TEAL
+        }
+    }
+    assert blanes == 5
+    // Mirror Thief MIRROR_RING: 8 teal rays start 54 px out, len 240, half-width 8 + PLAYER_R = 18.
+    let wm = World.new()
+    wm.scene = SCENE_BOSS
+    spawn_boss(mut wm, 2)
+    let bm = wm.boss
+    bm.state = BS_TELL
+    bm.state_dur = 0.6
+    bm.move_id = 2
+    wm.boss = bm
+    boss_setup_tell(mut wm, 0)
+    let mrays: u32 = 0
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        let t = wm.telegraphs[i]
+        if t.active != 0 && t.owner == 1 && t.shape == TS_LINE && t.kind == 5 {
+            mrays += 1
+            let d0 = dist(t.x, t.y, wm.boss.x, wm.boss.y)
+            assert d0 >= 53.99 && d0 <= 54.01
+            assert t.a == 240.0 && t.b == 18.0 && t.style == ST_TEAL
+            let ang = std.f32.atan2(t.ay, t.ax)
+            let want = (mrays - 1).to_f32() * TAU / 8.0
+            assert std.f32.abs(angle_diff(ang, want)) < 0.001
+        }
+    }
+    assert mrays == 8
+}
+
+test "center gate reset keeps player outside rings and no auto-pick" {
+    let out = [0.0f32; 3584]
+    // Clear wave 3 while the player stands inside the center gate ring.
+    let w = World.new()
+    begin_run_setup(mut w, 11, 0, 8.0, 8.0, 0.0, 1.0, 0)
+    for _t in 0..40 {
+        let _ = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+    }
+    let p0 = w.player
+    p0.x = 320.0
+    p0.y = 292.0
+    w.player = p0
+    assert debug_impl(mut w, 2, 0.0, 0.0) == 1
+    assert debug_impl(mut w, 2, 0.0, 0.0) == 1
+    assert debug_impl(mut w, 2, 0.0, 0.0) == 1
+    assert w.scene == SCENE_GATES
+    assert w.gate_count == 3
+    assert w.gate_near == -1
+    assert w.gate_dwell == 0.0 && w.gate_dwell_t == 0.0
+    for i: u64 in 0..3 {
+        assert dist(w.player.x, w.player.y, w.gate_x[i], w.gate_y[i]) > w.gate_r + 8.0
+    }
+    for _t in 0..120 {
+        let _ = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+    }
+    assert w.scene == SCENE_GATES
+    assert w.gate_near == -1
+    assert out[9] == -1.0
+    // Same when starting directly on the centre of the middle ring.
+    let w2 = World.new()
+    let p2 = w2.player
+    p2.x = 320.0
+    p2.y = 256.0
+    w2.player = p2
+    w2.stage = 0
+    enter_gates(mut w2)
+    assert w2.scene == SCENE_GATES
+    for i: u64 in 0..3 {
+        assert dist(w2.player.x, w2.player.y, w2.gate_x[i], w2.gate_y[i]) > w2.gate_r + 8.0
+    }
+    for _t in 0..120 {
+        let _ = test_step(mut w2, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+    }
+    assert w2.scene == SCENE_GATES && w2.gate_near == -1 && out[9] == -1.0
+}
+
+test "shrine waves avoid koi and tengu" {
+    // Round 11 tables: 5/6/6 per chamber, shrine still free of koi(3)/tengu(6).
+    assert wave_len(0, 0) == 5 && wave_len(0, 1) == 6 && wave_len(0, 2) == 6
+    assert wave_len(1, 0) == 5 && wave_len(2, 2) == 6
+    for wv: u32 in 0..3 {
+        let len = wave_len(0, wv)
+        for i: u64 in 0..len {
+            let k = entry_kind(wave_entry(0, wv, i))
+            assert k != 3 && k != 6
+        }
+    }
+    assert entry_kind(wave_entry(0, 0, 0)) == 1
+    assert entry_kind(wave_entry(0, 1, 0)) == 2 && is_elite_entry(wave_entry(0, 1, 0))
+    assert entry_kind(wave_entry(0, 1, 4)) == 5
+    assert entry_kind(wave_entry(0, 1, 5)) == 5 && is_elite_entry(wave_entry(0, 1, 5))
+    assert entry_kind(wave_entry(0, 2, 0)) == 4
+    assert entry_kind(wave_entry(0, 2, 1)) == 2 && is_elite_entry(wave_entry(0, 2, 1))
+    assert entry_kind(wave_entry(0, 2, 2)) == 4 && is_elite_entry(wave_entry(0, 2, 2))
+    assert entry_kind(wave_entry(0, 2, 3)) == 5
+    assert entry_kind(wave_entry(0, 2, 4)) == 0
+    assert entry_kind(wave_entry(0, 2, 5)) == 1
+    // Bamboo and sanctum keep koi/tengu variety.
+    assert entry_kind(wave_entry(1, 0, 0)) == 3
+    assert entry_kind(wave_entry(1, 0, 4)) == 6
+    assert entry_kind(wave_entry(2, 0, 0)) == 3
+    assert entry_kind(wave_entry(2, 1, 5)) == 6
+}
+
+test "patron verb boons rewrite attack, dash and cast" {
+    let out = [0.0f32; 3584]
+    // ---- KIKU: Petal Edge / Step / Cast ----
+    let wa = test_world_gates()
+    wa.player.aim_x = 1.0
+    wa.player.aim_y = 0.0
+    let _ = grant_skill_force(mut wa, SK_PETAL_EDGE, 1)
+    assert wa.levels[SK_PETAL_EDGE] == 1
+    attack_start_fx(mut wa, AK_LIGHT1, atk_def(AK_LIGHT1))
+    let n_pe: u32 = 0
+    for i: u64 in 0..MAX_PROJECTILES {
+        let pr = wa.projectiles[i]
+        if pr.active != 0 && pr.team == 0 && pr.kind == PK_LOTUS_SEED && pr.dmg == 7.0 { n_pe += 1 }
+    }
+    assert n_pe == 1
+    let ws = test_world_gates()
+    spawn_enemy(mut ws, 4, 350.0, 292.0, false)
+    ws.enemies[0].state = ES_CHASE
+    ws.enemies[0].cd = 10.0
+    ws.levels[SK_PETAL_STEP] = 1
+    let hp0 = ws.enemies[0].hp
+    verb_dash_burst(mut ws, ws.player.x, ws.player.y)
+    assert ws.enemies[0].hp == hp0 - 12.0
+    let wc = test_world_gates()
+    wc.player.aim_x = 1.0
+    wc.player.aim_y = 0.0
+    let _ = grant_skill_force(mut wc, SK_PETAL_CAST, 1)
+    let _ = basic_cast(mut wc)
+    let n_pc: u32 = 0
+    for i: u64 in 0..MAX_PROJECTILES {
+        let pr = wc.projectiles[i]
+        if pr.active != 0 && pr.team == 0 && pr.kind == PK_BLADE && pr.dmg == 9.0 { n_pc += 1 }
+    }
+    assert n_pc == 3
+    // Snapshot exports verb levels at choices+64+id.
+    let _ = test_step(mut wc, 0, 0, 0.0, 0.0, 0.01, mut out)
+    assert out[OFF_CHOICES + 64 + 34] == 1.0
+    assert out[OFF_CHOICES + 64 + 32] == 0.0
+    // ---- MIRROR: Mirror Edge / Step / Twin Cast ----
+    let wm = test_world_gates()
+    wm.player.aim_x = 1.0
+    wm.player.aim_y = 0.0
+    let _ = grant_skill_force(mut wm, SK_MIRROR_EDGE, 1)
+    attack_start_fx(mut wm, AK_HEAVY, atk_def(AK_HEAVY))
+    let n_me: u32 = 0
+    for i: u64 in 0..MAX_PROJECTILES {
+        let pr = wm.projectiles[i]
+        if pr.active != 0 && pr.team == 0 && pr.kind == PK_MIRROR_BLADE && pr.dmg == 12.0 { n_me += 1 }
+    }
+    assert n_me == 1
+    let wms = test_world_gates()
+    wms.player.aim_x = 1.0
+    wms.player.aim_y = 0.0
+    let _ = grant_skill_force(mut wms, SK_MIRROR_STEP, 1)
+    attack_start_fx(mut wms, AK_DASHATK, atk_def(AK_DASHATK))
+    let n_ms: u32 = 0
+    for i: u64 in 0..MAX_PROJECTILES {
+        let pr = wms.projectiles[i]
+        if pr.active != 0 && pr.team == 0 && pr.kind == PK_MIRROR_BLADE && pr.dmg == 14.0 { n_ms += 1 }
+    }
+    assert n_ms == 1
+    let wmt = test_world_gates()
+    wmt.player.aim_x = 1.0
+    wmt.player.aim_y = 0.0
+    let _ = grant_skill_force(mut wmt, SK_TWIN_CAST, 1)
+    let _ = basic_cast(mut wmt)
+    let n_tc: u32 = 0
+    for i: u64 in 0..MAX_PROJECTILES {
+        let pr = wmt.projectiles[i]
+        if pr.active != 0 && pr.team == 0 && pr.kind == PK_MIRROR_BLADE && pr.dmg == 15.0 && pr.pierce == 2 { n_tc += 1 }
+    }
+    assert n_tc == 2
+    // ---- WIDOW: Bell Edge / Step / Cast ----
+    let wb = test_world_gates()
+    spawn_enemy(mut wb, 4, 350.0, 292.0, false)
+    wb.enemies[0].state = ES_CHASE
+    wb.enemies[0].cd = 10.0
+    wb.player.aim_x = 1.0
+    wb.player.aim_y = 0.0
+    let _ = grant_skill_force(mut wb, SK_BELL_EDGE, 1)
+    let hpb = wb.enemies[0].hp
+    attack_start_fx(mut wb, AK_LIGHT3, atk_def(AK_LIGHT3))
+    assert wb.enemies[0].hp == hpb - 14.0
+    let wbs = test_world_gates()
+    spawn_enemy(mut wbs, 4, 350.0, 292.0, false)
+    wbs.enemies[0].state = ES_CHASE
+    wbs.enemies[0].cd = 10.0
+    wbs.levels[SK_BELL_STEP] = 1
+    let hpbs = wbs.enemies[0].hp
+    verb_dash_burst(mut wbs, wbs.player.x, wbs.player.y)
+    assert wbs.enemies[0].hp == hpbs - 8.0
+    let wbc = test_world_gates()
+    wbc.player.aim_x = 1.0
+    wbc.player.aim_y = 0.0
+    let _ = grant_skill_force(mut wbc, SK_BELL_CAST, 1)
+    let _ = basic_cast(mut wbc)
+    let n_bc: u32 = 0
+    for i: u64 in 0..MAX_PROJECTILES {
+        let pr = wbc.projectiles[i]
+        if pr.active != 0 && pr.team == 0 && pr.kind == PK_BELL_WAVE && pr.dmg == 26.0 { n_bc += 1 }
+    }
+    assert n_bc == 1
+    // Verb boons never take an active slot and are rank-1 only.
+    let wv = test_world_gates()
+    assert grant_skill_force(mut wv, SK_BELL_CAST, 1)
+    assert wv.player.skill_ids[0] == -1
+    assert !grant_skill_up(mut wv, SK_BELL_CAST, 2)
+}
+
+test "dash cancels freely; recovery gates cast and parry weight" {
+    let out = [0.0f32; 3584]
+    // Dash is the universal cancel: it interrupts a fresh light attack
+    // before its active frames.
+    let w = test_world_gates()
+    let _ = test_step(mut w, 0, IN_LIGHT, 1.0, 0.0, 0.01, mut out)
+    assert w.player.state == PS_ATTACK && w.player.atk_kind == AK_LIGHT1
+    let _ = test_step(mut w, 0, IN_DASH, 1.0, 0.0, 0.01, mut out)
+    assert w.player.state == PS_DASH
+    for _i in 0..20 { let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out) }
+    assert w.player.state != PS_DASH
+    // Heavy is committed: a cast buffered mid-swing does NOT cut the wind-up
+    // or contact; it fires only once the swing reaches its recovery gate
+    // (atk_t >= dur) so the strike keeps its weight.
+    let w2 = test_world_gates()
+    w2.player.cast_cd = 0.0
+    let _ = test_step(mut w2, 0, IN_HEAVY, 1.0, 0.0, 0.01, mut out)
+    assert w2.player.state == PS_ATTACK && w2.player.atk_kind == AK_HEAVY
+    let cast_at: f32 = -1.0
+    let i: u64 = 0
+    while i < 80 {
+        let press = if i == 28 { IN_CAST } else { 0 }
+        let _ = test_step(mut w2, 0, press, 0.0, 0.0, 0.01, mut out)
+        if w2.player.state == PS_CAST {
+            cast_at = w2.player.state_t
+            break
+        }
+        i += 1
+    }
+    assert cast_at >= 0.0
+    assert i >= 52
+    // Light chain links only after the active window (act1 .155), never
+    // during wind-up.
+    let w3 = test_world_gates()
+    let _ = test_step(mut w3, 0, IN_LIGHT, 1.0, 0.0, 0.01, mut out)
+    // release, then a fresh press during wind-up (edge-triggered input)
+    let _ = test_step(mut w3, 0, 0, 1.0, 0.0, 0.01, mut out)
+    let _ = test_step(mut w3, 0, IN_LIGHT, 1.0, 0.0, 0.01, mut out)
+    assert w3.player.atk_kind == AK_LIGHT1
+    let j: u64 = 0
+    while j < 40 && w3.player.atk_kind == AK_LIGHT1 {
+        let _ = test_step(mut w3, 0, 0, 1.0, 0.0, 0.01, mut out)
+        j += 1
+    }
+    assert w3.player.atk_kind == AK_LIGHT2 && j >= 14
+    // Parry can be dash-cancelled shortly after raising it.
+    let w4 = test_world_gates()
+    let _ = test_step(mut w4, 0, IN_PARRY, 1.0, 0.0, 0.01, mut out)
+    assert w4.player.state == PS_PARRY
+    for _i in 0..6 { let _ = test_step(mut w4, 0, 0, 0.0, 0.0, 0.01, mut out) }
+    let _ = test_step(mut w4, 0, IN_DASH, 1.0, 0.0, 0.01, mut out)
+    assert w4.player.state == PS_DASH
+}
+
+test "attack lunge is a snap step inside the active window only" {
+    let out = [0.0f32; 3584]
+    let w = test_world_gates()
+    let _ = test_step(mut w, 0, IN_LIGHT, 1.0, 0.0, 0.01, mut out)
+    let x_start = w.player.x
+    // wind-up holds ground (no slide before contact at .080 s)
+    for _i in 0..6 { let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out) }
+    let x_wind = w.player.x
+    assert w.player.atk_t < 0.080
+    assert std.f32.abs(x_wind - x_start) < 0.01
+    // through the active window the step lands (~16 px for L1)
+    for _i in 0..10 { let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out) }
+    let x_hit = w.player.x
+    assert x_hit - x_wind > 13.0 && x_hit - x_wind < 17.5
+}
+
+test "real hitstop freezes the world and buffers inputs through the freeze" {
+    let out = [0.0f32; 3584]
+    let w = test_world_gates()
+    spawn_enemy(mut w, 0, 360.0, 292.0, false)
+    w.enemies[0].state = ES_CHASE
+    w.enemies[0].cd = 10.0
+    let _ = test_step(mut w, 0, IN_LIGHT, 1.0, 0.0, 0.01, mut out)
+    let hp0 = w.enemies[0].hp
+    let i: u64 = 0
+    while i < 30 && w.enemies[0].hp == hp0 {
+        let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out)
+        i += 1
+    }
+    assert w.enemies[0].hp < hp0
+    assert w.hitstop > 0.0
+    // The following ticks are frozen: attack clock and position do not move,
+    // and a dash pressed during the freeze is remembered, not dropped.
+    let at = w.player.atk_t
+    let px = w.player.x
+    let _ = test_step(mut w, 0, IN_DASH, 0.0, 0.0, 0.01, mut out)
+    assert w.hitstop > 0.0
+    assert w.player.state == PS_ATTACK
+    assert w.player.atk_t == at
+    assert w.player.x == px
+    assert w.player.buf_dash > 0.0
+    let k: u64 = 0
+    while k < 14 && w.player.state != PS_DASH {
+        let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out)
+        k += 1
+    }
+    assert w.player.state == PS_DASH
+}
+
+test "poise rework: light jabs do not stun-lock, finisher breaks poise" {
+    let out = [0.0f32; 3584]
+    let w = test_world_gates()
+    spawn_enemy(mut w, 0, 360.0, 292.0, false)
+    w.enemies[0].state = ES_CHASE
+    w.enemies[0].cd = 10.0
+    w.enemies[0].hp = 100.0
+    let _ = damage_enemy(mut w, 0, 14.0, 1.0, 0.0, 1.0, 0.0, DF_LIGHT, 0.0)
+    let _ = damage_enemy(mut w, 0, 14.0, 1.0, 0.0, 1.0, 0.0, DF_LIGHT, 0.0)
+    assert w.enemies[0].state == ES_CHASE
+    assert w.enemies[0].poise == 3.0
+    let _ = damage_enemy(mut w, 0, 28.0, 3.0, 0.0, 1.0, 0.0, DF_LIGHT, 0.0)
+    assert w.enemies[0].state == ES_STUNNED
+    assert w.enemies[0].stun_t == 0.85
+    let _ = out
+}
+
+test "magick gates Omega Special and regenerates" {
+    let out = [0.0f32; 3584]
+    // With Magick available, holding heavy converts to the Omega cleave and costs 15.
+    let w = test_world_gates()
+    w.player.magick = 20.0
+    let _ = test_step(mut w, IN_HEAVY, IN_HEAVY, 0.0, 0.0, 0.01, mut out)
+    for _i in 0..30 { let _ = test_step(mut w, IN_HEAVY, 0, 0.0, 0.0, 0.01, mut out) }
+    assert w.player.atk_kind == AK_CLEAVE
+    assert w.player.magick < 10.0
+    // Without enough Magick the hold stays a plain heavy (no cleave).
+    let w2 = test_world_gates()
+    w2.player.magick = 5.0
+    let _ = test_step(mut w2, IN_HEAVY, IN_HEAVY, 0.0, 0.0, 0.01, mut out)
+    for _i in 0..30 { let _ = test_step(mut w2, IN_HEAVY, 0, 0.0, 0.0, 0.01, mut out) }
+    assert w2.player.atk_kind == AK_HEAVY
+    // Regen: 1 s idle restores ~4 Magick.
+    let w3 = test_world_gates()
+    w3.player.magick = 10.0
+    for _i in 0..100 { let _ = test_step(mut w3, 0, 0, 0.0, 0.0, 0.01, mut out) }
+    assert w3.player.magick > 13.5 && w3.player.magick < 14.8
+    // Room clear refills Magick for the next encounter.
+    let w4 = test_world_gates()
+    w4.player.magick = 3.0
+    enter_gates(mut w4)
+    assert w4.player.magick == w4.player.magick_max
+    // Kill returns +6 Magick.
+    let w5 = test_world_gates()
+    w5.player.magick = 30.0
+    spawn_enemy(mut w5, 0, 380.0, 292.0, false)
+    w5.enemies[0].hp = 1.0
+    let _ = damage_enemy(mut w5, 0, 99.0, 1.0, 0.0, 1.0, 0.0, DF_LIGHT, 0.0)
+    assert w5.player.magick > 35.5
+}
+
+test "sprint: holding dash after the dodge boosts run speed" {
+    let out = [0.0f32; 3584]
+    let w = test_world_gates()
+    for _i in 0..15 { let _ = test_step(mut w, 8, 0, 0.0, 0.0, 0.01, mut out) }
+    let x0 = w.player.x
+    for _i in 0..20 { let _ = test_step(mut w, 8, 0, 0.0, 0.0, 0.01, mut out) }
+    let dxw = w.player.x - x0
+    let w2 = test_world_gates()
+    let _ = test_step(mut w2, 8 | 64, 64, 0.0, 0.0, 0.01, mut out)
+    for _i in 0..20 { let _ = test_step(mut w2, 8 | 64, 0, 0.0, 0.0, 0.01, mut out) }
+    assert w2.player.state == PS_IDLE
+    assert w2.player.sprinting == 1
+    let x1 = w2.player.x
+    for _i in 0..20 { let _ = test_step(mut w2, 8 | 64, 0, 0.0, 0.0, 0.01, mut out) }
+    let dxs = w2.player.x - x1
+    assert dxs > dxw * 1.18
+    // Releasing dash ends the sprint.
+    let _ = test_step(mut w2, 8, 0, 0.0, 0.0, 0.01, mut out)
+    assert w2.player.sprinting == 0
+}
+
+test "light chain cancels into heavy at active window (Hades II combo)" {
+    let out = [0.0f32; 3584]
+    let w = test_world_gates()
+    let _ = test_step(mut w, 0, IN_LIGHT, 0.0, 0.0, 0.01, mut out)
+    let i: u64 = 0
+    let pressed_heavy: u32 = 0
+    while i < 40 && w.player.atk_kind == AK_LIGHT1 {
+        let pr = if i == 6 && pressed_heavy == 0 { pressed_heavy = 1; IN_HEAVY } else { 0 }
+        let _ = test_step(mut w, 0, pr, 0.0, 0.0, 0.01, mut out)
+        i += 1
+    }
+    assert w.player.atk_kind == AK_HEAVY
+    // fired at act1 (~.155 s), well before L1's .28 s recovery ends
+    assert i <= 19
+}
+
+test "enemy chase exports velocity and faces the player" {
+    let w = World.new()
+    w.scene = SCENE_ARENA
+    w.wave_delay = 9999.0
+    let out = [0.0f32; 3584]
+    w.player.x = 250.0
+    w.player.y = 292.0
+    spawn_enemy(mut w, 0, 420.0, 292.0, false)
+    let e = w.enemies[0]
+    e.cd = 100.0
+    w.enemies[0] = e
+    for _i in 0..45 { let _ = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out) }
+    assert w.enemies[0].state == ES_CHASE
+    assert w.enemies[0].vx < -10.0
+    assert w.enemies[0].face == -1.0
+    assert out[OFF_ENEMIES + 4] < -10.0
+    assert out[OFF_ENEMIES + 20] == -1.0
+    assert std.f32.abs(out[OFF_ENEMIES + 13] + 1.0) < 0.05
+}
+
+test "flinch delays windup and telegraph together" {
+    let w = World.new()
+    w.scene = SCENE_ARENA
+    w.wave_delay = 9999.0
+    let out = [0.0f32; 3584]
+    spawn_enemy(mut w, 0, 380.0, 292.0, false)
+    let e = w.enemies[0]
+    e.state = ES_CHASE
+    e.cd = 100.0
+    w.enemies[0] = e
+    start_enemy_windup(mut w, 0)
+    assert w.enemies[0].state == ES_WINDUP
+    let tel_i: u64 = 999
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        if w.telegraphs[i].active != 0 && w.telegraphs[i].owner == 0 { tel_i = i; break }
+    }
+    assert tel_i < MAX_TELEGRAPHS
+    // Refreshing flinch every tick stretches the wind-up: after 0.6 s of
+    // wall time the enemy is still winding up and the tell is still showing,
+    // locked to the delayed state timer.
+    for _i in 0..60 {
+        let ee = w.enemies[0]
+        ee.hurt_t = 0.11
+        w.enemies[0] = ee
+        let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out)
+    }
+    assert w.enemies[0].state == ES_WINDUP
+    assert w.telegraphs[tel_i].active != 0
+    assert std.f32.abs(w.telegraphs[tel_i].t - w.enemies[0].state_t) < 0.02
+    // Stop hitting it: the strike lands and the tell clears with it.
+    let j: u64 = 0
+    while j < 200 && w.enemies[0].state == ES_WINDUP {
+        let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out)
+        j += 1
+    }
+    let left: u32 = 0
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        let t = w.telegraphs[i]
+        if t.active != 0 && t.owner == 0 && t.owner_idx == 0 { left += 1 }
+    }
+    assert left == 0
+}
+
+test "snapshot splits event bits across header 32 and 41" {
+    let w = World.new()
+    let out = [0.0f32; 3584]
+    w.events = EV_MOONRISE | EV_HIT_ENEMY | EV_KILL
+    write_snapshot(w, mut out)
+    assert out[32] == 3.0
+    assert out[41] == 64.0
+}
+
+test "telegraph equals hitbox for every yokai" {
+    // Sumi cone: telegraph 80.0 / 0.51 == strike hit test.
+    let w = World.new()
+    w.scene = SCENE_ARENA
+    w.wave_delay = 9999.0
+    spawn_enemy(mut w, 0, 420.0, 292.0, false)
+    let e = w.enemies[0]
+    e.state = ES_CHASE
+    e.cd = 100.0
+    w.enemies[0] = e
+    start_enemy_windup(mut w, 0)
+    let cones: u32 = 0
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        let t = w.telegraphs[i]
+        if t.active != 0 && t.owner == 0 && t.shape == TS_CONE {
+            cones += 1
+            assert t.a == 80.0
+            assert std.f32.abs(t.b - 0.51) < 0.001
+        }
+    }
+    assert cones == 1
+    // Nekomata pounce lane: half-width = r(12) + PLAYER_R + 8 = 30.
+    let w5 = World.new()
+    w5.scene = SCENE_ARENA
+    w5.wave_delay = 9999.0
+    spawn_enemy(mut w5, 5, 420.0, 292.0, false)
+    let e5 = w5.enemies[0]
+    e5.state = ES_CHASE
+    e5.cd = 100.0
+    w5.enemies[0] = e5
+    start_enemy_windup(mut w5, 0)
+    let lanes5: u32 = 0
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        let t = w5.telegraphs[i]
+        if t.active != 0 && t.owner == 0 && t.shape == TS_LINE {
+            lanes5 += 1
+            assert t.b == 30.0
+        }
+    }
+    assert lanes5 == 1
+    // Kasa charge lane: half-width = r(15) + PLAYER_R + 8 = 33.
+    let w2 = World.new()
+    w2.scene = SCENE_ARENA
+    w2.wave_delay = 9999.0
+    spawn_enemy(mut w2, 2, 420.0, 292.0, false)
+    let e2 = w2.enemies[0]
+    e2.state = ES_CHASE
+    e2.cd = 100.0
+    w2.enemies[0] = e2
+    start_enemy_windup(mut w2, 0)
+    let lanes2: u32 = 0
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        let t = w2.telegraphs[i]
+        if t.active != 0 && t.owner == 0 && t.shape == TS_LINE {
+            lanes2 += 1
+            assert t.b == 33.0
+        }
+    }
+    assert lanes2 == 1
+}
+
+test "last arena kill triggers clear beat and callout" {
+    // Non-last kill: no slow-mo beat.
+    let w = test_world_gates()
+    w.scene = SCENE_ARENA
+    w.wave = 0
+    spawn_enemy(mut w, 0, 380.0, 292.0, false)
+    spawn_enemy(mut w, 0, 420.0, 292.0, false)
+    let e = w.enemies[0]
+    e.hp = 1.0
+    w.enemies[0] = e
+    let _ = damage_enemy(mut w, 0, 9999.0, 3.0, 0.0, 1.0, 0.0, DF_HEAVY, 0.0)
+    assert w.slowmo == 0.0
+    // Last kill of the last wave: freeze + slow-mo + CLEAR callout.
+    let w2 = test_world_gates()
+    w2.scene = SCENE_ARENA
+    w2.wave = 2
+    spawn_enemy(mut w2, 0, 380.0, 292.0, false)
+    let e2 = w2.enemies[0]
+    e2.hp = 1.0
+    w2.enemies[0] = e2
+    let _ = damage_enemy(mut w2, 0, 9999.0, 3.0, 0.0, 1.0, 0.0, DF_HEAVY, 0.0)
+    assert w2.slowmo >= 0.3
+    assert w2.hitstop >= 0.08
+    let clears: u32 = 0
+    for i: u64 in 0..MAX_TEXTS {
+        let t = w2.texts[i]
+        if t.active != 0 && t.kind == TX_CALLOUT && t.value == TXT_CLEAR { clears += 1 }
+    }
+    assert clears == 1
+}
+
+test "ring spawn keeps wave off the player and spread" {
+    let w = World.new()
+    w.scene = SCENE_ARENA
+    w.wave_delay = 9999.0
+    w.player.x = 320.0
+    w.player.y = 320.0
+    spawn_wave(mut w, 0)
+    assert count_alive_enemies(w) == 5
+    for i: u64 in 0..MAX_ENEMIES {
+        let a = w.enemies[i]
+        if a.active != 0 {
+            let d = dist(a.x, a.y, w.player.x, w.player.y)
+            assert d >= 120.0 && d <= 260.0
+            for j: u64 in 0..MAX_ENEMIES {
+                let b = w.enemies[j]
+                if b.active != 0 && j > i {
+                    assert dist(a.x, a.y, b.x, b.y) >= 20.0
+                }
+            }
+        }
+    }
+}
+
+test "base dash has two charges" {
+    let out = [0.0f32; 3584]
+    let w = test_world_gates()
+    assert w.player.dash_max == 2 && w.player.dash_charges == 2
+    let _ = test_step(mut w, IN_RIGHT, IN_DASH, 1.0, 0.0, 0.01, mut out)
+    assert w.player.state == PS_DASH && w.player.dash_charges == 1
+    for _i in 0..16 { let _ = test_step(mut w, IN_RIGHT, 0, 1.0, 0.0, 0.01, mut out) }
+    let _ = test_step(mut w, IN_RIGHT, IN_DASH, 1.0, 0.0, 0.01, mut out)
+    assert w.player.state == PS_DASH && w.player.dash_charges == 0
+    for _i in 0..16 { let _ = test_step(mut w, IN_RIGHT, 0, 1.0, 0.0, 0.01, mut out) }
+    let _ = test_step(mut w, IN_RIGHT, IN_DASH, 1.0, 0.0, 0.01, mut out)
+    assert w.player.state != PS_DASH
+    let _ = out
+}
+
+test "per-weapon frame data: fan quicker, odachi slower windup" {
+    let wk = World.new()
+    wk.weapon = 0
+    let kh = atk_def_w(wk, AK_HEAVY)
+    assert kh.dur == 0.52 && kh.act0 == 0.19
+    let wf = World.new()
+    wf.weapon = 1
+    let fh = atk_def_w(wf, AK_HEAVY)
+    assert fh.dur < kh.dur && fh.act0 < kh.act0 && fh.act1 < kh.act1
+    assert std.f32.abs(fh.dur - 0.442) < 0.001
+    let wo = World.new()
+    wo.weapon = 2
+    let oh = atk_def_w(wo, AK_HEAVY)
+    assert oh.dur > kh.dur && oh.act0 > kh.act0
+    assert std.f32.abs(oh.dur - 0.598) < 0.001
+    // Katana baseline is untouched by the wrapper.
+    let kl = atk_def_w(wk, AK_LIGHT1)
+    let bl = atk_def(AK_LIGHT1)
+    assert kl.dur == bl.dur && kl.act0 == bl.act0 && kl.act1 == bl.act1
+}
+
+test "snapshot exports live attack active windows" {
+    let out = [0.0f32; 3584]
+    let w = test_world_gates()
+    let _ = test_step(mut w, 0, IN_LIGHT, 0.0, 0.0, 0.01, mut out)
+    assert out[OFF_PLAYER + 61] == 0.080
+    assert std.f32.abs(out[OFF_PLAYER + 62] - 0.155) < 0.001
+    for _i in 0..40 { let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out) }
+    assert w.player.state != PS_ATTACK
+    assert out[OFF_PLAYER + 61] == 0.0 && out[OFF_PLAYER + 62] == 0.0
+}
+

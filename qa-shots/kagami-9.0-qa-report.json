@@ -1,0 +1,346 @@
+{
+  "results": [
+    {
+      "name": "boots without failure",
+      "ok": true
+    },
+    {
+      "name": "Blood core version 900",
+      "ok": true
+    },
+    {
+      "name": "painted plates applied",
+      "ok": true
+    },
+    {
+      "name": "title is first scene",
+      "ok": true
+    },
+    {
+      "name": "title SR menu text",
+      "ok": true
+    },
+    {
+      "name": "title cursor moves to SETTINGS",
+      "ok": true
+    },
+    {
+      "name": "settings opens from title",
+      "ok": true
+    },
+    {
+      "name": "reduced motion forces shake off",
+      "ok": true
+    },
+    {
+      "name": "reduced motion toggles back",
+      "ok": true
+    },
+    {
+      "name": "settings closes back to title",
+      "ok": true
+    },
+    {
+      "name": "mirror opens from title",
+      "ok": true
+    },
+    {
+      "name": "mirror closes",
+      "ok": true
+    },
+    {
+      "name": "new run opens cold-open dialogue",
+      "ok": true
+    },
+    {
+      "name": "dojo tutorial follows dialogue",
+      "ok": true
+    },
+    {
+      "name": "run starts at stage 0 arena with wave",
+      "ok": true
+    },
+    {
+      "name": "player HP 8 of 8",
+      "ok": true
+    },
+    {
+      "name": "yokai enemies chase with true velocity and face the keeper",
+      "ok": true
+    },
+    {
+      "name": "yokai wind-up plays a per-kind tell voice",
+      "ok": true
+    },
+    {
+      "name": "yokai strike plays a per-kind swing voice",
+      "ok": true
+    },
+    {
+      "name": "Moonrise event bit survives snapshot split (header 41)",
+      "ok": true
+    },
+    {
+      "name": "player moves right",
+      "ok": true
+    },
+    {
+      "name": "light chain attacks register hits",
+      "ok": true
+    },
+    {
+      "name": "light chain switches drawings 1→2→3",
+      "ok": true
+    },
+    {
+      "name": "Petal Storm keeps near-white pixels under 2% of the frame",
+      "ok": true
+    },
+    {
+      "name": "holding K upgrades heavy to cleave",
+      "ok": true
+    },
+    {
+      "name": "cleave swing event fires",
+      "ok": true
+    },
+    {
+      "name": "tapping K is a heavy (not cleave)",
+      "ok": true
+    },
+    {
+      "name": "dash consumes a charge and enters dash state",
+      "ok": true
+    },
+    {
+      "name": "dash attack triggers during dash",
+      "ok": true
+    },
+    {
+      "name": "parry enters parry state",
+      "ok": true
+    },
+    {
+      "name": "basic cast fires and starts cooldown",
+      "ok": true
+    },
+    {
+      "name": "form swap toggles",
+      "ok": true
+    },
+    {
+      "name": "granted art takes slot 1 and casts",
+      "ok": true
+    },
+    {
+      "name": "all 15 active arts cast without error",
+      "ok": true
+    },
+    {
+      "name": "opening gates places the keeper outside every gate ring",
+      "ok": true
+    },
+    {
+      "name": "arena clear opens 3 gates (boon + rest + spirit)",
+      "ok": true
+    },
+    {
+      "name": "standing in BOON ring opens a 3-card draft",
+      "ok": true
+    },
+    {
+      "name": "draft pick advances to stage 1 boss",
+      "ok": true
+    },
+    {
+      "name": "boss phase shifts at 50% HP",
+      "ok": true
+    },
+    {
+      "name": "boss death animation state reached (slain beat)",
+      "ok": true
+    },
+    {
+      "name": "boss death opens gates",
+      "ok": true
+    },
+    {
+      "name": "boss gates are active/passive boons",
+      "ok": true
+    },
+    {
+      "name": "passive gate biases the draft",
+      "ok": true
+    },
+    {
+      "name": "run advances to stage 2 arena",
+      "ok": true
+    },
+    {
+      "name": "reload shows CONTINUE on title",
+      "ok": true
+    },
+    {
+      "name": "CONTINUE resumes saved stage & build",
+      "ok": true
+    },
+    {
+      "name": "stage 2 gates are BOON + SHOP + MOON",
+      "ok": true
+    },
+    {
+      "name": "SHOP scene opens with offers (rank-up, mystery boon, tonic)",
+      "ok": true
+    },
+    {
+      "name": "shop rows: Mystery Boon is its own row and exactly one LEAVE row is last",
+      "ok": true
+    },
+    {
+      "name": "shop purchase deducts gilt and can leave",
+      "ok": true
+    },
+    {
+      "name": "stage 4 gates are BOON + EVENT + SPIRIT",
+      "ok": true
+    },
+    {
+      "name": "EVENT scene opens",
+      "ok": true
+    },
+    {
+      "name": "event resolves into stage 5 + thief dialogue",
+      "ok": true
+    },
+    {
+      "name": "thief dialogue ends and the final boss can be beaten",
+      "ok": true
+    },
+    {
+      "name": "ending pays Moon and clears the run save",
+      "ok": true
+    },
+    {
+      "name": "ending returns to the Mirror Hall",
+      "ok": true
+    },
+    {
+      "name": "Moon banked in meta",
+      "ok": true
+    },
+    {
+      "name": "hub arsenal cycles the blade",
+      "ok": true
+    },
+    {
+      "name": "hub mirror station opens the Mirror",
+      "ok": true
+    },
+    {
+      "name": "hub Kiku talks",
+      "ok": true
+    },
+    {
+      "name": "Moonfall station toggles after the first clear",
+      "ok": true
+    },
+    {
+      "name": "mirror purchase deducts Moon and raises rank",
+      "ok": true
+    },
+    {
+      "name": "hub descent starts a new run (dojo skipped)",
+      "ok": true
+    },
+    {
+      "name": "Mirror vit rank raises starting HP to 9",
+      "ok": true
+    },
+    {
+      "name": "ESC opens pause overlay",
+      "ok": true
+    },
+    {
+      "name": "pause SR exposes BUILD details",
+      "ok": true
+    },
+    {
+      "name": "pause Restart Fight restarts the stage with the build intact",
+      "ok": true
+    },
+    {
+      "name": "M opens route map",
+      "ok": true
+    },
+    {
+      "name": "standing still in a wave can kill the keeper (death path)",
+      "ok": true
+    },
+    {
+      "name": "death counts but defers Moon banking (retry forfeits pay)",
+      "ok": true
+    },
+    {
+      "name": "death overlay Enter instantly retries the chamber at full HP",
+      "ok": true
+    },
+    {
+      "name": "death overlay Esc banks Moon and returns to hall",
+      "ok": true
+    },
+    {
+      "name": "abandon run asks for confirm and clears the save",
+      "ok": true
+    },
+    {
+      "name": "forceStage(3) starts the Ink Crane",
+      "ok": true
+    },
+    {
+      "name": "forceStage(5) starts the Mirror Thief",
+      "ok": true
+    },
+    {
+      "name": "?noart boots cleanly with procedural plates",
+      "ok": true
+    },
+    {
+      "name": "1024x576 fills without letterbox",
+      "ok": true
+    },
+    {
+      "name": "small window shows resize hint",
+      "ok": true
+    },
+    {
+      "name": "canvas focus style is inset (not clipped)",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "warnings": [],
+  "shots": [
+    "kagami-9.0-title.png",
+    "kagami-9.0-arena-spawn.png",
+    "kagami-9.0-enemy-facing.png",
+    "kagami-9.0-telegraph-matches.png",
+    "kagami-9.0-action-light.png",
+    "kagami-9.0-action-cleave.png",
+    "kagami-9.0-action-skill-nova.png",
+    "kagami-9.0-room-clear.png",
+    "kagami-9.0-gates.png",
+    "kagami-9.0-draft.png",
+    "kagami-9.0-boss-widow-phase2.png",
+    "kagami-9.0-shop.png",
+    "kagami-9.0-event.png",
+    "kagami-9.0-dialogue-thief.png",
+    "kagami-9.0-ending.png",
+    "kagami-9.0-hub.png",
+    "kagami-9.0-pause-build.png",
+    "kagami-9.0-map.png",
+    "kagami-9.0-dead.png",
+    "kagami-9.0-boss-crane.png",
+    "kagami-9.0-boss-thief.png"
+  ],
+  "flowError": null
+}

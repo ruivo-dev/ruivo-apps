@@ -1,0 +1,570 @@
+namespace kagami
+
+priv fn count_alive_enemies(w: World) -> u32 {
+    let n: u32 = 0
+    for i: u64 in 0..MAX_ENEMIES {
+        if w.enemies[i].active != 0 { n += 1 }
+    }
+    n
+}
+
+priv fn spawn_enemy(mut w: World, kind: u32, x: f32, y: f32, elite: bool) {
+    let slot: u64 = MAX_ENEMIES
+    for i: u64 in 0..MAX_ENEMIES {
+        if w.enemies[i].active == 0 { slot = i; break }
+    }
+    if slot >= MAX_ENEMIES { return }
+    let hp_base = enemy_base_hp(kind) * enemy_hp_mul(w.region_idx) * (if elite { 1.6 } else { 1.0 }) * (if moonfall_on(w) { 1.25 } else { 1.0 })
+    let hp = maxf(1.0, std.f32.round(hp_base))
+    let r = enemy_base_r(kind) + (if elite { 2.0 } else { 0.0 })
+    let poise = enemy_base_poise(kind) + (if elite { 2.0 } else { 0.0 })
+    let p = w.player
+    let face = if x < p.x { 1.0 } else { -1.0 }
+    let e = Enemy {
+        active: 1, kind: kind, x: clamp_floor_x(x, r), y: clamp_floor_y(y, r), vx: 0.0, vy: 0.0,
+        r: r, hp: hp, max_hp: hp, state: ES_RISE, state_t: 0.0, state_dur: 0.42,
+        attack_type: enemy_attack_type(kind), aim_x: 1.0, aim_y: 0.0, elite: if elite { 1 } else { 0 },
+        poise: poise, poise_max: poise, stun_t: 0.0, hit_flash: 0.0, face: face,
+        flags: if kind == 2 { 1 } else { 0 }, hurt_t: 0.0, spawn_t: 0.0,
+        cd: rng_range(mut w, 0.45, 1.2), tell_idx: -1,
+        atk_x: 0.0, atk_y: 0.0, lunge_x: 0.0, lunge_y: 0.0, hit_done: 0,
+        shield_break_t: 0.0, slow_t: 0.0, second_slam: 0, second_t: 0.0,
+        second_x: 0.0, second_y: 0.0, mark_t: 0.0, kb_x: 0.0, kb_y: 0.0,
+        start_x: 0.0, start_y: 0.0,
+    }
+    w.enemies[slot] = e
+    let col = if w.region_idx == 1 { 3.0 } else if w.region_idx == 2 { 0.0 } else { 2.0 }
+    spawn_fx(mut w, FX_CAST_RING, e.x, e.y, 0.0, 0.0, 0.4, 18.0, 0.0, col, 0.0)
+    fx_ring(mut w, FX_SHOCK_RING, e.x, e.y, 24.0, col, 0.45)
+}
+
+priv fn spawn_wave(mut w: World, wave_idx: u32) {
+    let len = wave_len(w.region_idx, wave_idx)
+    let px = w.player.x
+    let py = w.player.y
+    for i: u64 in 0..len {
+        let entry = wave_entry(w.region_idx, wave_idx, i)
+        let kind = entry_kind(entry)
+        let elite = is_elite_entry(entry)
+        let r0 = enemy_base_r(kind) + (if elite { 2.0 } else { 0.0 })
+        // Round 11: ring spawn — even angular spread with random rotation,
+        // 112-148 px out, pushed to >=84 px if a corner clamp pulled it in,
+        // then relaxed away from already-placed wave-mates.
+        let ang = rng_range(mut w, 0.0, TAU) + i.to_f32() * TAU / len.to_f32()
+        let rad = rng_range(mut w, 150.0, 210.0)
+        let sx = px + std.f32.cos(ang) * rad
+        let sy = py + std.f32.sin(ang) * rad
+        let ddx = sx - px
+        let ddy = sy - py
+        let dd = std.f32.sqrt(ddx * ddx + ddy * ddy)
+        if dd < 120.0 && dd > 0.01 {
+            sx = px + ddx / dd * 120.0
+            sy = py + ddy / dd * 120.0
+        }
+        sx = clamp_floor_x(sx, r0)
+        sy = clamp_floor_y(sy, r0)
+        for _pass: u64 in 0..2 {
+            for j: u64 in 0..MAX_ENEMIES {
+                let o = w.enemies[j]
+                if o.active != 0 && o.state == ES_RISE {
+                    let ox2 = sx - o.x
+                    let oy2 = sy - o.y
+                    let od = std.f32.sqrt(ox2 * ox2 + oy2 * oy2)
+                    if od < 34.0 {
+                        if od > 0.01 {
+                            sx += ox2 / od * (34.0 - od)
+                            sy += oy2 / od * (34.0 - od)
+                        } else {
+                            sx += 34.0
+                        }
+                    }
+                }
+            }
+            sx = clamp_floor_x(sx, r0)
+            sy = clamp_floor_y(sy, r0)
+        }
+        spawn_enemy(mut w, kind, sx, sy, elite)
+    }
+}
+
+priv fn enemy_token_ok(w: World, idx: u64) -> bool {
+    if idx >= MAX_ENEMIES { return false }
+    let me = enemy_is_melee(w.enemies[idx].kind)
+    let n: u32 = 0
+    for i: u64 in 0..MAX_ENEMIES {
+        if i != idx {
+            let o = w.enemies[i]
+            if o.active != 0 && (o.state == ES_WINDUP || o.state == ES_STRIKE) && enemy_is_melee(o.kind) == me {
+                n += 1
+            }
+        }
+    }
+    // Hades attack windows: at most one melee attacker at a time early in a
+    // room (duel-like), two only once the room is a crowded brawl; at most
+    // one ranged attacker. Everything else circles and waits its turn.
+    let melee_lim: u32 = if count_alive_enemies(w) >= 6 { 2 } else { 1 }
+    if me { n < melee_lim } else { n < 1 }
+}
+
+priv fn start_enemy_windup(mut w: World, idx: u64) {
+    if idx >= MAX_ENEMIES { return }
+    let e = w.enemies[idx]
+    if e.active == 0 || e.state != ES_CHASE { return }
+    let p = w.player
+    let dx = p.x - e.x
+    let dy = p.y - e.y
+    let d = maxf(0.001, std.f32.sqrt(dx * dx + dy * dy))
+    let ux = dx / d
+    let uy = dy / d
+    let kind = e.kind
+    let atype = enemy_attack_type(kind)
+    let windup = enemy_windup(kind)
+    let e2 = w.enemies[idx]
+    e2.state = ES_WINDUP
+    e2.state_t = 0.0
+    e2.state_dur = windup
+    e2.attack_type = atype
+    e2.aim_x = ux
+    e2.aim_y = uy
+    e2.face = if ux < 0.0 { -1.0 } else { 1.0 }
+    e2.kb_x = 0.0
+    e2.kb_y = 0.0
+    e2.hit_done = 0
+    e2.tell_idx = -1
+    e2.start_x = e2.x
+    e2.start_y = e2.y
+    e2.lunge_x = ux
+    e2.lunge_y = uy
+    w.enemies[idx] = e2
+    let oi = idx.to_u32()
+    let tell = -1
+    if kind == 0 {
+        tell = spawn_telegraph(mut w, TS_CONE, e2.x, e2.y, ux, uy, sumi_hit_range(), sumi_hit_half(), ST_GOLD, windup, 1, 0, oi, 0.0)
+    } else if kind == 5 {
+        let lunge = rng_range(mut w, 130.0, 150.0)
+        let ex = clamp_floor_x(e2.x + ux * lunge, e2.r)
+        let ey = clamp_floor_y(e2.y + uy * lunge, e2.r)
+        let ldx = ex - e2.x
+        let ldy = ey - e2.y
+        let ll = maxf(0.001, std.f32.sqrt(ldx * ldx + ldy * ldy))
+        let lx = ldx / ll
+        let ly = ldy / ll
+        let e3 = w.enemies[idx]
+        e3.atk_x = ex
+        e3.atk_y = ey
+        e3.lunge_x = lx
+        e3.lunge_y = ly
+        e3.aim_x = lx
+        e3.aim_y = ly
+        e3.face = if lx < 0.0 { -1.0 } else { 1.0 }
+        w.enemies[idx] = e3
+        tell = spawn_telegraph(mut w, TS_LINE, e3.x, e3.y, lx, ly, ll, e2.r + PLAYER_R + body_charge_pad(), ST_GOLD, windup, 1, 0, oi, 0.0)
+    } else if kind == 2 {
+        let maxl = minf(168.0, d + 30.0)
+        let ex0 = clamp_floor_x(e2.x + ux * maxl, e2.r)
+        let ey0 = clamp_floor_y(e2.y + uy * maxl, e2.r)
+        let ldx = ex0 - e2.x
+        let ldy = ey0 - e2.y
+        let ll = maxf(0.001, std.f32.sqrt(ldx * ldx + ldy * ldy))
+        let lx = ldx / ll
+        let ly = ldy / ll
+        let e3 = w.enemies[idx]
+        e3.atk_x = ex0
+        e3.atk_y = ey0
+        e3.lunge_x = lx
+        e3.lunge_y = ly
+        e3.aim_x = lx
+        e3.aim_y = ly
+        e3.face = if lx < 0.0 { -1.0 } else { 1.0 }
+        w.enemies[idx] = e3
+        tell = spawn_telegraph(mut w, TS_LINE, e3.x, e3.y, lx, ly, ll, e2.r + PLAYER_R + body_charge_pad(), ST_GOLD, windup, 2, 0, oi, 0.0)
+    } else if kind == 4 {
+        let tx = clampf(p.x, FLOOR_X0 + 16.0, FLOOR_X1 - 16.0)
+        let ty = clampf(p.y, FLOOR_Y0 + 8.0, FLOOR_Y1 - 8.0)
+        let e3 = w.enemies[idx]
+        e3.atk_x = tx
+        e3.atk_y = ty
+        w.enemies[idx] = e3
+        tell = spawn_telegraph(mut w, TS_CIRCLE, tx, ty, 0.0, 0.0, 64.0, 0.0, ST_RED, windup, 3, 0, oi, 0.0)
+    } else {
+        // Ranged: one locked teal lane per projectile.
+        let n: u64 = 1
+        let spread: f32 = 0.0
+        let pr: f32 = 8.0
+        if kind == 1 {
+            n = 1
+            spread = 0.0
+            pr = 8.0
+        } else if kind == 3 {
+            n = 3
+            spread = 0.30
+            pr = 7.0
+        } else if kind == 6 {
+            n = 3
+            spread = 0.34
+            pr = 8.0
+        }
+        let base_ang = std.f32.atan2(uy, ux)
+        for i: u64 in 0..n {
+            let off = if n > 1 { (i.to_f32() - (n - 1).to_f32() * 0.5) * (spread / (n.to_f32() - 1.0)) } else { 0.0 }
+            let ang = base_ang + off
+            let cx = std.f32.cos(ang)
+            let cy = std.f32.sin(ang)
+            let _ = spawn_telegraph(mut w, TS_LINE, e2.x, e2.y, cx, cy, 210.0, pr + PLAYER_R, ST_TEAL, windup, 5, 0, oi, 0.0)
+        }
+    }
+    w.enemies[idx].tell_idx = tell
+    w.events |= EV_ENEMY_TELL
+}
+
+priv fn enemy_strike_start(mut w: World, idx: u64) {
+    if idx >= MAX_ENEMIES { return }
+    let e = w.enemies[idx]
+    if e.active == 0 || e.state != ES_STRIKE { return }
+    let kind = e.kind
+    let p = w.player
+    if kind == 0 {
+        let dx = p.x - e.x
+        let dy = p.y - e.y
+        let d = std.f32.sqrt(dx * dx + dy * dy)
+        let base_ang = std.f32.atan2(e.aim_y, e.aim_x)
+        let ang = if d > 0.001 { std.f32.atan2(dy, dx) } else { base_ang }
+        if d <= sumi_hit_range() && std.f32.abs(angle_diff(ang, base_ang)) <= sumi_hit_half() {
+            let _ = hit_player(mut w, 1.0, e.x, e.y, true, 1, idx.to_u32())
+        }
+        fx_slash_arc(mut w, e.x, e.y, e.aim_x, e.aim_y, 70.0, 0.9, 1.0)
+        w.zoom = maxf(w.zoom, 0.05)
+    } else if kind == 4 {
+        let tx = e.atk_x
+        let ty = e.atk_y
+        if dist(p.x, p.y, tx, ty) <= 64.0 {
+            let _ = hit_player(mut w, 2.0, tx, ty, false, 1, idx.to_u32())
+        }
+        spawn_fx(mut w, FX_BOSS_SLAM, tx, ty, 0.0, 0.0, 0.35, 64.0, 0.0, 1.0, 0.0)
+        fx_ring(mut w, FX_SHOCK_RING, tx, ty, 64.0, 1.0, 0.32)
+        w.shake = maxf(w.shake, 0.45)
+        if e.elite != 0 {
+            add_delayed(mut w, DK_ELITE_SLAM, 0.0, 0.0, 54.0, 0.0, 0.30, 2.0, 0.52, 0.0, 0.0, 0.0, idx.to_u32())
+        }
+    } else if kind == 1 || kind == 3 || kind == 6 {
+        let n: u64 = 1
+        let spread: f32 = 0.0
+        let spd: f32 = 205.0
+        let pr: f32 = 8.0
+        let pdmg: f32 = 1.0
+        let pkind = PK_EMBER
+        if kind == 1 {
+            n = 1; spread = 0.0; spd = 205.0; pr = 8.0; pdmg = 1.0; pkind = PK_EMBER
+        } else if kind == 3 {
+            n = 3; spread = 0.30; spd = 180.0; pr = 7.0; pdmg = 1.0; pkind = PK_INK
+        } else if kind == 6 {
+            n = 3; spread = 0.34; spd = 220.0; pr = 8.0; pdmg = 1.0; pkind = PK_INK
+        }
+        let base_ang = std.f32.atan2(e.aim_y, e.aim_x)
+        for i: u64 in 0..n {
+            let off = if n > 1 { (i.to_f32() - (n - 1).to_f32() * 0.5) * (spread / (n.to_f32() - 1.0)) } else { 0.0 }
+            let ang = base_ang + off
+            let cx = std.f32.cos(ang)
+            let cy = std.f32.sin(ang)
+            add_projectile(mut w, 1, pkind, e.x + cx * 18.0, e.y + cy * 14.0, cx * spd, cy * spd, pr, pdmg, 1, 3.2, 0.0, 0.0, 0.0, 0, 0, 0.0)
+        }
+        spawn_fx(mut w, FX_CAST_RING, e.x, e.y, 0.0, 0.0, 0.2, 18.0, 0.0, 4.0, 0.0)
+    }
+}
+
+priv fn update_enemies(mut w: World, dt: f32) {
+    for idx: u64 in 0..MAX_ENEMIES {
+        let e = w.enemies[idx]
+        if e.active == 0 { continue }
+
+        // Timers
+        let e2 = w.enemies[idx]
+        e2.hit_flash = maxf(0.0, e2.hit_flash - dt)
+        e2.hurt_t = maxf(0.0, e2.hurt_t - dt)
+        if e2.slow_t > 0.0 {
+            e2.slow_t = maxf(0.0, e2.slow_t - dt)
+            if e2.slow_t <= 0.0 { e2.flags &= ~2u32 }
+        }
+        if e2.mark_t > 0.0 {
+            e2.mark_t = maxf(0.0, e2.mark_t - dt)
+            if e2.mark_t <= 0.0 { e2.flags &= ~4u32 }
+        }
+        if e2.shield_break_t > 0.0 {
+            e2.shield_break_t = maxf(0.0, e2.shield_break_t - dt)
+            if e2.shield_break_t <= 0.0 && e2.kind == 2 {
+                e2.flags |= 1u32
+            }
+        }
+        let slow_mul = if e2.slow_t > 0.0 { 0.65 } else { 1.0 }
+        if e2.cd > 0.0 { e2.cd = maxf(0.0, e2.cd - dt * slow_mul) }
+        w.enemies[idx] = e2
+
+        // Knockback (frozen during windup/strike)
+        let e3 = w.enemies[idx]
+        if e3.state != ES_WINDUP && e3.state != ES_STRIKE {
+            if std.f32.abs(e3.kb_x) > 0.5 || std.f32.abs(e3.kb_y) > 0.5 {
+                let nx = clamp_floor_x(e3.x + e3.kb_x * dt, e3.r)
+                let ny = clamp_floor_y(e3.y + e3.kb_y * dt, e3.r)
+                let decay = std.f32.exp(-7.0 * dt)
+                e3.x = nx
+                e3.y = ny
+                e3.kb_x *= decay
+                e3.kb_y *= decay
+                if std.f32.abs(e3.kb_x) < 2.0 { e3.kb_x = 0.0 }
+                if std.f32.abs(e3.kb_y) < 2.0 { e3.kb_y = 0.0 }
+                w.enemies[idx] = e3
+            }
+        } else {
+            if e3.kb_x != 0.0 || e3.kb_y != 0.0 {
+                e3.kb_x = 0.0
+                e3.kb_y = 0.0
+                w.enemies[idx] = e3
+            }
+        }
+
+        let e4 = w.enemies[idx]
+        if e4.state == ES_RISE {
+            let t = e4.state_t + dt
+            e4.state_t = t
+            e4.spawn_t = minf(0.42, t)
+            e4.vx = 0.0
+            e4.vy = 0.0
+            if t >= e4.state_dur {
+                e4.state = ES_CHASE
+                e4.state_t = 0.0
+                e4.state_dur = 0.0
+                e4.spawn_t = 0.0
+                e4.cd = maxf(e4.cd, 0.3)
+            }
+            w.enemies[idx] = e4
+            continue
+        }
+        if e4.state == ES_STUNNED {
+            let t = e4.state_t + dt
+            e4.state_t = t
+            e4.stun_t = maxf(0.0, e4.state_dur - t)
+            e4.vx = 0.0
+            e4.vy = 0.0
+            if t >= e4.state_dur {
+                e4.state = ES_CHASE
+                e4.state_t = 0.0
+                e4.state_dur = 0.0
+                e4.stun_t = 0.0
+                e4.cd = maxf(e4.cd, 0.25)
+            }
+            w.enemies[idx] = e4
+            continue
+        }
+
+        if e4.state == ES_WINDUP {
+            // Recent hits make the enemy flinch: its wind-up drags while it
+            // reels (aggression delays tells) but is never cancelled by jabs.
+            let flinch = if e4.hurt_t > 0.0 { 0.40 } else { 1.0 }
+            let t = e4.state_t + dt * flinch
+            e4.state_t = t
+            e4.vx = 0.0
+            e4.vy = 0.0
+            // Telegraph fill follows the real (possibly flinch-delayed) wind-up.
+            for ti: u64 in 0..MAX_TELEGRAPHS {
+                let tg = w.telegraphs[ti]
+                if tg.active != 0 && tg.owner == 0 && tg.owner_idx == idx.to_u32() {
+                    w.telegraphs[ti].t = minf(t, tg.dur)
+                }
+            }
+            if t >= e4.state_dur {
+                e4.state = ES_STRIKE
+                e4.state_t = 0.0
+                e4.state_dur = enemy_strike(e4.kind)
+                e4.hit_done = 0
+                if e4.kind == 0 || e4.kind == 5 {
+                    e4.start_x = e4.x
+                    e4.start_y = e4.y
+                }
+                w.enemies[idx] = e4
+                clear_enemy_tells(mut w, idx.to_u32())
+                enemy_strike_start(mut w, idx)
+            } else {
+                w.enemies[idx] = e4
+            }
+            continue
+        }
+
+        if e4.state == ES_STRIKE {
+            let t = e4.state_t + dt
+            e4.state_t = t
+            let ox = e4.x
+            let oy = e4.y
+            w.enemies[idx] = e4
+            let dur = maxf(0.01, e4.state_dur)
+            if e4.kind == 2 || e4.kind == 5 {
+                let k = clampf(t / dur, 0.0, 1.0)
+                // Interpolate from start to locked endpoint.
+                let e5 = w.enemies[idx]
+                e5.x = e5.start_x + (e5.atk_x - e5.start_x) * k
+                e5.y = e5.start_y + (e5.atk_y - e5.start_y) * k
+                if e5.kind == 5 {
+                    // Nekomata pounce: line/body collision
+                    let p = w.player
+                    if e5.hit_done == 0 && dist(e5.x, e5.y, p.x, p.y) < e5.r + PLAYER_R + 8.0 {
+                        e5.hit_done = 1
+                        w.enemies[idx] = e5
+                        let _ = hit_player(mut w, 1.0, e5.x, e5.y, true, 1, idx.to_u32())
+                        let after = w.enemies[idx]
+                        if after.state == ES_STUNNED { continue }
+                    } else {
+                        w.enemies[idx] = e5
+                    }
+                } else {
+                    // Kasa charge: body collision
+                    let p = w.player
+                    if e5.hit_done == 0 && dist(e5.x, e5.y, p.x, p.y) < e5.r + PLAYER_R + 8.0 {
+                        e5.hit_done = 1
+                        w.enemies[idx] = e5
+                        let _ = hit_player(mut w, 1.0, e5.x, e5.y, true, 1, idx.to_u32())
+                        let after = w.enemies[idx]
+                        if after.state == ES_STUNNED { continue }
+                    } else {
+                        w.enemies[idx] = e5
+                    }
+                }
+            } else if e4.kind == 0 {
+                // Small locked lunge
+                let e5 = w.enemies[idx]
+                let l = 90.0 * std.f32.exp(-5.0 * t)
+                e5.x = clamp_floor_x(e5.x + e5.lunge_x * l * dt, e5.r)
+                e5.y = clamp_floor_y(e5.y + e5.lunge_y * l * dt * 0.8, e5.r)
+                w.enemies[idx] = e5
+            }
+            let e7 = w.enemies[idx]
+            if dt > 0.0001 {
+                e7.vx = (e7.x - ox) / dt
+                e7.vy = (e7.y - oy) / dt
+                w.enemies[idx] = e7
+            }
+            let e6 = w.enemies[idx]
+            if e6.state == ES_STRIKE && e6.state_t >= e6.state_dur {
+                e6.state = ES_RECOVER
+                e6.vx = 0.0
+                e6.vy = 0.0
+                e6.state_t = 0.0
+                e6.state_dur = enemy_recover(e6.kind)
+                w.enemies[idx] = e6
+            }
+            continue
+        }
+
+        if e4.state == ES_RECOVER {
+            let t = e4.state_t + dt
+            e4.state_t = t
+            e4.vx = 0.0
+            e4.vy = 0.0
+            if t >= e4.state_dur {
+                e4.state = ES_CHASE
+                e4.state_t = 0.0
+                e4.state_dur = 0.0
+                e4.cd = rng_range(mut w, enemy_cd_min(e4.kind), enemy_cd_max(e4.kind))
+            }
+            w.enemies[idx] = e4
+            continue
+        }
+
+        // ── CHASE ───────────────────────────────────────────────────────────
+        let e5 = w.enemies[idx]
+        let ox = e5.x
+        let oy = e5.y
+        let p = w.player
+        if p.state == PS_DEAD { w.enemies[idx] = e5; continue }
+        let dx = p.x - e5.x
+        let dy = p.y - e5.y
+        let d = maxf(0.001, std.f32.sqrt(dx * dx + dy * dy))
+        let ux = dx / d
+        let uy = dy / d
+        // Track the Keeper while chasing (wind-up locks its own aim later).
+        e5.aim_x = ux
+        e5.aim_y = uy
+        if ux < -0.01 { e5.face = -1.0 } else if ux > 0.01 { e5.face = 1.0 }
+        let mvx = 0.0
+        let mvy = 0.0
+        let atype = enemy_attack_type(e5.kind)
+        if atype == EA_PROJ {
+            let mind = if e5.kind == 1 { 110.0 } else if e5.kind == 3 { 130.0 } else { 140.0 }
+            let maxd = if e5.kind == 1 { 220.0 } else if e5.kind == 3 { 236.0 } else { 250.0 }
+            if d < mind {
+                mvx = -ux
+                mvy = -uy
+            } else if d > maxd {
+                mvx = ux
+                mvy = uy
+            } else {
+                mvx = -uy * 0.35 * e5.face
+                mvy = ux * 0.35
+            }
+            if e5.kind == 1 && d < 70.0 {
+                mvx = -ux
+                mvy = -uy
+            }
+        } else {
+            let want = if e5.kind == 4 { 132.0 } else if e5.kind == 2 { 165.0 } else if e5.kind == 5 { 100.0 } else { 68.0 }
+            let sgn = if (idx % 2) == 0 { 1.0 } else { -1.0 }
+            if d > want {
+                // approach on a diagonal (flank) until close, then close in
+                let flank = sgn * 0.34 * clampf((d - want) / 60.0, 0.0, 1.0)
+                let cf = std.f32.cos(flank)
+                let sf = std.f32.sin(flank)
+                mvx = ux * cf - uy * sf
+                mvy = ux * sf + uy * cf
+            } else if d < want * 0.72 {
+                mvx = -ux * 0.6
+                mvy = -uy * 0.6
+            } else if e5.cd > 0.25 {
+                // circle at the edge of its preferred range while waiting
+                mvx = -uy * 0.30 * sgn
+                mvy = ux * 0.30 * sgn
+            }
+        }
+        // Separation from other enemies
+        let sx = 0.0
+        let sy = 0.0
+        for j: u64 in 0..MAX_ENEMIES {
+            if j != idx {
+                let o = w.enemies[j]
+                if o.active != 0 && o.state != ES_RISE {
+                    let ddx = e5.x - o.x
+                    let ddy = e5.y - o.y
+                    let dd = std.f32.sqrt(ddx * ddx + ddy * ddy)
+                    let min = e5.r + o.r + 24.0
+                    if dd < min && dd > 0.01 {
+                        let push = (min - dd) / min
+                        sx += ddx / dd * push
+                        sy += ddy / dd * push
+                    }
+                }
+            }
+        }
+        let speed = enemy_base_speed(e5.kind) * slow_mul * (if e5.elite != 0 { 1.06 } else { 1.0 }) * enemy_speed_mul(w)
+        // A fresh hit makes the enemy recoil: near-zero footspeed for 0.1s.
+        if e5.hurt_t > 0.0 { speed *= 0.12 }
+        e5.x = clamp_floor_x(e5.x + (mvx * speed + sx * speed * 3.4) * dt, e5.r)
+        e5.y = clamp_floor_y(e5.y + (mvy * speed * 0.72 + sy * speed * 3.0) * dt, e5.r)
+        if dt > 0.0001 {
+            e5.vx = (e5.x - ox) / dt
+            e5.vy = (e5.y - oy) / dt
+        } else {
+            e5.vx = 0.0
+            e5.vy = 0.0
+        }
+        w.enemies[idx] = e5
+        // Decide attack (not while recoiling from a hit)
+        if e5.cd <= 0.0 && e5.state == ES_CHASE && e5.hurt_t <= 0.0 {
+            let in_range = false
+            if atype == EA_SLAM { in_range = d < 190.0 }
+            else if atype == EA_CHARGE { in_range = d < 235.0 && d > 30.0 }
+            else if atype == EA_PROJ { in_range = d < 320.0 }
+            else { in_range = d < (if e5.kind == 5 { 92.0 } else { 128.0 }) }
+            in_range = in_range && enemy_token_ok(w, idx)
+            if in_range {
+                start_enemy_windup(mut w, idx)
+            }
+        }
+    }
+}

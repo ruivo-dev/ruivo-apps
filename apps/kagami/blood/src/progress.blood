@@ -1,0 +1,1056 @@
+namespace kagami
+
+@overflow(wrap)
+priv fn mix_seed(seed: u64) -> u64 {
+    let x = seed * 0x9E3779B97F4A7C15 + 0x517cc1b727220a95
+    let y = x ^ (x >> 33)
+    y * 0xff51afd7ed558ccd
+}
+
+priv fn reset_world(mut w: World) {
+    let f = World.new()
+    w.rng = f.rng
+    w.seed = f.seed
+    w.weapon = f.weapon
+    w.flags = f.flags
+    w.parry_bonus = f.parry_bonus
+    w.cast_cd_mul = f.cast_cd_mul
+    w.prev_held = f.prev_held
+    w.prev_pressed = f.prev_pressed
+    w.scene = f.scene
+    w.stage = f.stage
+    w.region_idx = f.region_idx
+    w.kind = f.kind
+    w.wave = f.wave
+    w.wave_count = f.wave_count
+    w.stage_t = f.stage_t
+    w.room_t = f.room_t
+    w.room_clear_t = f.room_clear_t
+    w.gate_count = f.gate_count
+    w.gate_near = f.gate_near
+    w.gate_dwell = f.gate_dwell
+    w.gate_dwell_t = f.gate_dwell_t
+    w.run_time = f.run_time
+    w.hitstop = f.hitstop
+    w.shake = f.shake
+    w.flash = f.flash
+    w.flash_r = f.flash_r
+    w.flash_g = f.flash_g
+    w.flash_b = f.flash_b
+    w.zoom = f.zoom
+    w.slowmo = f.slowmo
+    w.style_score = f.style_score
+    w.style_rank = f.style_rank
+    w.style_t = f.style_t
+    w.gilt = f.gilt
+    w.kills = f.kills
+    w.moon_bonus = f.moon_bonus
+    w.draft_pref = f.draft_pref
+    w.shop_count = f.shop_count
+    w.event_id = f.event_id
+    w.last_event_id = f.last_event_id
+    w.event_opt_count = f.event_opt_count
+    w.events = f.events
+    w.pending_events = f.pending_events
+    w.revive_used = f.revive_used
+    w.player = f.player
+    w.boss = f.boss
+    w.enemies = f.enemies
+    w.projectiles = f.projectiles
+    w.telegraphs = f.telegraphs
+    w.zones = f.zones
+    w.delayed = f.delayed
+    w.fxs = f.fxs
+    w.texts = f.texts
+    w.levels = f.levels
+    w.wave_delay = f.wave_delay
+    w.wave_started = f.wave_started
+    w.cleared = f.cleared
+    w.clear_settled = f.clear_settled
+    w.stage_done = f.stage_done
+    w.boss_dead_done = f.boss_dead_done
+    w.post_clear_t = f.post_clear_t
+    w.death_scene_t = f.death_scene_t
+    w.gate_types = f.gate_types
+    w.gate_x = f.gate_x
+    w.gate_y = f.gate_y
+    w.gate_r = f.gate_r
+    w.gate_picked_this = f.gate_picked_this
+    w.gate_armed = f.gate_armed
+    w.draft_ids = f.draft_ids
+    w.draft_rank = f.draft_rank
+    w.draft_count = f.draft_count
+    w.shop = f.shop
+    w.shop_n = f.shop_n
+    w.event_done = f.event_done
+    w.tick_count = f.tick_count
+}
+
+priv fn reset_player_for_stage(mut w: World) {
+    let dm = dash_max_of(w)
+    let p = w.player
+    p.x = 320.0
+    p.y = 292.0
+    p.vx = 0.0
+    p.vy = 0.0
+    p.aim_x = 1.0
+    p.aim_y = 0.0
+    p.face = 1.0
+    p.state = PS_IDLE
+    p.state_t = 0.0
+    p.state_dur = 0.0
+    p.atk_kind = AK_NONE
+    p.atk_t = 0.0
+    p.atk_dur = 0.0
+    p.atk_active = 0
+    p.inv = 0.0
+    p.hurt_t = 0.0
+    p.parry_t = 0.0
+    p.parry_cd = 0.0
+    p.parry_success_t = 0.0
+    p.dash_t = 0.0
+    p.dash_max = dm
+    p.dash_charges = dm
+    p.dash_dir_x = 1.0
+    p.dash_dir_y = 0.0
+    p.dash_recharge_t = 0.0
+    p.flip_t = 0.0
+    p.flip_cd = 0.0
+    p.bloom_t = 0.0
+    p.shield = 0
+    p.shield_t = 0.0
+    p.riposte_t = 0.0
+    p.moving = 0
+    p.run_t = 0.0
+    p.cast_cd = 0.0
+    p.hit_flash = 0.0
+    p.perfect_dodge_t = 0.0
+    p.charge_t = 0.0
+    p.charge_held = 0
+    p.weapon = w.weapon
+    p.foxfire_t = 0.0
+    p.cleave_repeat_t = 0.0
+    p.cast_skill_id = -1
+    p.cast_skill_t = 0.0
+    p.attack_held_heavy = 0
+    p.hurt_dir_x = 0.0
+    p.hurt_dir_y = 0.0
+    p.hit_mask = 0
+    p.hit_boss = 0
+    p.chain_step = 0
+    p.combo_t = 0.0
+    p.buf_light = 0.0
+    p.buf_heavy = 0.0
+    p.buf_dash = 0.0
+    p.buf_parry = 0.0
+    p.buf_cast = 0.0
+    p.buf_flip = 0.0
+    p.buf_skill = [0.0, 0.0, 0.0]
+    p.dash_atk_buf = 0.0
+    p.post_dash_t = 0.0
+    p.last_dash_x = 1.0
+    p.last_dash_y = 0.0
+    p.atk_aim_x = 1.0
+    p.atk_aim_y = 0.0
+    p.atk_riposte = 0
+    p.atk_dir_fx = 0
+    p.atk_crit = 0
+    p.atk_lunge_done = 0.0
+    p.cleave_repeat = 0
+    p.perfect_dodged = 0
+    p.skill_cds = [0.0, 0.0, 0.0]
+    p.dead_t = 0.0
+    w.player = p
+}
+
+priv fn clear_stage_entities(mut w: World) {
+    clear_enemies(mut w)
+    w.boss.present = 0
+    clear_all_projectiles(mut w)
+    clear_all_telegraphs(mut w)
+    clear_all_zones(mut w)
+    clear_all_delayed(mut w)
+    clear_all_fx(mut w)
+    clear_all_texts(mut w)
+}
+
+priv fn start_stage(mut w: World, stage: u32) {
+    let st = clamp_u32(stage, 0, 5)
+    w.stage = st
+    w.player.magick = w.player.magick_max
+    w.region_idx = st / 2
+    w.kind = st % 2
+    w.wave = 0
+    w.wave_count = if w.kind == 0 { 3 } else { 0 }
+    w.stage_t = 0.0
+    w.room_t = 0.0
+    w.room_clear_t = 0.0
+    w.wave_delay = 0.55
+    w.wave_started = 0
+    w.cleared = 0
+    w.clear_settled = 0
+    w.stage_done = 0
+    w.boss_dead_done = 0
+    w.post_clear_t = 0.0
+    w.death_scene_t = 0.0
+    w.gate_count = 0
+    w.gate_near = -1
+    w.gate_dwell = 0.0
+    w.gate_dwell_t = 0.0
+    w.gate_picked_this = 0
+    w.gate_armed = 0
+    w.draft_count = 0
+    w.shop_n = 0
+    w.shop_count = 0
+    w.event_id = -1
+    w.event_opt_count = 0
+    w.event_done = 0
+    w.draft_pref = 0
+    w.gate_types = [0, 0, 0]
+    w.gate_x = [0.0, 0.0, 0.0]
+    w.gate_y = [0.0, 0.0, 0.0]
+    w.draft_ids = [0, 0, 0]
+    w.draft_rank = [0, 0, 0]
+    w.shop[0] = empty_shop()
+    w.shop[1] = empty_shop()
+    w.shop[2] = empty_shop()
+    w.scene = if w.kind == 0 { SCENE_ARENA } else { SCENE_BOSS }
+    clear_stage_entities(mut w)
+    reset_player_for_stage(mut w)
+    if w.kind == 1 {
+        spawn_boss(mut w, w.region_idx)
+    }
+    w.events |= EV_STAGE_START
+}
+
+priv fn begin_run_setup(mut w: World, seed: u32, weapon: u32, max_hp: f32, hp: f32, parry_bonus: f32, cast_cd_mul: f32, flags: u32) {
+    reset_world(mut w)
+    w.seed = seed
+    w.rng = mix_seed(seed.to_u64() + 1)
+    w.weapon = clamp_u32(weapon, 0, 2)
+    w.player.weapon = w.weapon
+    w.flags = flags
+    w.parry_bonus = parry_bonus
+    w.cast_cd_mul = cast_cd_mul
+    w.player.max_hp = max_hp
+    w.player.hp = minf(hp, max_hp)
+    if (flags & 1) != 0 {
+        let id = rng_int(mut w, 15).to_u32()
+        w.player.skill_ids[0] = id.to_i32()
+        w.levels[id] = 1
+    }
+    start_stage(mut w, 0)
+    w.pending_events |= w.events
+    w.events = 0
+}
+
+priv fn resume_run_setup(mut w: World, seed: u32, weapon: u32, stage: u32, max_hp: f32, hp: f32, parry_bonus: f32, cast_cd_mul: f32, flags: u32, gilt: u32, moon_bonus: f32, run_time: f32) {
+    reset_world(mut w)
+    w.seed = seed
+    w.rng = mix_seed(seed.to_u64() + stage.to_u64() * 131 + 1)
+    w.weapon = clamp_u32(weapon, 0, 2)
+    w.player.weapon = w.weapon
+    w.flags = flags
+    w.parry_bonus = parry_bonus
+    w.cast_cd_mul = cast_cd_mul
+    w.player.max_hp = max_hp
+    w.player.hp = minf(hp, max_hp)
+    w.gilt = gilt
+    w.moon_bonus = moon_bonus
+    w.run_time = run_time
+    w.revive_used = 0
+    start_stage(mut w, clamp_u32(stage, 0, 5))
+    w.pending_events |= w.events
+    w.events = 0
+}
+
+priv fn grant_skill_up(mut w: World, id: u32, new_rank: u32) -> bool {
+    if id >= SK_MAX { return false }
+    let old = w.levels[id]
+    let cap = if id >= 29 { 1 } else { 3 }
+    let nr = clamp_u32(new_rank, 1, cap)
+    if old > 0 && nr <= old { return false }
+    if skill_is_active(id) && old == 0 {
+        let slot_i: i32 = -1
+        for i: u64 in 0..3 {
+            if w.player.skill_ids[i] < 0 { slot_i = i.to_i32(); break }
+        }
+        if slot_i < 0 { return false }
+        let s = slot_i.to_u64()
+        w.player.skill_ids[s] = id.to_i32()
+        w.player.skill_cds[s] = 0.0
+    }
+    let old2 = w.levels[id]
+    w.levels[id] = nr
+    if id == SK_FOX_VIGOR {
+        let delta = (nr - old2).to_f32()
+        if delta > 0.0 {
+            let p = w.player
+            p.max_hp = minf(15.0, p.max_hp + delta)
+            p.hp = minf(p.max_hp, p.hp + delta)
+            w.player = p
+            w.events |= EV_HEAL
+            spawn_fx(mut w, FX_HEAL, p.x, p.y, 0.0, 0.0, 0.5, 16.0, 0.0, 0.0, 0.0)
+        }
+    }
+    true
+}
+
+priv fn grant_skill_force(mut w: World, id: u32, rank: u32) -> bool {
+    if id >= SK_MAX { return false }
+    let old = w.levels[id]
+    let cap = if id >= 29 { 1 } else { 3 }
+    let nr = clamp_u32(rank, 1, cap)
+    if skill_is_active(id) && old == 0 {
+        let slot_i: i32 = -1
+        for i: u64 in 0..3 {
+            if w.player.skill_ids[i] < 0 { slot_i = i.to_i32(); break }
+        }
+        if slot_i < 0 { return false }
+        let s = slot_i.to_u64()
+        w.player.skill_ids[s] = id.to_i32()
+        w.player.skill_cds[s] = 0.0
+    }
+    let old2 = w.levels[id]
+    w.levels[id] = nr
+    if id == SK_FOX_VIGOR {
+        let delta = (nr - old2).to_f32()
+        if delta > 0.0 {
+            let p = w.player
+            p.max_hp = minf(15.0, p.max_hp + delta)
+            p.hp = minf(p.max_hp, p.hp + delta)
+            w.player = p
+        }
+    }
+    true
+}
+
+priv fn shuffle_ids(mut w: World, opts: u64, arr: [u32; 48], n: u32) -> [u32; 48] {
+    let out = arr
+    if n > 1 {
+        let i = n.to_u64()
+        while i > 1 {
+            let j = rng_int(mut w, i).to_u32()
+            let tmp = out[i - 1]
+            out[i - 1] = out[j]
+            out[j] = tmp
+            i -= 1
+        }
+    }
+    let _ = opts
+    out
+}
+
+priv fn build_draft_choices(mut w: World, pref: u32) {
+    w.draft_pref = pref
+    w.draft_count = 0
+    w.draft_ids = [0, 0, 0]
+    w.draft_rank = [0, 0, 0]
+    // Duos first
+    if w.levels[29] == 0 && w.levels[0] > 0 && w.levels[19] > 0 {
+        w.draft_ids[w.draft_count.to_u64()] = 29
+        w.draft_count += 1
+    }
+    if w.draft_count < 3 && w.levels[30] == 0 && w.levels[2] > 0 && w.levels[10] > 0 {
+        w.draft_ids[w.draft_count.to_u64()] = 30
+        w.draft_count += 1
+    }
+    if w.draft_count < 3 && w.levels[31] == 0 && w.levels[11] > 0 && w.levels[9] > 0 {
+        w.draft_ids[w.draft_count.to_u64()] = 31
+        w.draft_count += 1
+    }
+    let used = slots_used(w)
+    let act: [u32; 48] = [0; 48]
+    let ac: u32 = 0
+    for id: u32 in 0..15 {
+        let lv = w.levels[id]
+        if (lv == 0 && used < 3) || (lv > 0 && lv < 3) {
+            act[ac.to_u64()] = id
+            ac += 1
+        }
+    }
+    let pas: [u32; 48] = [0; 48]
+    let pc: u32 = 0
+    for id: u32 in 15..29 {
+        if w.levels[id] < 3 {
+            pas[pc.to_u64()] = id
+            pc += 1
+        }
+    }
+    // Patron verb boons (Attack / Dash / Cast rewrites, rank 1 only)
+    for id: u32 in 32..41 {
+        if w.levels[id] == 0 {
+            pas[pc.to_u64()] = id
+            pc += 1
+        }
+    }
+    act = shuffle_ids(mut w, 1, act, ac)
+    pas = shuffle_ids(mut w, 2, pas, pc)
+    let ai: u32 = 0
+    let pi: u32 = 0
+    if pref == 1 {
+        // passives first
+        while w.draft_count < 3 && pi < pc {
+            let id = pas[pi.to_u64()]
+            pi += 1
+            w.draft_ids[w.draft_count.to_u64()] = id
+            w.draft_count += 1
+        }
+        while w.draft_count < 3 && ai < ac {
+            let id = act[ai.to_u64()]
+            ai += 1
+            w.draft_ids[w.draft_count.to_u64()] = id
+            w.draft_count += 1
+        }
+    } else {
+        // Hades-style spread: Active, Active, Passive/Verb (then fill from
+        // whatever remains) so every draft shows a verb/passive choice too.
+        for slot_i: u64 in 0..3 {
+            if w.draft_count >= 3 { break }
+            let want_p = slot_i == 2
+            if want_p {
+                if pi < pc {
+                    let id = pas[pi.to_u64()]
+                    pi += 1
+                    w.draft_ids[w.draft_count.to_u64()] = id
+                    w.draft_count += 1
+                } else if ai < ac {
+                    let id = act[ai.to_u64()]
+                    ai += 1
+                    w.draft_ids[w.draft_count.to_u64()] = id
+                    w.draft_count += 1
+                }
+            } else {
+                if ai < ac {
+                    let id = act[ai.to_u64()]
+                    ai += 1
+                    w.draft_ids[w.draft_count.to_u64()] = id
+                    w.draft_count += 1
+                } else if pi < pc {
+                    let id = pas[pi.to_u64()]
+                    pi += 1
+                    w.draft_ids[w.draft_count.to_u64()] = id
+                    w.draft_count += 1
+                }
+            }
+        }
+        while w.draft_count < 3 && pi < pc {
+            let id = pas[pi.to_u64()]
+            pi += 1
+            w.draft_ids[w.draft_count.to_u64()] = id
+            w.draft_count += 1
+        }
+        while w.draft_count < 3 && ai < ac {
+            let id = act[ai.to_u64()]
+            ai += 1
+            w.draft_ids[w.draft_count.to_u64()] = id
+            w.draft_count += 1
+        }
+    }
+    for i: u64 in 0..3 {
+        if i < w.draft_count.to_u64() {
+            let id = w.draft_ids[i]
+            let lv = w.levels[id]
+            w.draft_rank[i] = if lv >= 3 { 3 } else { lv + 1 }
+        }
+    }
+}
+
+priv fn open_draft(mut w: World, pref: u32) {
+    build_draft_choices(mut w, pref)
+    if w.draft_count == 0 {
+        advance_stage(mut w)
+        return
+    }
+    w.scene = SCENE_DRAFT
+    w.gate_count = 0
+    w.gate_near = -1
+    w.gate_dwell = 0.0
+    w.gate_dwell_t = 0.0
+    w.gate_armed = 0
+    w.events |= EV_DRAFT_OPEN
+}
+
+priv fn mystery_available(w: World) -> bool {
+    if slots_used(w) < 3 {
+        for id: u32 in 0..15 {
+            if w.levels[id] == 0 { return true }
+        }
+    }
+    for id: u32 in 15..29 {
+        if w.levels[id] == 0 { return true }
+    }
+    for id: u32 in 32..41 {
+        if w.levels[id] == 0 { return true }
+    }
+    if w.levels[29] == 0 && w.levels[0] > 0 && w.levels[19] > 0 { return true }
+    if w.levels[30] == 0 && w.levels[2] > 0 && w.levels[10] > 0 { return true }
+    if w.levels[31] == 0 && w.levels[11] > 0 && w.levels[9] > 0 { return true }
+    false
+}
+
+priv fn grant_mystery_boon(mut w: World) -> bool {
+    let pool: [u32; 48] = [0; 48]
+    let n: u32 = 0
+    // Prefer an unowned active if an active slot is free.
+    if slots_used(w) < 3 {
+        for id: u32 in 0..15 {
+            if w.levels[id] == 0 {
+                pool[n.to_u64()] = id
+                n += 1
+            }
+        }
+        if n > 0 {
+            let pick = rng_int(mut w, n.to_u64()).to_u32()
+            let id = pool[pick.to_u64()]
+            return grant_skill_up(mut w, id, 1)
+        }
+    }
+    // Else unowned passives + verb boons, plus duos only when their prereqs are owned.
+    for id: u32 in 15..29 {
+        if w.levels[id] == 0 {
+            pool[n.to_u64()] = id
+            n += 1
+        }
+    }
+    for id: u32 in 32..41 {
+        if w.levels[id] == 0 {
+            pool[n.to_u64()] = id
+            n += 1
+        }
+    }
+    if w.levels[29] == 0 && w.levels[0] > 0 && w.levels[19] > 0 {
+        pool[n.to_u64()] = 29
+        n += 1
+    }
+    if w.levels[30] == 0 && w.levels[2] > 0 && w.levels[10] > 0 {
+        pool[n.to_u64()] = 30
+        n += 1
+    }
+    if w.levels[31] == 0 && w.levels[11] > 0 && w.levels[9] > 0 {
+        pool[n.to_u64()] = 31
+        n += 1
+    }
+    if n == 0 { return false }
+    let pick = rng_int(mut w, n.to_u64()).to_u32()
+    let id = pool[pick.to_u64()]
+    grant_skill_up(mut w, id, 1)
+}
+
+priv fn build_shop_offers(mut w: World) {
+    let pool: [u32; 48] = [0; 48]
+    let n: u32 = 0
+    for id: u32 in 0..29 {
+        let lv = w.levels[id]
+        if lv > 0 && lv < 3 {
+            pool[n.to_u64()] = id
+            n += 1
+        }
+    }
+    pool = shuffle_ids(mut w, 3, pool, n)
+    let take = if n < 2 { n } else { 2 }
+    for i: u64 in 0..3 {
+        w.shop[i] = empty_shop()
+    }
+    let idx: u32 = 0
+    for i: u32 in 0..take {
+        let sid = pool[i.to_u64()]
+        w.shop[idx.to_u64()] = ShopSlot { kind: 1, id: sid, cost: 10, sold: 0 }
+        idx += 1
+    }
+    if idx < 3 && mystery_available(w) {
+        w.shop[idx.to_u64()] = ShopSlot { kind: 2, id: 0, cost: 14, sold: 0 }
+        idx += 1
+    }
+    if idx < 3 {
+        w.shop[idx.to_u64()] = ShopSlot { kind: 0, id: 0, cost: 6, sold: 0 }
+        idx += 1
+    }
+    w.shop_n = idx
+    w.shop_count = idx
+}
+
+priv fn open_shop(mut w: World) {
+    build_shop_offers(mut w)
+    w.scene = SCENE_SHOP
+    w.events |= EV_SHOP_OPEN
+}
+
+priv fn open_event(mut w: World) {
+    let r = rng_int(mut w, 3).to_u32()
+    let id = if w.last_event_id >= 0 && r.to_i32() == w.last_event_id {
+        (r + 1 + rng_int(mut w, 2).to_u32()) % 3
+    } else {
+        r
+    }
+    w.event_id = id.to_i32()
+    w.last_event_id = id.to_i32()
+    w.event_opt_count = 2
+    w.event_done = 0
+    w.scene = SCENE_EVENT
+    w.events |= EV_EVENT_OPEN
+}
+
+priv fn gate_position_is_clear(w: World, x: f32, y: f32) -> bool {
+    let safe = true
+    for i: u64 in 0..w.gate_count.to_u64() {
+        if dist(x, y, w.gate_x[i], w.gate_y[i]) <= w.gate_r + 8.0 {
+            safe = false
+        }
+    }
+    safe
+}
+
+priv fn enter_gates(mut w: World) {
+    if w.stage >= 5 {
+        w.scene = SCENE_ENDING
+        w.events |= EV_RUN_END
+        return
+    }
+    clear_enemies(mut w)
+    w.boss.present = 0
+    clear_all_projectiles(mut w)
+    clear_all_telegraphs(mut w)
+    clear_all_zones(mut w)
+    clear_all_delayed(mut w)
+    w.scene = SCENE_GATES
+    w.cleared = 1
+    w.player.magick = w.player.magick_max
+    w.gate_r = 44.0
+    w.gate_x[0] = -80.0
+    w.gate_x[1] = 320.0
+    w.gate_x[2] = 720.0
+    w.gate_y[0] = 320.0
+    w.gate_y[1] = 320.0
+    w.gate_y[2] = 320.0
+    if w.stage == 0 {
+        w.gate_count = 3
+        w.gate_types[0] = GATE_BOON_ACTIVE
+        w.gate_types[1] = GATE_REST
+        w.gate_types[2] = GATE_SPIRIT
+    } else if w.stage == 1 || w.stage == 3 {
+        w.gate_count = 2
+        w.gate_x[0] = -40.0
+        w.gate_x[1] = 680.0
+        w.gate_x[2] = 0.0
+        w.gate_y[0] = 320.0
+        w.gate_y[1] = 320.0
+        w.gate_y[2] = 0.0
+        w.gate_types[0] = GATE_BOON_ACTIVE
+        w.gate_types[1] = GATE_BOON_PASSIVE
+        w.gate_types[2] = 0
+    } else if w.stage == 2 {
+        w.gate_count = 3
+        w.gate_types[0] = GATE_BOON_ACTIVE
+        w.gate_types[1] = GATE_SHOP
+        w.gate_types[2] = GATE_MOON
+    } else {
+        w.gate_count = 3
+        w.gate_types[0] = GATE_BOON_PASSIVE
+        w.gate_types[1] = GATE_EVENT
+        w.gate_types[2] = GATE_SPIRIT
+    }
+    w.gate_near = -1
+    w.gate_dwell = 0.0
+    w.gate_dwell_t = 0.0
+    w.gate_picked_this = 0
+    w.gate_armed = 0
+    w.draft_count = 0
+    w.shop_n = 0
+    w.event_id = -1
+    w.event_opt_count = 0
+    // Reset the player into a neutral state for the gate room, outside every gate ring.
+    let px = clamp_floor_x(320.0, PLAYER_R)
+    let py0 = clamp_floor_y(w.gate_y[0] + w.gate_r + 12.0, PLAYER_R)
+    let py = py0
+    let px_final = px
+    if !gate_position_is_clear(w, px_final, py) {
+        let found = false
+        let iy: u32 = 0
+        while iy < 28 && !found {
+            let cy = clamp_floor_y(FLOOR_Y1 - PLAYER_R - iy.to_f32() * 7.0, PLAYER_R)
+            let ix: u32 = 0
+            while ix < 60 && !found {
+                let off = (ix / 2).to_f32() * 10.0 * (if (ix % 2) == 0 { 1.0 } else { -1.0 })
+                let cx = clamp_floor_x(320.0 + off, PLAYER_R)
+                if gate_position_is_clear(w, cx, cy) {
+                    px_final = cx
+                    py = cy
+                    found = true
+                }
+                ix += 1
+            }
+            iy += 1
+        }
+    }
+    w.gate_armed = if gate_position_is_clear(w, px_final, py) { 1 } else { 0 }
+    let p = w.player
+    p.x = px_final
+    p.y = py
+    p.state = PS_IDLE
+    p.state_t = 0.0
+    p.state_dur = 0.0
+    p.atk_kind = AK_NONE
+    p.atk_t = 0.0
+    p.atk_dur = 0.0
+    p.atk_active = 0
+    p.hurt_t = 0.0
+    p.parry_t = 0.0
+    p.parry_success_t = 0.0
+    p.vx = 0.0
+    p.vy = 0.0
+    p.charge_t = 0.0
+    p.charge_held = 0
+    p.buf_light = 0.0
+    p.buf_heavy = 0.0
+    p.buf_dash = 0.0
+    p.buf_parry = 0.0
+    p.buf_cast = 0.0
+    p.buf_flip = 0.0
+    p.buf_skill = [0.0, 0.0, 0.0]
+    p.dash_atk_buf = 0.0
+    p.post_dash_t = 0.0
+    p.combo_t = 0.0
+    p.chain_step = 0
+    p.hit_mask = 0
+    p.hit_boss = 0
+    p.cast_skill_id = -1
+    p.cast_skill_t = 0.0
+    p.cleave_repeat = 0
+    w.player = p
+}
+
+priv fn settle_arena_clear(mut w: World) {
+    if w.clear_settled != 0 { return }
+    w.clear_settled = 1
+    clear_all_projectiles(mut w)
+    clear_all_telegraphs(mut w)
+    clear_all_zones(mut w)
+    clear_all_delayed(mut w)
+    let _ = heal_player(mut w, 1.0)
+    w.gilt += 5
+    w.room_clear_t = 0.0
+    w.events |= EV_ROOM_CLEAR
+    enter_gates(mut w)
+}
+
+priv fn advance_stage(mut w: World) {
+    if w.stage + 1 >= 6 {
+        clear_stage_pressure(mut w)
+        clear_enemies(mut w)
+        w.boss.present = 0
+        w.scene = SCENE_ENDING
+        w.gate_count = 0
+        w.draft_count = 0
+        w.shop_n = 0
+        w.event_id = -1
+        w.events |= EV_RUN_END
+        return
+    }
+    start_stage(mut w, w.stage + 1)
+}
+
+priv fn gate_pick(mut w: World, idx: u32) -> bool {
+    if w.scene != SCENE_GATES || idx >= w.gate_count { return false }
+    let gtype = w.gate_types[idx]
+    w.events |= EV_GATE_PICKED
+    w.gate_count = 0
+    w.gate_near = -1
+    w.gate_dwell = 0.0
+    w.gate_dwell_t = 0.0
+    w.gate_armed = 0
+    w.gate_picked_this = 1
+    if gtype == GATE_BOON_ACTIVE {
+        open_draft(mut w, 0)
+    } else if gtype == GATE_BOON_PASSIVE {
+        open_draft(mut w, 1)
+    } else if gtype == GATE_REST {
+        let _ = heal_player(mut w, 3.0)
+        w.moon_bonus += 8.0
+        advance_stage(mut w)
+    } else if gtype == GATE_MOON {
+        let _ = heal_player(mut w, 2.0)
+        w.moon_bonus += 20.0 * moon_mul(w)
+        advance_stage(mut w)
+    } else if gtype == GATE_SHOP {
+        open_shop(mut w)
+    } else if gtype == GATE_EVENT {
+        open_event(mut w)
+    } else if gtype == GATE_SPIRIT {
+        let _ = heal_player(mut w, 1.0)
+        let pool: [u32; 48] = [0; 48]
+        let n: u32 = 0
+        for id: u32 in 0..29 {
+            let lv = w.levels[id]
+            if lv > 0 && lv < 3 {
+                pool[n.to_u64()] = id
+                n += 1
+            }
+        }
+        if n > 0 {
+            let pick = rng_int(mut w, n.to_u64()).to_u32()
+            let id = pool[pick.to_u64()]
+            let _ = grant_skill_up(mut w, id, w.levels[id] + 1)
+        } else {
+            w.moon_bonus += 15.0
+        }
+        w.moon_bonus += 8.0
+        advance_stage(mut w)
+    } else {
+        advance_stage(mut w)
+    }
+    true
+}
+
+priv fn event_choose(mut w: World, opt: u32) {
+    let ev = w.event_id
+    if ev == 0 {
+        if opt == 0 {
+            // Mirror Bargain: upgrade random owned skill below 3 (prefer highest below 3), hp -1
+            let best: u32 = 0
+            for id: u32 in 0..29 {
+                let lv = w.levels[id]
+                if lv > 0 && lv < 3 && lv > best { best = lv }
+            }
+            if best > 0 {
+                let pool: [u32; 48] = [0; 48]
+                let n: u32 = 0
+                for id: u32 in 0..29 {
+                    if w.levels[id] == best {
+                        pool[n.to_u64()] = id
+                        n += 1
+                    }
+                }
+                let pick = rng_int(mut w, n.to_u64()).to_u32()
+                let id = pool[pick.to_u64()]
+                let _ = grant_skill_up(mut w, id, w.levels[id] + 1)
+            } else {
+                w.moon_bonus += 15.0
+            }
+            w.player.hp = maxf(1.0, w.player.hp - 1.0)
+        } else {
+            w.gilt += 12
+        }
+    } else if ev == 1 {
+        if opt == 0 {
+            let p = w.player
+            let gained = p.max_hp - p.hp
+            p.hp = p.max_hp
+            w.player = p
+            if gained > 0.0 {
+                w.events |= EV_HEAL
+                spawn_fx(mut w, FX_HEAL, p.x, p.y, 0.0, 0.0, 0.5, 20.0, 0.0, 0.0, 0.0)
+                spawn_text(mut w, TX_HEAL, p.x, p.y - 64.0, gained, 1.0, 0.8)
+            }
+            w.gilt += 8
+        } else {
+            let pool: [u32; 48] = [0; 48]
+            let n: u32 = 0
+            for id: u32 in 15..29 {
+                if w.levels[id] == 0 {
+                    pool[n.to_u64()] = id
+                    n += 1
+                }
+            }
+            for id: u32 in 32..41 {
+                if w.levels[id] == 0 {
+                    pool[n.to_u64()] = id
+                    n += 1
+                }
+            }
+            if n > 0 {
+                let pick = rng_int(mut w, n.to_u64()).to_u32()
+                let id = pool[pick.to_u64()]
+                let _ = grant_skill_up(mut w, id, 1)
+            } else {
+                w.gilt += 12
+            }
+        }
+    } else {
+        // id 2 moon_forge
+        if opt == 0 {
+            // TEMPER: upgrade a random owned skill below rank 3, else +16 moonBonus.
+            let pool: [u32; 48] = [0; 48]
+            let n: u32 = 0
+            for id: u32 in 0..29 {
+                let lv = w.levels[id]
+                if lv > 0 && lv < 3 {
+                    pool[n.to_u64()] = id
+                    n += 1
+                }
+            }
+            if n > 0 {
+                let pick = rng_int(mut w, n.to_u64()).to_u32()
+                let id = pool[pick.to_u64()]
+                let _ = grant_skill_up(mut w, id, w.levels[id] + 1)
+            } else {
+                w.moon_bonus += 16.0
+            }
+        } else {
+            // QUENCH: +16 gilt.
+            w.gilt += 16
+        }
+    }
+    w.event_id = -1
+    w.event_opt_count = 0
+    w.event_done = 1
+    advance_stage(mut w)
+}
+
+priv fn action_impl(mut w: World, action: u32, arg: u32) -> u32 {
+    if action == 1 {
+        if w.scene != SCENE_DRAFT || arg >= w.draft_count { return 0 }
+        let id = w.draft_ids[arg]
+        let rank = w.draft_rank[arg]
+        let _ = grant_skill_up(mut w, id, rank)
+        w.draft_count = 0
+        advance_stage(mut w)
+        return 1
+    }
+    if action == 2 {
+        if w.scene != SCENE_SHOP || arg >= w.shop_n { return 0 }
+        let slot = w.shop[arg]
+        if slot.sold != 0 || w.gilt < slot.cost { return 0 }
+        if slot.kind == 2 {
+            if !grant_mystery_boon(mut w) { return 0 }
+            w.gilt -= slot.cost
+            w.shop[arg].sold = 1
+            return 1
+        }
+        w.gilt -= slot.cost
+        w.shop[arg].sold = 1
+        if slot.kind == 0 {
+            let _ = heal_player(mut w, 3.0)
+        } else {
+            let _ = grant_skill_up(mut w, slot.id, w.levels[slot.id] + 1)
+        }
+        return 1
+    }
+    if action == 3 {
+        if w.scene != SCENE_SHOP { return 0 }
+        w.shop_n = 0
+        advance_stage(mut w)
+        return 1
+    }
+    if action == 4 {
+        if w.scene != SCENE_EVENT || arg > 1 { return 0 }
+        event_choose(mut w, arg)
+        return 1
+    }
+    if action == 5 {
+        if w.scene != SCENE_GATES || arg >= w.gate_count { return 0 }
+        if gate_pick(mut w, arg) { return 1 }
+        return 0
+    }
+    0
+}
+
+priv fn debug_impl(mut w: World, cmd: u32, a: f32, b: f32) -> u32 {
+    if cmd == 1 {
+        for i: u64 in 0..MAX_ENEMIES {
+            if w.enemies[i].active != 0 {
+                let _ = damage_enemy(mut w, i, 999999.0, 0.0, 0.0, 0.0, -1.0, DF_SKILL | DF_NO_KNOCK, 0.0)
+            }
+        }
+        return 1
+    }
+    if cmd == 2 {
+        if w.kind != 0 || w.scene != SCENE_ARENA { return 0 }
+        if w.cleared != 0 { return 0 }
+        clear_enemies(mut w)
+        clear_all_telegraphs(mut w)
+        clear_enemy_projectiles(mut w)
+        if w.wave + 1 < w.wave_count {
+            w.wave += 1
+            spawn_wave(mut w, w.wave)
+            w.wave_started = 1
+            w.wave_delay = 0.0
+            w.events |= EV_WAVE_START
+        } else {
+            w.wave_started = 1
+            settle_arena_clear(mut w)
+        }
+        return 1
+    }
+    if cmd == 3 {
+        if w.boss.present == 0 || w.boss.state == BS_DEAD { return 0 }
+        let dmg = if a < 1.0 { 1.0 } else { a }
+        let _ = damage_boss(mut w, dmg, 0.0, 0.0, 1.0, 0.0, DF_HEAVY, 0.0)
+        return 1
+    }
+    if cmd == 4 {
+        let hv = clampf(a, 0.0, w.player.max_hp)
+        w.player.hp = hv
+        if hv <= 0.0 {
+            kill_player_now(mut w)
+        }
+        return 1
+    }
+    if cmd == 5 {
+        let id = std.f32.round(a).to_i32()
+        let rank = std.f32.round(b).to_i32()
+        if id < 0 || id >= SK_MAX.to_i32() { return 0 }
+        if rank <= 0 { return 0 }
+        if grant_skill_force(mut w, id.to_u32(), rank.to_u32()) { return 1 }
+        return 0
+    }
+    if cmd == 6 {
+        let gi = std.f32.round(a).to_i32()
+        if gi < 0 || gi >= w.gate_count.to_i32() { return 0 }
+        let idx = gi.to_u64()
+        w.player.x = w.gate_x[idx]
+        w.player.y = w.gate_y[idx]
+        w.player.vx = 0.0
+        w.player.vy = 0.0
+        return 1
+    }
+    if cmd == 7 {
+        if w.boss.present == 0 || w.boss.state == BS_DEAD { return 0 }
+        let bos = w.boss
+        bos.hp = maxf(1.0, std.f32.round(bos.max_hp * 0.49))
+        bos.phase = 1
+        bos.state = BS_IDLE
+        bos.state_t = 0.0
+        bos.state_dur = 0.3
+        bos.invuln = 0.0
+        bos.poise = bos.poise_max
+        bos.poise_idle_t = 0.0
+        bos.counter_stance = 0
+        bos.stance_t = 0.0
+        bos.dash_hit = 0
+        bos.move_stage = 0
+        w.boss = bos
+        clear_boss_pressure(mut w)
+        w.events |= EV_BOSS_PHASE
+        fx_ring(mut w, FX_SHOCK_RING, bos.x, bos.y, 140.0, 1.0, 0.5)
+        return 1
+    }
+    if cmd == 8 {
+        let g = std.f32.round(a).to_i32()
+        w.gilt = if g < 0 { 0 } else { g.to_u32() }
+        return 1
+    }
+    if cmd == 9 {
+        w.player.skill_cds = [0.0, 0.0, 0.0]
+        w.player.cast_cd = 0.0
+        w.player.parry_cd = 0.0
+        w.player.flip_cd = 0.0
+        return 1
+    }
+    if cmd == 10 {
+        advance_stage(mut w)
+        return 1
+    }
+    if cmd == 11 {
+        w.player.x = clamp_floor_x(a, PLAYER_R)
+        w.player.y = clamp_floor_y(b, PLAYER_R)
+        w.player.vx = 0.0
+        w.player.vy = 0.0
+        return 1
+    }
+    if cmd == 12 {
+        w.player.bloom = 100.0
+        return 1
+    }
+    0
+}

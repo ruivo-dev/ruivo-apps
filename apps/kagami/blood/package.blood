@@ -1,0 +1,10 @@
+/// KAGAMI 9.0 "Blood Moon" — complete run simulation core compiled to WebAssembly.
+Package {
+    name: "kagami"
+    version: "9.0.0"
+    src: "src"
+    entry: "kagami.k_root"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["k_init", "k_version", "k_begin_run", "k_resume_run", "k_set_slot", "k_set_passive", "k_tick", "k_action", "k_debug", "k_root"] }
+}

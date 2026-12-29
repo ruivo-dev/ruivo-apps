@@ -1,0 +1,592 @@
+namespace kagami
+
+priv fn update_gates(mut w: World, press: u32, dt: f32) {
+    let p = w.player
+    let near: i32 = -1
+    let gc = w.gate_count
+    for i: u64 in 0..gc.to_u64() {
+        if dist(p.x, p.y, w.gate_x[i], w.gate_y[i]) <= w.gate_r {
+            near = i.to_i32()
+            break
+        }
+    }
+    if near != w.gate_near {
+        w.gate_dwell_t = 0.0
+        w.gate_dwell = 0.0
+    }
+    w.gate_near = near
+    if near >= 0 {
+        if w.gate_armed != 0 {
+            w.gate_dwell_t += dt
+            w.gate_dwell = clampf(w.gate_dwell_t / 0.8, 0.0, 1.0)
+        }
+        if (w.gate_armed != 0 && w.gate_dwell_t >= 0.8) || (press & IN_INTERACT) != 0 {
+            let idx = near.to_u32()
+            let _ = gate_pick(mut w, idx)
+        }
+    } else {
+        w.gate_armed = 1
+        w.gate_dwell_t = 0.0
+        w.gate_dwell = 0.0
+    }
+}
+
+priv fn update_arena_flow(mut w: World, dt: f32) {
+    if w.cleared != 0 { return }
+    let alive = count_alive_enemies(w)
+    if w.wave_started == 0 {
+        w.wave_delay -= dt
+        if w.wave_delay <= 0.0 {
+            let wv = w.wave
+            spawn_wave(mut w, wv)
+            w.wave_started = 1
+            w.wave_delay = 0.0
+            w.events |= EV_WAVE_START
+        }
+        return
+    }
+    if alive == 0 {
+        let threshold = if w.wave + 1 < w.wave_count { 0.55 } else { 0.55 }
+        if w.wave_delay <= 0.0 { w.wave_delay = threshold }
+        w.wave_delay -= dt
+        if w.wave_delay <= 0.0 {
+            if w.wave + 1 < w.wave_count {
+                w.wave += 1
+                let wv = w.wave
+                spawn_wave(mut w, wv)
+                w.wave_delay = 0.0
+                w.events |= EV_WAVE_START
+            } else {
+                settle_arena_clear(mut w)
+            }
+        }
+    }
+}
+
+priv fn update_projectiles(mut w: World, dt: f32) {
+    for i: u64 in 0..MAX_PROJECTILES {
+        let pr = w.projectiles[i]
+        if pr.active == 0 { continue }
+        let nx = pr.x + pr.vx * dt
+        let ny = pr.y + pr.vy * dt
+        let nl = pr.life - dt
+        if nl <= 0.0 || nx < FLOOR_X0 - 90.0 || nx > FLOOR_X1 + 90.0 || ny < FLOOR_Y0 - 90.0 || ny > FLOOR_Y1 + 70.0 {
+            w.projectiles[i].active = 0
+            continue
+        }
+        w.projectiles[i].x = nx
+        w.projectiles[i].y = ny
+        w.projectiles[i].life = nl
+        let pr2 = w.projectiles[i]
+        if pr2.team == 1 {
+            let p = w.player
+            if p.state != PS_DEAD && dist(nx, ny, p.x, p.y) < pr2.r + PLAYER_R {
+                let res = hit_player(mut w, pr2.dmg, nx - pr2.vx * 0.05, ny - pr2.vy * 0.05, false, 0, 0)
+                if res == 1 || res == 4 {
+                    w.projectiles[i].active = 0
+                    spawn_fx(mut w, FX_INK_SPLASH, nx, ny, 0.0, 0.0, 0.3, pr2.r * 2.2, 0.0, pr2.kind.to_f32(), 0.0)
+                    fx_hit_spark(mut w, nx, ny, 9.0, 1.0)
+                }
+            }
+        } else {
+            let mag = maxf(0.001, std.f32.sqrt(pr2.vx * pr2.vx + pr2.vy * pr2.vy))
+            let ux = pr2.vx / mag
+            let uy = pr2.vy / mag
+            let flags: u32 = 0
+            if pr2.skill != 0 { flags |= DF_SKILL }
+            if pr2.heavy != 0 { flags |= DF_HEAVY }
+            // Boss
+            if pr2.hit_boss == 0 {
+                let b = w.boss
+                if b.present != 0 && b.state != BS_DEAD && b.state != BS_PHASE && dist(nx, ny, b.x, b.y) < pr2.r + b.r {
+                    w.projectiles[i].hit_boss = 1
+                    let _ = damage_boss(mut w, pr2.dmg, pr2.poise, pr2.kb, ux, uy, flags, 4.0)
+                    let cur = w.projectiles[i]
+                    if cur.active != 0 {
+                        if cur.pierce > 0 { cur.pierce -= 1 }
+                        if cur.pierce == 0 { cur.active = 0 } else { w.projectiles[i] = cur }
+                    }
+                    fx_hit_spark(mut w, nx, ny, if pr2.skill != 0 { 10.0 } else { 8.0 }, 4.0)
+                }
+            }
+            // Enemies
+            for j: u64 in 0..MAX_ENEMIES {
+                let cur = w.projectiles[i]
+                if cur.active == 0 { break }
+                if (cur.hit_mask & (1u64 << j)) != 0 { continue }
+                let e = w.enemies[j]
+                if e.active != 0 && e.hp > 0.0 && dist(cur.x, cur.y, e.x, e.y) < cur.r + e.r {
+                    w.projectiles[i].hit_mask |= (1u64 << j)
+                    let _ = damage_enemy(mut w, j, cur.dmg, cur.poise, cur.kb, ux, uy, flags, 4.0)
+                    if cur.slow_t > 0.0 {
+                        let e2 = w.enemies[j]
+                        if e2.active != 0 && e2.kind != 4 {
+                            e2.slow_t = maxf(e2.slow_t, cur.slow_t)
+                            e2.flags |= 2u32
+                            w.enemies[j] = e2
+                        }
+                    }
+                    if w.projectiles[i].active != 0 {
+                        let c2 = w.projectiles[i]
+                        if c2.pierce > 0 { c2.pierce -= 1 }
+                        if c2.pierce == 0 { c2.active = 0 } else { w.projectiles[i] = c2 }
+                    }
+                    fx_hit_spark(mut w, cur.x, cur.y, 8.0, 4.0)
+                }
+            }
+        }
+    }
+}
+
+priv fn update_zones(mut w: World, dt: f32) {
+    for i: u64 in 0..MAX_ZONES {
+        let z = w.zones[i]
+        if z.active == 0 { continue }
+        z.t += dt
+        z.tick_t -= dt
+        if z.tick_t <= 0.0 {
+            z.tick_t += z.tick
+            if z.tick_t <= 0.0 { z.tick_t = z.tick }
+            if z.team == 1 {
+                let p = w.player
+                if p.state != PS_DEAD && dist(p.x, p.y, z.x, z.y) <= z.r {
+                    let _ = hit_player(mut w, z.dmg, z.x, z.y, false, 0, 0)
+                }
+            } else {
+                let flags = DF_DOT | (if z.skill != 0 { DF_SKILL } else { 0 })
+                area_hit_targets(mut w, z.x, z.y, z.r, z.dmg, 0.0, 0.0, flags, 0.0)
+            }
+        }
+        if z.t >= z.dur {
+            w.zones[i].active = 0
+        } else {
+            w.zones[i] = z
+        }
+    }
+}
+
+priv fn write_snapshot(w: World, mut out: [f32]) {
+    let n = if out.len() < OUT_FLOATS { out.len() } else { OUT_FLOATS }
+    for i: u64 in 0..n { out[i] = 0.0 }
+    if out.len() < OUT_FLOATS { return }
+
+    // ── HEADER ──────────────────────────────────────────────────────────────
+    let p = w.player
+    let alive = count_alive_enemies(w)
+    out[0] = w.scene.to_f32()
+    out[1] = w.stage.to_f32()
+    out[2] = w.region_idx.to_f32()
+    out[3] = w.kind.to_f32()
+    out[4] = w.wave.to_f32()
+    out[5] = w.wave_count.to_f32()
+    out[6] = alive.to_f32()
+    out[7] = w.room_clear_t
+    out[8] = w.gate_count.to_f32()
+    out[9] = w.gate_near.to_f32()
+    out[10] = w.gate_dwell
+    out[11] = w.run_time
+    out[12] = w.hitstop
+    out[13] = w.shake
+    out[14] = w.flash
+    out[15] = w.flash_r
+    out[16] = w.flash_g
+    out[17] = w.flash_b
+    out[18] = w.zoom
+    out[19] = w.slowmo
+    out[20] = w.style_score
+    out[21] = w.style_rank.to_f32()
+    out[22] = w.style_t
+    out[23] = p.bloom
+    out[24] = p.bloom_t
+    out[25] = w.gilt.to_f32()
+    out[26] = w.kills.to_f32()
+    out[27] = w.moon_bonus
+    out[28] = w.draft_pref.to_f32()
+    out[29] = w.shop_n.to_f32()
+    out[30] = w.event_id.to_f32()
+    out[31] = w.event_opt_count.to_f32()
+    out[32] = (w.events & 0x00FFFFFF).to_f32()
+    out[41] = (w.events >> 24).to_f32()
+    out[33] = if w.boss.present != 0 { w.boss.move_id.to_f32() } else { 0.0 }
+    out[34] = if w.boss.present != 0 && w.boss.state == BS_TELL { maxf(0.0, w.boss.state_dur - w.boss.state_t) } else { 0.0 }
+    out[35] = w.revive_used.to_f32()
+    out[36] = w.room_t
+    out[37] = 0.0
+    out[40] = 900.0
+
+    // ── PLAYER ──────────────────────────────────────────────────────────────
+    let po: u64 = OFF_PLAYER
+    out[po + 0] = p.x
+    out[po + 1] = p.y
+    out[po + 2] = p.vx
+    out[po + 3] = p.vy
+    out[po + 4] = p.aim_x
+    out[po + 5] = p.aim_y
+    out[po + 6] = p.face
+    out[po + 7] = p.state.to_f32()
+    out[po + 8] = p.state_t
+    out[po + 9] = p.state_dur
+    out[po + 10] = p.atk_kind.to_f32()
+    out[po + 11] = p.atk_t
+    out[po + 12] = p.atk_dur
+    out[po + 13] = p.atk_active.to_f32()
+    out[po + 14] = p.hp
+    out[po + 15] = p.max_hp
+    out[po + 16] = p.inv
+    out[po + 17] = p.hurt_t
+    out[po + 18] = p.parry_t
+    out[po + 19] = p.parry_cd
+    out[po + 20] = p.parry_success_t
+    out[po + 21] = p.dash_t
+    out[po + 22] = p.dash_charges.to_f32()
+    out[po + 23] = p.dash_max.to_f32()
+    out[po + 24] = p.dash_dir_x
+    out[po + 25] = p.dash_dir_y
+    out[po + 26] = p.flip_t
+    out[po + 27] = p.flip_cd
+    out[po + 28] = p.form.to_f32()
+    out[po + 29] = p.bloom
+    out[po + 30] = p.bloom_t
+    out[po + 31] = p.shield.to_f32()
+    out[po + 32] = p.shield_t
+    out[po + 33] = p.riposte_t
+    out[po + 34] = p.moving.to_f32()
+    out[po + 35] = p.run_t
+    out[po + 36] = p.cast_cd
+    out[po + 37] = p.hit_flash
+    out[po + 38] = p.skill_ids[0].to_f32()
+    out[po + 39] = p.skill_ids[1].to_f32()
+    out[po + 40] = p.skill_ids[2].to_f32()
+    out[po + 41] = p.skill_cds[0]
+    out[po + 42] = p.skill_cds[1]
+    out[po + 43] = p.skill_cds[2]
+    out[po + 44] = if p.skill_ids[0] >= 0 { w.levels[p.skill_ids[0].to_u64()].to_f32() } else { 0.0 }
+    out[po + 45] = if p.skill_ids[1] >= 0 { w.levels[p.skill_ids[1].to_u64()].to_f32() } else { 0.0 }
+    out[po + 46] = if p.skill_ids[2] >= 0 { w.levels[p.skill_ids[2].to_u64()].to_f32() } else { 0.0 }
+    out[po + 47] = p.perfect_dodge_t
+    out[po + 48] = p.charge_t
+    out[po + 49] = p.charge_held.to_f32()
+    out[po + 50] = p.weapon.to_f32()
+    out[po + 51] = p.foxfire_t
+    out[po + 52] = p.cleave_repeat_t
+    out[po + 53] = p.cast_skill_id.to_f32()
+    out[po + 54] = p.attack_held_heavy.to_f32()
+    out[po + 55] = p.dash_recharge_t
+    out[po + 56] = p.hurt_dir_x
+    out[po + 57] = p.hurt_dir_y
+    out[po + 58] = p.magick
+    out[po + 59] = p.magick_max
+    out[po + 60] = p.sprinting.to_f32()
+    out[po + 61] = if p.state == PS_ATTACK { p.atk_act0 } else { 0.0 }
+    out[po + 62] = if p.state == PS_ATTACK { p.atk_act1 } else { 0.0 }
+
+    // ── BOSS ────────────────────────────────────────────────────────────────
+    if w.boss.present != 0 {
+        let b = w.boss
+        let bo: u64 = OFF_BOSS
+        out[bo + 0] = 1.0
+        out[bo + 1] = b.x
+        out[bo + 2] = b.y
+        out[bo + 3] = b.r
+        out[bo + 4] = b.hp
+        out[bo + 5] = b.max_hp
+        out[bo + 6] = b.phase.to_f32()
+        out[bo + 7] = b.state.to_f32()
+        out[bo + 8] = b.state_t
+        out[bo + 9] = b.state_dur
+        out[bo + 10] = b.move_id.to_f32()
+        out[bo + 11] = b.poise
+        out[bo + 12] = b.poise_max
+        out[bo + 13] = b.break_t
+        out[bo + 14] = b.aim_x
+        out[bo + 15] = b.aim_y
+        out[bo + 16] = b.face
+        out[bo + 17] = b.invuln
+        out[bo + 18] = b.fly_z
+        out[bo + 19] = b.hit_flash
+        out[bo + 20] = b.stun_t
+        out[bo + 21] = b.dash_from_x
+        out[bo + 22] = b.dash_from_y
+        out[bo + 23] = b.dash_to_x
+        out[bo + 24] = b.dash_to_y
+        out[bo + 25] = b.counter_stance.to_f32()
+        out[bo + 26] = b.stance_t
+        out[bo + 27] = b.move_age
+    }
+
+    // ── ENEMIES ─────────────────────────────────────────────────────────────
+    for i: u64 in 0..MAX_ENEMIES {
+        let e = w.enemies[i]
+        if e.active != 0 {
+            let eo = OFF_ENEMIES + i * 24
+            out[eo + 0] = 1.0
+            out[eo + 1] = e.kind.to_f32()
+            out[eo + 2] = e.x
+            out[eo + 3] = e.y
+            out[eo + 4] = e.vx
+            out[eo + 5] = e.vy
+            out[eo + 6] = e.r
+            out[eo + 7] = e.hp
+            out[eo + 8] = e.max_hp
+            out[eo + 9] = e.state.to_f32()
+            out[eo + 10] = e.state_t
+            out[eo + 11] = e.state_dur
+            out[eo + 12] = e.attack_type.to_f32()
+            out[eo + 13] = e.aim_x
+            out[eo + 14] = e.aim_y
+            out[eo + 15] = e.elite.to_f32()
+            out[eo + 16] = e.poise
+            out[eo + 17] = e.poise_max
+            out[eo + 18] = e.stun_t
+            out[eo + 19] = e.hit_flash
+            out[eo + 20] = e.face
+            out[eo + 21] = e.flags.to_f32()
+            out[eo + 22] = e.hurt_t
+            out[eo + 23] = e.spawn_t
+        }
+    }
+
+    // ── PROJECTILES ─────────────────────────────────────────────────────────
+    for i: u64 in 0..MAX_PROJECTILES {
+        let pr = w.projectiles[i]
+        if pr.active != 0 {
+            let o = OFF_PROJECTILES + i * 12
+            out[o + 0] = 1.0
+            out[o + 1] = pr.team.to_f32()
+            out[o + 2] = pr.kind.to_f32()
+            out[o + 3] = pr.x
+            out[o + 4] = pr.y
+            out[o + 5] = pr.vx
+            out[o + 6] = pr.vy
+            out[o + 7] = pr.r
+            out[o + 8] = pr.life
+            out[o + 9] = pr.max_life
+            out[o + 10] = pr.pierce.to_f32()
+            out[o + 11] = pr.aux
+        }
+    }
+
+    // ── TELEGRAPHS ──────────────────────────────────────────────────────────
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        let t = w.telegraphs[i]
+        if t.active != 0 {
+            let o = OFF_TELEGRAPHS + i * 16
+            out[o + 0] = 1.0
+            out[o + 1] = t.shape.to_f32()
+            out[o + 2] = t.x
+            out[o + 3] = t.y
+            out[o + 4] = t.ax
+            out[o + 5] = t.ay
+            out[o + 6] = t.a
+            out[o + 7] = t.b
+            out[o + 8] = t.style.to_f32()
+            out[o + 9] = t.t
+            out[o + 10] = t.dur
+            out[o + 11] = t.kind.to_f32()
+            out[o + 12] = t.locked.to_f32()
+            out[o + 13] = t.owner.to_f32()
+            out[o + 14] = t.owner_idx.to_f32()
+            out[o + 15] = t.extra
+        }
+    }
+
+    // ── ZONES ───────────────────────────────────────────────────────────────
+    for i: u64 in 0..MAX_ZONES {
+        let z = w.zones[i]
+        if z.active != 0 {
+            let o = OFF_ZONES + i * 12
+            out[o + 0] = 1.0
+            out[o + 1] = z.kind.to_f32()
+            out[o + 2] = z.x
+            out[o + 3] = z.y
+            out[o + 4] = z.r
+            out[o + 5] = z.t
+            out[o + 6] = z.dur
+            out[o + 7] = z.tick
+            out[o + 8] = z.team.to_f32()
+            out[o + 9] = z.aux
+            out[o + 10] = z.vx
+            out[o + 11] = z.vy
+        }
+    }
+
+    // ── FX ──────────────────────────────────────────────────────────────────
+    for i: u64 in 0..MAX_FX {
+        let f = w.fxs[i]
+        if f.active != 0 {
+            let o = OFF_FX + i * 12
+            out[o + 0] = 1.0
+            out[o + 1] = f.kind.to_f32()
+            out[o + 2] = f.x
+            out[o + 3] = f.y
+            out[o + 4] = f.ax
+            out[o + 5] = f.ay
+            out[o + 6] = f.t
+            out[o + 7] = f.dur
+            out[o + 8] = f.a
+            out[o + 9] = f.b
+            out[o + 10] = f.c
+            out[o + 11] = f.aux
+        }
+    }
+
+    // ── TEXTS ───────────────────────────────────────────────────────────────
+    for i: u64 in 0..MAX_TEXTS {
+        let t = w.texts[i]
+        if t.active != 0 {
+            let o = OFF_TEXTS + i * 8
+            out[o + 0] = 1.0
+            out[o + 1] = t.x
+            out[o + 2] = t.y
+            out[o + 3] = t.t
+            out[o + 4] = t.dur
+            out[o + 5] = t.kind.to_f32()
+            out[o + 6] = t.value
+            out[o + 7] = t.size
+        }
+    }
+
+    // ── CHOICES ─────────────────────────────────────────────────────────────
+    let co: u64 = OFF_CHOICES
+    out[co + 0] = w.draft_count.to_f32()
+    for i: u64 in 0..3 {
+        if i < w.draft_count.to_u64() {
+            out[co + 1 + i * 2] = w.draft_ids[i].to_f32()
+            out[co + 2 + i * 2] = w.draft_rank[i].to_f32()
+        }
+    }
+    out[co + 7] = w.draft_pref.to_f32()
+    out[co + 8] = w.shop_n.to_f32()
+    for i: u64 in 0..3 {
+        if i < w.shop_n.to_u64() {
+            let s = w.shop[i]
+            let o = co + 9 + i * 4
+            out[o + 0] = s.kind.to_f32()
+            out[o + 1] = s.id.to_f32()
+            out[o + 2] = s.cost.to_f32()
+            out[o + 3] = s.sold.to_f32()
+        }
+    }
+    out[co + 21] = w.gate_count.to_f32()
+    for i: u64 in 0..3 {
+        if i < w.gate_count.to_u64() {
+            let o = co + 22 + i * 4
+            out[o + 0] = w.gate_types[i].to_f32()
+            out[o + 1] = w.gate_x[i]
+            out[o + 2] = w.gate_y[i]
+            out[o + 3] = w.gate_r
+        }
+    }
+    out[co + 34] = w.event_id.to_f32()
+    out[co + 35] = w.event_opt_count.to_f32()
+    out[co + 36] = 0.0
+    out[co + 37] = 0.0
+    out[co + 38] = 0.0
+    out[co + 39] = 0.0
+    for i: u64 in 0..48 {
+        out[co + 64 + i] = w.levels[i].to_f32()
+    }
+}
+
+priv fn tick_world(mut w: World, held: u32, pressed: u32, ax: f32, ay: f32, dt_in: f32, mut out: [f32]) -> u32 {
+    let dt = clampf(dt_in, 0.0, 0.05)
+    w.tick_count += 1
+    w.events = w.pending_events
+    w.pending_events = 0
+
+    // Quiet scenes: DEAD / ENDING
+    if w.scene == SCENE_DEAD || w.scene == SCENE_ENDING {
+        w.prev_pressed = pressed
+        w.events = 0
+        write_snapshot(w, mut out)
+        return 0
+    }
+    // Menu-like scenes: DRAFT / SHOP / EVENT freeze the simulation.
+    if w.scene == SCENE_DRAFT || w.scene == SCENE_SHOP || w.scene == SCENE_EVENT {
+        w.prev_pressed = pressed
+        let ev = w.events
+        write_snapshot(w, mut out)
+        return ev
+    }
+
+    let press = pressed & ~w.prev_pressed
+    w.prev_pressed = pressed
+    w.prev_held = held
+
+    // Real hitstop: freeze the whole simulation for a few frames on connect
+    // (Hades-style impact hold). Inputs pressed during the freeze are still
+    // buffered so the player never loses a command to the freeze.
+    if w.hitstop > 0.0 {
+        w.hitstop = maxf(0.0, w.hitstop - dt)
+        if (press & IN_LIGHT) != 0 { w.player.buf_light = maxf(w.player.buf_light, 0.32) }
+        if (press & IN_HEAVY) != 0 { w.player.buf_heavy = maxf(w.player.buf_heavy, 0.32) }
+        if (press & IN_DASH) != 0 { w.player.buf_dash = maxf(w.player.buf_dash, 0.32) }
+        if (press & IN_PARRY) != 0 { w.player.buf_parry = maxf(w.player.buf_parry, 0.32) }
+        if (press & IN_CAST) != 0 { w.player.buf_cast = maxf(w.player.buf_cast, 0.32) }
+        if (press & IN_FLIP) != 0 { w.player.buf_flip = maxf(w.player.buf_flip, 0.32) }
+        if (press & IN_SKILL1) != 0 { w.player.buf_skill[0] = maxf(w.player.buf_skill[0], 0.32) }
+        if (press & IN_SKILL2) != 0 { w.player.buf_skill[1] = maxf(w.player.buf_skill[1], 0.32) }
+        if (press & IN_SKILL3) != 0 { w.player.buf_skill[2] = maxf(w.player.buf_skill[2], 0.32) }
+        if w.shake > 0.0 { w.shake = maxf(0.0, w.shake - dt * 2.4) }
+        if w.zoom > 0.0 { w.zoom = maxf(0.0, w.zoom - dt * 1.0) }
+        w.events = 0
+        write_snapshot(w, mut out)
+        return 0
+    }
+
+    // Global cosmetic timers & style decay
+    w.run_time += dt
+    w.stage_t += dt
+    w.room_t += dt
+    if w.cleared != 0 { w.room_clear_t += dt }
+    w.hitstop = maxf(0.0, w.hitstop - dt)
+    if w.shake > 0.0 { w.shake = maxf(0.0, w.shake - dt * 2.4) }
+    if w.flash > 0.0 { w.flash = maxf(0.0, w.flash - dt * 2.4) }
+    if w.zoom > 0.0 { w.zoom = maxf(0.0, w.zoom - dt * 1.0) }
+    if w.slowmo > 0.0 { w.slowmo = maxf(0.0, w.slowmo - dt * 2.5) }
+    if w.boss.present != 0 && w.boss.state == BS_STUN {
+        // break_t updated in update_boss
+    }
+    w.style_t += dt
+    if w.style_score > 0.0 && w.style_t > 2.4 {
+        w.style_score = maxf(0.0, w.style_score - 34.0 * dt)
+        w.style_rank = style_rank_of(w.style_score)
+    }
+
+    update_player(mut w, held, press, ax, ay, dt)
+    if w.scene == SCENE_DEAD || w.scene == SCENE_ENDING {
+        write_snapshot(w, mut out)
+        return w.events
+    }
+
+    if w.scene == SCENE_GATES {
+        update_gates(mut w, press, dt)
+        update_telegraphs(mut w, dt)
+        update_fx_texts(mut w, dt)
+        write_snapshot(w, mut out)
+        return w.events
+    }
+
+    if w.scene == SCENE_ARENA || w.scene == SCENE_BOSS {
+        update_enemies(mut w, dt)
+        update_boss(mut w, dt)
+        if w.scene == SCENE_ARENA || w.scene == SCENE_BOSS {
+            update_projectiles(mut w, dt)
+            update_zones(mut w, dt)
+            update_delayed(mut w, dt)
+        }
+        if w.scene == SCENE_ARENA {
+            update_arena_flow(mut w, dt)
+        }
+        update_telegraphs(mut w, dt)
+        update_fx_texts(mut w, dt)
+        write_snapshot(w, mut out)
+        return w.events
+    }
+
+    // Fallback
+    update_telegraphs(mut w, dt)
+    update_fx_texts(mut w, dt)
+    write_snapshot(w, mut out)
+    w.events
+}

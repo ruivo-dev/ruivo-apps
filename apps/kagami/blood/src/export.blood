@@ -1,0 +1,96 @@
+namespace kagami
+
+priv fn with_world_mut<R: ?Discard>(handle: u64, f: |mut World| -> R from { f }) -> R {
+    std.hot.with_box_mut<World, R>(handle, f)
+}
+
+priv fn flush_action_events(mut w: World) {
+    w.pending_events |= w.events
+    w.events = 0
+}
+
+@export("k_init")
+pub fn k_init() -> u64 {
+    match std.hot.try_box_new(World.new()) {
+        .Ok { value } => value,
+        .Err { .. } => 0u64,
+    }
+}
+
+@export("k_version")
+pub fn k_version() -> u32 { VERSION }
+
+@export("k_root")
+pub fn k_root() -> u32 { 0x4B414741 }
+
+@export("k_begin_run")
+pub fn k_begin_run(handle: u64, seed: u32, weapon: u32, max_hp: f32, hp: f32, parry_bonus: f32, cast_cd_mul: f32, flags: u32) -> u32 {
+    with_world_mut(handle, |mut w| {
+        begin_run_setup(mut w, seed, weapon, max_hp, hp, parry_bonus, cast_cd_mul, flags)
+        flush_action_events(mut w)
+        1u32
+    })
+}
+
+@export("k_resume_run")
+pub fn k_resume_run(handle: u64, seed: u32, weapon: u32, stage: u32, max_hp: f32, hp: f32, parry_bonus: f32, cast_cd_mul: f32, flags: u32, gilt: u32, moon_bonus: f32, run_time: f32) -> u32 {
+    with_world_mut(handle, |mut w| {
+        resume_run_setup(mut w, seed, weapon, stage, max_hp, hp, parry_bonus, cast_cd_mul, flags, gilt, moon_bonus, run_time)
+        flush_action_events(mut w)
+        1u32
+    })
+}
+
+@export("k_set_slot")
+pub fn k_set_slot(handle: u64, slot: u32, id: u32, lv: u32) -> u32 {
+    with_world_mut(handle, |mut w| {
+        if slot >= 3 { return 0u32 }
+        if id == 255 || id >= 15 {
+            w.player.skill_ids[slot.to_u64()] = -1
+            w.player.skill_cds[slot.to_u64()] = 0.0
+        } else {
+            w.player.skill_ids[slot.to_u64()] = id.to_i32()
+            w.player.skill_cds[slot.to_u64()] = 0.0
+            w.levels[id] = clamp_u32(lv, 1, 3)
+        }
+        1u32
+    })
+}
+
+@export("k_set_passive")
+pub fn k_set_passive(handle: u64, id: u32, lv: u32) -> u32 {
+    with_world_mut(handle, |mut w| {
+        if id >= SK_MAX { return 0u32 }
+        w.levels[id] = clamp_u32(lv, 0, 3)
+        1u32
+    })
+}
+
+@export("k_tick")
+pub fn k_tick(handle: u64, held: u32, pressed: u32, ax: f32, ay: f32, dt: f32, mut out: [f32]) -> u32 {
+    with_world_mut(handle, |mut w| {
+        let ev = tick_world(mut w, held, pressed, ax, ay, dt, mut out)
+        // Clear after the snapshot has captured header[32] so later
+        // k_action/k_debug calls do not re-queue stale events.
+        w.events = 0
+        ev
+    })
+}
+
+@export("k_action")
+pub fn k_action(handle: u64, action: u32, arg: u32) -> u32 {
+    with_world_mut(handle, |mut w| {
+        let r = action_impl(mut w, action, arg)
+        flush_action_events(mut w)
+        r
+    })
+}
+
+@export("k_debug")
+pub fn k_debug(handle: u64, cmd: u32, a: f32, b: f32) -> u32 {
+    with_world_mut(handle, |mut w| {
+        let r = debug_impl(mut w, cmd, a, b)
+        flush_action_events(mut w)
+        r
+    })
+}

@@ -417,6 +417,7 @@ export class Audio {
     this.musicGain = null;
     this.sfxGain = null;
     this.enabled = true;
+    this.volume = 0.8;
     this.track = null;
     this.step = 0;
     this.nextT = 0;
@@ -445,7 +446,7 @@ export class Audio {
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -14; comp.knee.value = 20; comp.ratio.value = 6;
       this.master = ctx.createGain();
-      this.master.gain.value = this.enabled ? 0.72 : 0;
+      this.master.gain.value = this.enabled ? 0.72 * (this.volume ?? 0.8) : 0;
       this.master.connect(comp); comp.connect(ctx.destination);
       this.musicGain = ctx.createGain(); this.musicGain.gain.value = 0.42; this.musicGain.connect(this.master);
       this.sfxGain = ctx.createGain(); this.sfxGain.gain.value = 0.85; this.sfxGain.connect(this.master);
@@ -472,20 +473,22 @@ export class Audio {
       this.ambSource.connect(this.ambFilter); this.ambFilter.connect(this.ambienceGain);
       try { this.ambSource.start(); } catch (e) { /* ignore */ }
       if (this.track) this.startSampleMusic(this.track);
-      if (!this._preloaded) {
-        this._preloaded = true;
-        setTimeout(() => {
-          for (const n of ['title', 'shrine', 'bamboo', 'sanctum', 'boss', 'boss_p2', 'ending']) this.loadMusicBuffer(n);
-        }, 350);
-      }
+      // Music is fetched scene-by-scene inside startSampleMusic (current track
+      // only) so the first input unlocks just one ~7 MB loop instead of all 7.
+      this._preloaded = true;
       return true;
     } catch { return false; }
   }
 
   setEnabled(v) {
     this.enabled = Boolean(v);
-    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.enabled ? 0.72 : 0, this.ctx.currentTime, 0.03);
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.enabled ? 0.72 * (this.volume ?? 0.8) : 0, this.ctx.currentTime, 0.03);
     if (this.enabled && this.ctx && !this.musicNode && this.track) this.startSampleMusic(this.track);
+  }
+
+  setVolume(v) {
+    this.volume = Math.max(0, Math.min(1, Number(v) || 0));
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.enabled ? 0.72 * this.volume : 0, this.ctx.currentTime, 0.03);
   }
 
   async loadMusicBuffer(name) {
@@ -579,17 +582,18 @@ export class Audio {
     this.lastSfx = name;
     if (!this.ctx || !this.enabled) return;
     switch (name) {
-      case 'swing': this.noise({ dur: 0.08, vol: 0.16, freq: 1500, sweepTo: 600, q: 1.2 }); this.tone({ freq: 520, to: 260, dur: 0.08, type: 'triangle', vol: 0.07 }); break;
-      case 'swing2': this.noise({ dur: 0.09, vol: 0.16, freq: 1900, sweepTo: 700, q: 1.2 }); this.tone({ freq: 640, to: 300, dur: 0.09, type: 'triangle', vol: 0.07 }); break;
-      case 'heavy': this.noise({ dur: 0.16, vol: 0.22, freq: 900, sweepTo: 250, q: 0.8 }); this.tone({ freq: 220, to: 90, dur: 0.16, type: 'sawtooth', vol: 0.08 }); break;
-      case 'hit': this.tone({ freq: 190, to: 70, dur: 0.09, type: 'square', vol: 0.13 }); this.noise({ dur: 0.05, vol: 0.16, freq: 2600, q: 0.8 }); break;
-      case 'hit2': this.tone({ freq: 240, to: 90, dur: 0.08, type: 'triangle', vol: 0.15 }); this.noise({ dur: 0.05, vol: 0.14, freq: 3200, q: 0.8 }); break;
-      case 'heavyhit': this.tone({ freq: 110, to: 42, dur: 0.2, type: 'square', vol: 0.2 }); this.noise({ dur: 0.14, vol: 0.22, freq: 800, sweepTo: 200, q: 0.7 }); break;
-      case 'block': this.tone({ freq: 700, to: 480, dur: 0.06, type: 'square', vol: 0.08 }); this.noise({ dur: 0.05, vol: 0.12, freq: 4200, q: 2 }); break;
-      case 'dash': this.noise({ dur: 0.14, vol: 0.14, freq: 500, sweepTo: 2200, q: 1.4 }); break;
-      case 'parry': this.tone({ freq: 1320, dur: 0.28, type: 'triangle', vol: 0.2 }); this.tone({ freq: 1980, dur: 0.22, type: 'sine', vol: 0.12 }); this.tone({ freq: 2640, dur: 0.14, type: 'sine', vol: 0.07 }); this.noise({ dur: 0.06, vol: 0.12, freq: 5000, q: 2 }); break;
-      case 'hurt': this.tone({ freq: 200, to: 80, dur: 0.2, type: 'sawtooth', vol: 0.16 }); this.noise({ dur: 0.1, vol: 0.16, freq: 500, q: 0.5 }); break;
-      case 'die': this.noise({ dur: 0.3, vol: 0.18, freq: 1400, sweepTo: 180, q: 0.6 }); this.tone({ freq: 320, to: 50, dur: 0.32, type: 'sawtooth', vol: 0.12 }); break;
+      case 'swing': { const R = 0.9 + Math.random() * 0.2; this.noise({ dur: 0.11, vol: 0.2, freq: 1500 * R, sweepTo: 450 * R, q: 1.5 }); this.noise({ dur: 0.07, vol: 0.09, freq: 3600 * R, sweepTo: 1800 * R, q: 2.2, when: 0.01 }); this.tone({ freq: 560 * R, to: 240 * R, dur: 0.09, type: 'triangle', vol: 0.05 }); break; }
+      case 'swing2': { const R = 0.9 + Math.random() * 0.2; this.noise({ dur: 0.12, vol: 0.2, freq: 1900 * R, sweepTo: 560 * R, q: 1.5 }); this.noise({ dur: 0.07, vol: 0.09, freq: 4200 * R, sweepTo: 2200 * R, q: 2.4, when: 0.01 }); this.tone({ freq: 680 * R, to: 290 * R, dur: 0.1, type: 'triangle', vol: 0.05 }); break; }
+      case 'heavy': { const R = 0.92 + Math.random() * 0.16; this.noise({ dur: 0.26, vol: 0.26, freq: 820 * R, sweepTo: 160 * R, q: 0.8 }); this.tone({ freq: 150 * R, to: 55 * R, dur: 0.24, type: 'sawtooth', vol: 0.12 }); this.noise({ dur: 0.08, vol: 0.12, freq: 2400 * R, sweepTo: 900 * R, q: 1.8, when: 0.02 }); break; }
+      case 'hit': { const R = 0.88 + Math.random() * 0.24; this.tone({ freq: 210 * R, to: 62 * R, dur: 0.1, type: 'square', vol: 0.16 }); this.tone({ freq: 96 * R, to: 46 * R, dur: 0.14, type: 'sine', vol: 0.2 }); this.noise({ dur: 0.07, vol: 0.2, freq: 2900 * R, q: 0.9 }); this.noise({ dur: 0.04, vol: 0.11, freq: 5200 * R, sweepTo: 3600 * R, q: 2.5, when: 0.005 }); break; }
+      case 'hit2': { const R = 0.88 + Math.random() * 0.24; this.tone({ freq: 270 * R, to: 84 * R, dur: 0.09, type: 'triangle', vol: 0.17 }); this.tone({ freq: 120 * R, to: 52 * R, dur: 0.12, type: 'sine', vol: 0.16 }); this.noise({ dur: 0.06, vol: 0.18, freq: 3600 * R, q: 1.0 }); break; }
+      case 'heavyhit': { const R = 0.9 + Math.random() * 0.2; this.tone({ freq: 118 * R, to: 38 * R, dur: 0.28, type: 'square', vol: 0.22 }); this.tone({ freq: 64 * R, to: 34 * R, dur: 0.3, type: 'sine', vol: 0.24 }); this.noise({ dur: 0.18, vol: 0.25, freq: 900 * R, sweepTo: 190 * R, q: 0.7 }); this.noise({ dur: 0.08, vol: 0.16, freq: 4200 * R, sweepTo: 2400 * R, q: 1.8, when: 0.01 }); this.tone({ freq: 54 * R, to: 30 * R, dur: 0.24, type: 'sine', vol: 0.10, when: 0.09 }); this.noise({ dur: 0.14, vol: 0.05, freq: 700 * R, sweepTo: 180 * R, q: 0.7, when: 0.07 }); break; }
+      case 'block': this.tone({ freq: 760, to: 520, dur: 0.07, type: 'square', vol: 0.09 }); this.noise({ dur: 0.07, vol: 0.14, freq: 4600, q: 2.4 }); break;
+      case 'dash': this.noise({ dur: 0.17, vol: 0.17, freq: 380, sweepTo: 2600, q: 1.4 }); this.noise({ dur: 0.06, vol: 0.07, freq: 5200, sweepTo: 2800, q: 2.2, when: 0.02 }); break;
+      case 'dodge': { const R = 0.96 + Math.random() * 0.08; this.noise({ dur: 0.2, vol: 0.16, freq: 420, sweepTo: 2400, q: 1.3 }); this.tone({ freq: 1560 * R, dur: 0.22, type: 'sine', vol: 0.1, when: 0.02 }); this.tone({ freq: 2340 * R, dur: 0.2, type: 'sine', vol: 0.06, when: 0.06 }); break; }
+      case 'parry': this.tone({ freq: 1320, dur: 0.3, type: 'triangle', vol: 0.22 }); this.tone({ freq: 1980, dur: 0.24, type: 'sine', vol: 0.13 }); this.tone({ freq: 2640, dur: 0.16, type: 'sine', vol: 0.08 }); this.noise({ dur: 0.07, vol: 0.15, freq: 5200, q: 2.2 }); this.tone({ freq: 660, to: 990, dur: 0.12, type: 'triangle', vol: 0.08, when: 0.01 }); break;
+      case 'hurt': this.tone({ freq: 210, to: 74, dur: 0.24, type: 'sawtooth', vol: 0.18 }); this.noise({ dur: 0.12, vol: 0.18, freq: 520, q: 0.6 }); this.tone({ freq: 92, to: 48, dur: 0.2, type: 'sine', vol: 0.16, when: 0.01 }); break;
+      case 'die': { const R = 0.9 + Math.random() * 0.2; this.noise({ dur: 0.3, vol: 0.2, freq: 1500 * R, sweepTo: 180, q: 0.6 }); this.tone({ freq: 340 * R, to: 52, dur: 0.32, type: 'sawtooth', vol: 0.12 }); this.tone({ freq: 1100 * R, dur: 0.12, type: 'triangle', vol: 0.07, when: 0.02 }); break; }
       case 'playerdie': this.tone({ freq: 392, to: 98, dur: 0.55, type: 'triangle', vol: 0.2 }); this.tone({ freq: 196, to: 55, dur: 0.7, type: 'sine', vol: 0.14, when: 0.06 }); this.noise({ dur: 0.4, vol: 0.12, freq: 900, sweepTo: 160, q: 0.7 }); break;
       case 'cast': this.tone({ freq: 523, to: 784, dur: 0.16, type: 'triangle', vol: 0.12 }); this.tone({ freq: 784, to: 1046, dur: 0.16, type: 'sine', vol: 0.08, when: 0.06 }); break;
       case 'bell': this.tone({ freq: 660, dur: 0.5, type: 'sine', vol: 0.16 }); this.tone({ freq: 990, dur: 0.4, type: 'triangle', vol: 0.08 }); this.tone({ freq: 1310, dur: 0.25, type: 'sine', vol: 0.04 }); break;
@@ -597,13 +601,26 @@ export class Audio {
       case 'ui': this.tone({ freq: 440, dur: 0.04, type: 'square', vol: 0.06 }); break;
       case 'confirm': this.tone({ freq: 660, dur: 0.06, type: 'square', vol: 0.08 }); this.tone({ freq: 880, dur: 0.1, type: 'square', vol: 0.08, when: 0.05 }); break;
       case 'deny': this.tone({ freq: 180, to: 120, dur: 0.12, type: 'square', vol: 0.08 }); break;
-      case 'warn': this.tone({ freq: 880, dur: 0.06, type: 'square', vol: 0.09 }); break;
+      case 'warn': this.tone({ freq: 800, dur: 0.06, type: 'square', vol: 0.05 }); break;
       case 'phase': this.tone({ freq: 110, to: 40, dur: 0.7, type: 'sawtooth', vol: 0.2 }); this.noise({ dur: 0.5, vol: 0.2, freq: 600, sweepTo: 120, q: 0.7 }); this.tone({ freq: 440, to: 220, dur: 0.5, type: 'triangle', vol: 0.1 }); break;
       case 'roar': this.tone({ freq: 80, to: 36, dur: 0.6, type: 'sawtooth', vol: 0.22 }); this.noise({ dur: 0.5, vol: 0.2, freq: 350, q: 0.6 }); break;
       case 'skill': this.tone({ freq: 392, to: 659, dur: 0.18, type: 'triangle', vol: 0.13 }); this.tone({ freq: 659, to: 988, dur: 0.2, type: 'sine', vol: 0.09, when: 0.08 }); break;
       case 'heal': this.tone({ freq: 784, to: 1175, dur: 0.22, type: 'sine', vol: 0.12 }); break;
       case 'gate': this.noise({ dur: 0.4, vol: 0.14, freq: 300, sweepTo: 1400, q: 0.8 }); this.tone({ freq: 196, to: 392, dur: 0.35, type: 'triangle', vol: 0.09 }); break;
       case 'heartbeat': this.tone({ freq: 118, to: 88, dur: 0.11, type: 'sine', vol: 0.2 }); this.tone({ freq: 104, to: 76, dur: 0.13, type: 'triangle', vol: 0.13, when: 0.17 }); this.noise({ dur: 0.05, vol: 0.04, freq: 180, q: 0.7, when: 0.17 }); break;
+      // Round 11: per-kind yokai tell/strike voices (quiet under player swings).
+      case 'etell_0': { const R = 0.94 + Math.random() * 0.12; this.tone({ freq: 420 * R, to: 330 * R, dur: 0.07, type: 'square', vol: 0.06 }); break; }
+      case 'etell_1': { const R = 0.94 + Math.random() * 0.12; this.tone({ freq: 520 * R, to: 760 * R, dur: 0.12, type: 'triangle', vol: 0.07 }); break; }
+      case 'etell_2': { const R = 0.94 + Math.random() * 0.12; this.noise({ dur: 0.16, vol: 0.07, freq: 260 * R, sweepTo: 720 * R, q: 1.4 }); break; }
+      case 'etell_3': { const R = 0.94 + Math.random() * 0.12; this.tone({ freq: 600 * R, to: 860 * R, dur: 0.12, type: 'sine', vol: 0.07 }); break; }
+      case 'etell_4': { const R = 0.94 + Math.random() * 0.12; this.tone({ freq: 96 * R, to: 58 * R, dur: 0.22, type: 'sawtooth', vol: 0.13 }); break; }
+      case 'etell_5': { const R = 0.94 + Math.random() * 0.12; this.tone({ freq: 700 * R, to: 980 * R, dur: 0.08, type: 'triangle', vol: 0.06 }); break; }
+      case 'etell_6': { const R = 0.94 + Math.random() * 0.12; this.noise({ dur: 0.14, vol: 0.08, freq: 900 * R, sweepTo: 1800 * R, q: 1.8 }); break; }
+      case 'eswing_0': { const R = 0.92 + Math.random() * 0.16; this.noise({ dur: 0.10, vol: 0.14, freq: 1700 * R, sweepTo: 500 * R, q: 1.6 }); this.tone({ freq: 300 * R, to: 180 * R, dur: 0.06, type: 'triangle', vol: 0.05 }); break; }
+      case 'eswing_1': case 'eswing_3': case 'eswing_6': { const R = 0.92 + Math.random() * 0.16; this.tone({ freq: 460 * R, to: 220 * R, dur: 0.09, type: 'triangle', vol: 0.10 }); this.noise({ dur: 0.07, vol: 0.08, freq: 1600 * R, sweepTo: 600 * R, q: 1.6 }); break; }
+      case 'eswing_2': { const R = 0.92 + Math.random() * 0.16; this.noise({ dur: 0.20, vol: 0.13, freq: 300 * R, sweepTo: 1500 * R, q: 1.2 }); break; }
+      case 'eswing_4': { const R = 0.92 + Math.random() * 0.16; this.tone({ freq: 74 * R, to: 38 * R, dur: 0.26, type: 'sine', vol: 0.18 }); this.noise({ dur: 0.18, vol: 0.14, freq: 500 * R, sweepTo: 120 * R, q: 0.8 }); break; }
+      case 'eswing_5': { const R = 0.92 + Math.random() * 0.16; this.noise({ dur: 0.09, vol: 0.12, freq: 1200 * R, sweepTo: 2400 * R, q: 1.8 }); break; }
       case 'tell_melee': this.tone({ freq: 760, to: 520, dur: 0.09, type: 'square', vol: 0.1 }); break;
       case 'tell_proj': this.tone({ freq: 540, to: 900, dur: 0.11, type: 'triangle', vol: 0.11 }); break;
       case 'tell_slam': this.tone({ freq: 130, to: 72, dur: 0.2, type: 'sawtooth', vol: 0.14 }); this.noise({ dur: 0.12, vol: 0.08, freq: 320, q: 0.8 }); break;

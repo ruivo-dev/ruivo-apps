@@ -1,0 +1,860 @@
+namespace kagami
+
+priv fn spawn_boss(mut w: World, kind: u32) {
+    let base_hp = boss_max_hp(kind)
+    let max_hp = if moonfall_on(w) { base_hp * 1.25 } else { base_hp }
+    let r = boss_radius(kind)
+    let bx = 320.0
+    let by = if kind == 0 { 182.0 } else if kind == 1 { 170.0 } else { 190.0 }
+    let b = Boss {
+        present: 1, x: bx, y: by, r: r, hp: max_hp, max_hp: max_hp, phase: 0,
+        state: BS_IDLE, state_t: 0.0, state_dur: 0.8, move_id: 0,
+        poise: 220.0, poise_max: 220.0, break_t: 0.0,
+        aim_x: 1.0, aim_y: 0.0, face: 1.0, invuln: 0.0,
+        fly_z: if kind == 1 { 14.0 } else { 0.0 }, hit_flash: 0.0, stun_t: 0.0,
+        dash_from_x: bx, dash_from_y: by, dash_to_x: bx, dash_to_y: by,
+        counter_stance: 0, stance_t: 0.0, move_age: 0.0,
+        kind: kind, cycle: 0, last_move: 99, cooldown: 0.0, move_stage: 0, stage_t: 0.0,
+        target_x: bx, target_y: by, dash_dir_x: 1.0, dash_dir_y: 0.0, dash_len: 0.0,
+        dash_hit: 0, poise_idle_t: 0.0, break_dur: 0.0, death_t: 0.0,
+        stance_cd: if kind == 2 { 4.0 } else { 0.0 }, move_serial: 0,
+        lock_x: bx, lock_y: by, lock_ax: 1.0, lock_ay: 0.0, lock_a: 0.0, lock_b: 0.0,
+        sub_count: 0, counter_pending: 0, drift_t: 0.0, strike_hit: 0,
+        tell_x: bx, tell_y: by,
+    }
+    w.boss = b
+    w.boss_dead_done = 0
+    spawn_fx(mut w, FX_SHOCK_RING, bx, by, 0.0, 0.0, 0.5, 90.0, 0.0, if kind == 1 { 3.0 } else { 2.0 }, 0.0)
+}
+
+priv fn boss_seq_len(kind: u32, phase: u32) -> u32 {
+    if kind == 0 {
+        if phase == 1 { 10 } else { 6 }
+    } else if kind == 1 {
+        if phase == 1 { 7 } else { 6 }
+    } else {
+        if phase == 1 { 8 } else { 6 }
+    }
+}
+
+priv fn boss_seq_at(kind: u32, phase: u32, idx: u32) -> u32 {
+    if kind == 0 {
+        if phase == 1 {
+            let a: [u32; 10] = [0, 2, 4, 5, 1, 0, 4, 2, 5, 3]
+            a[idx % 10]
+        } else {
+            let a: [u32; 6] = [0, 1, 3, 0, 3, 2]
+            a[idx % 6]
+        }
+    } else if kind == 1 {
+        if phase == 1 {
+            let a: [u32; 7] = [4, 0, 3, 2, 4, 1, 0]
+            a[idx % 7]
+        } else {
+            let a: [u32; 6] = [0, 3, 1, 2, 0, 3]
+            a[idx % 6]
+        }
+    } else {
+        if phase == 1 {
+            let a: [u32; 8] = [4, 5, 0, 1, 3, 2, 4, 1]
+            a[idx % 8]
+        } else {
+            let a: [u32; 6] = [0, 1, 2, 0, 3, 1]
+            a[idx % 6]
+        }
+    }
+}
+
+priv fn boss_pick_move(mut w: World) -> u32 {
+    let b = w.boss
+    let len = boss_seq_len(b.kind, b.phase)
+    for attempt: u32 in 0..len {
+        let idx = (b.cycle + attempt) % len
+        let code = boss_seq_at(b.kind, b.phase, idx)
+        let repeat_bad = code == b.last_move && attempt + 1 < len
+        let stance_bad = b.kind == 2 && code == 3 && b.stance_cd > 0.0
+        if !repeat_bad && !stance_bad {
+            w.boss.cycle = b.cycle + attempt + 1
+            return code
+        }
+    }
+    let code = boss_seq_at(b.kind, b.phase, b.cycle % len)
+    w.boss.cycle = b.cycle + 1
+    code
+}
+
+priv fn boss_strike_dur(kind: u32, mv: u32) -> f32 {
+    if kind == 0 {
+        if mv == 0 || mv == 5 { 0.15 }
+        else if mv == 2 { 0.26 }
+        else { 0.12 }
+    } else if kind == 1 {
+        if mv == 0 { 0.16 }
+        else if mv == 3 { 0.30 }
+        else if mv == 4 { 0.50 }
+        else { 0.12 }
+    } else {
+        if mv == 0 { 0.14 }
+        else { 0.12 }
+    }
+}
+
+priv fn boss_recover_dur(kind: u32, mv: u32) -> f32 {
+    if kind == 0 {
+        if mv == 0 { 0.45 }
+        else if mv == 5 { 0.35 }
+        else if mv == 3 { 0.55 }
+        else { 0.5 }
+    } else if kind == 1 {
+        if mv == 0 { 0.55 }
+        else if mv == 4 { 0.45 }
+        else { 0.5 }
+    } else {
+        if mv == 0 { 0.42 }
+        else if mv == 3 { 0.25 }
+        else if mv == 1 { 0.4 }
+        else if mv == 4 { 0.4 }
+        else { 0.5 }
+    }
+}
+
+priv fn boss_tell_dur(kind: u32, mv: u32, stage: u32) -> f32 {
+    if kind == 0 {
+        if mv == 0 { 0.55 }
+        else if mv == 1 { 0.8 }
+        else if mv == 2 { 0.62 }
+        else if mv == 3 { 0.58 }
+        else if mv == 4 { 1.05 }
+        else { 0.38 }
+    } else if kind == 1 {
+        if mv == 0 { 0.72 }
+        else if mv == 1 { 0.62 }
+        else if mv == 2 { 0.66 }
+        else if mv == 3 { 0.6 }
+        else { 0.55 }
+    } else {
+        if mv == 0 { 0.46 }
+        else if mv == 1 { 0.4 }
+        else if mv == 2 { 0.6 }
+        else if mv == 3 { 1.1 }
+        else if mv == 4 {
+            if stage == 1 { 0.4 } else if stage == 3 { 0.3 } else { 0.15 }
+        } else { 0.6 }
+    }
+}
+
+priv fn boss_aim_dir(w: World) -> (f32, f32) {
+    let b = w.boss
+    let dx = w.player.x - b.x
+    let dy = w.player.y - b.y
+    let d = maxf(0.001, std.f32.sqrt(dx * dx + dy * dy))
+    (dx / d, dy / d)
+}
+
+priv fn boss_setup_tell(mut w: World, stage: u32) {
+    let b = w.boss
+    let kind = b.kind
+    let mv = b.move_id
+    let windup = b.state_dur
+    let owner_idx = mv
+    let p = w.player
+    if kind == 0 {
+        if mv == 0 || mv == 5 {
+            let (ux, uy) = boss_aim_dir(w)
+            let b2 = w.boss
+            b2.aim_x = ux
+            b2.aim_y = uy
+            b2.face = if ux < 0.0 { -1.0 } else { 1.0 }
+            b2.lock_ax = ux
+            b2.lock_ay = uy
+            b2.lock_a = 96.0
+            b2.lock_b = 1.6
+            w.boss = b2
+            let _ = spawn_telegraph(mut w, TS_CONE, b2.x, b2.y, ux, uy, 96.0 + PLAYER_R, 0.8 + 0.06, ST_GOLD, windup, 1, 1, owner_idx, 0.0)
+        } else if mv == 1 {
+            let b2 = w.boss
+            spawn_ring_effect(mut w, b2.x, b2.y, 125.0, 0.8, 1.0, 0.0)
+        } else if mv == 4 {
+            let b2 = w.boss
+            spawn_ring_effect(mut w, b2.x, b2.y, 130.0, 0.75, 1.0, 0.0)
+            spawn_ring_effect(mut w, b2.x, b2.y, 130.0, 0.75, 1.0, 0.3)
+        } else if mv == 2 {
+            let (ux, uy) = boss_aim_dir(w)
+            let b2 = w.boss
+            let len = line_to_wall(b2.x, b2.y, ux, uy, 560.0, b2.r)
+            let b3 = w.boss
+            b3.aim_x = ux
+            b3.aim_y = uy
+            b3.face = if ux < 0.0 { -1.0 } else { 1.0 }
+            b3.lock_ax = ux
+            b3.lock_ay = uy
+            b3.lock_a = len
+            b3.dash_from_x = b3.x
+            b3.dash_from_y = b3.y
+            b3.dash_to_x = b3.x + ux * len
+            b3.dash_to_y = b3.y + uy * len
+            b3.dash_dir_x = ux
+            b3.dash_dir_y = uy
+            b3.dash_len = len
+            b3.dash_hit = 0
+            w.boss = b3
+            let _ = spawn_telegraph(mut w, TS_LINE, b3.x, b3.y, ux, uy, len, 23.0 + PLAYER_R + 8.0, ST_GOLD, windup, 2, 1, owner_idx, 0.0)
+        } else if mv == 3 {
+            let (ux, uy) = boss_aim_dir(w)
+            let base = std.f32.atan2(uy, ux)
+            let b2 = w.boss
+            b2.aim_x = ux
+            b2.aim_y = uy
+            b2.lock_ax = ux
+            b2.lock_ay = uy
+            b2.face = if ux < 0.0 { -1.0 } else { 1.0 }
+            w.boss = b2
+            for i: u64 in 0..5 {
+                let ang = base + (i.to_f32() - 2.0) * 0.25
+                let cx = std.f32.cos(ang)
+                let cy = std.f32.sin(ang)
+                let _ = spawn_telegraph(mut w, TS_LINE, b2.x, b2.y, cx, cy, 220.0, 8.0 + PLAYER_R, ST_TEAL, windup, 5, 1, owner_idx, 0.0)
+            }
+        }
+    } else if kind == 1 {
+        if mv == 0 {
+            let tx = clampf(p.x, FLOOR_X0 + 18.0, FLOOR_X1 - 18.0)
+            let ty = clampf(p.y, FLOOR_Y0 + 10.0, FLOOR_Y1 - 10.0)
+            let b2 = w.boss
+            let dx = tx - b2.x
+            let dy = ty - b2.y
+            let d = maxf(0.001, std.f32.sqrt(dx * dx + dy * dy))
+            let ux = dx / d
+            let uy = dy / d
+            let b3 = w.boss
+            b3.aim_x = ux
+            b3.aim_y = uy
+            b3.face = if ux < 0.0 { -1.0 } else { 1.0 }
+            b3.lock_ax = ux
+            b3.lock_ay = uy
+            b3.lock_x = tx
+            b3.lock_y = ty
+            b3.lock_a = d
+            b3.dash_from_x = b3.x
+            b3.dash_from_y = b3.y
+            b3.dash_to_x = tx
+            b3.dash_to_y = ty
+            b3.dash_dir_x = ux
+            b3.dash_dir_y = uy
+            b3.dash_len = d
+            b3.dash_hit = 0
+            w.boss = b3
+            let _ = spawn_telegraph(mut w, TS_LINE, b3.x, b3.y, ux, uy, d, 23.0 + PLAYER_R + 8.0, ST_GOLD, windup, 4, 1, owner_idx, 0.0)
+            let _ = spawn_telegraph(mut w, TS_CIRCLE, tx, ty, 0.0, 0.0, 46.0, 0.0, ST_GOLD, windup, 4, 1, owner_idx, 0.0)
+        } else if mv == 1 || mv == 4 {
+            let (ux, uy) = boss_aim_dir(w)
+            let base = std.f32.atan2(uy, ux)
+            let pxp = -uy
+            let pyp = ux
+            let b2 = w.boss
+            b2.aim_x = ux
+            b2.aim_y = uy
+            b2.face = if ux < 0.0 { -1.0 } else { 1.0 }
+            b2.lock_ax = ux
+            b2.lock_ay = uy
+            b2.lock_a = base
+            w.boss = b2
+            let n: u64 = if mv == 4 { 4 } else { 3 }
+            let step: f32 = if mv == 4 { 0.16 } else { 0.18 }
+            for i: u64 in 0..n {
+                let off = if mv == 4 {
+                    if (i % 2) == 0 { -34.0 } else { 34.0 }
+                } else {
+                    (i.to_f32() - 1.0) * 28.0
+                }
+                let sx = b2.x + pxp * off
+                let sy = b2.y + pyp * off
+                let _ = spawn_telegraph(mut w, TS_LINE, sx, sy, ux, uy, 430.0, 23.0 + PLAYER_R, ST_TEAL, windup + i.to_f32() * step, 7, 1, owner_idx, 0.0)
+            }
+        } else if mv == 2 {
+            // 5 red circles: player position + 4 seeded around
+            let pts_x: [f32; 5] = [clampf(p.x, FLOOR_X0 + 24.0, FLOOR_X1 - 24.0), 0.0, 0.0, 0.0, 0.0]
+            let pts_y: [f32; 5] = [clampf(p.y, FLOOR_Y0 + 10.0, FLOOR_Y1 - 10.0), 0.0, 0.0, 0.0, 0.0]
+            let axs: [f32; 5] = [pts_x[0], clampf(pts_x[0] + rng_range(mut w, 70.0, 120.0), FLOOR_X0 + 24.0, FLOOR_X1 - 24.0), clampf(pts_x[0] - rng_range(mut w, 70.0, 120.0), FLOOR_X0 + 24.0, FLOOR_X1 - 24.0), clampf(pts_x[0] + rng_range(mut w, -60.0, 60.0), FLOOR_X0 + 24.0, FLOOR_X1 - 24.0), clampf(pts_x[0] + rng_range(mut w, -90.0, 90.0), FLOOR_X0 + 24.0, FLOOR_X1 - 24.0)]
+            let ays: [f32; 5] = [pts_y[0], clampf(pts_y[0] + rng_range(mut w, -60.0, 60.0), FLOOR_Y0 + 10.0, FLOOR_Y1 - 10.0), clampf(pts_y[0] + rng_range(mut w, -60.0, 60.0), FLOOR_Y0 + 10.0, FLOOR_Y1 - 10.0), clampf(pts_y[0] + rng_range(mut w, 40.0, 84.0), FLOOR_Y0 + 10.0, FLOOR_Y1 - 10.0), clampf(pts_y[0] - rng_range(mut w, 40.0, 84.0), FLOOR_Y0 + 10.0, FLOOR_Y1 - 10.0)]
+            let _ = pts_x
+            let _ = pts_y
+            for i: u64 in 0..5 {
+                let delay = i.to_f32() * 0.12
+                let _ = spawn_telegraph(mut w, TS_CIRCLE, axs[i], ays[i], 0.0, 0.0, 34.0, 0.0, ST_RED, windup + delay, 8, 1, owner_idx, 0.0)
+                add_delayed(mut w, DK_ENEMY_CIRCLE, axs[i], ays[i], 34.0, -delay, 0.66, 1.0, 0.0, 0.0, 0.0, 0.0, 0)
+            }
+        } else if mv == 3 {
+            let (ux, uy) = boss_aim_dir(w)
+            let b2 = w.boss
+            let len = line_to_wall(b2.x, b2.y, ux, uy, 620.0, b2.r)
+            let b3 = w.boss
+            b3.aim_x = ux
+            b3.aim_y = uy
+            b3.face = if ux < 0.0 { -1.0 } else { 1.0 }
+            b3.lock_ax = ux
+            b3.lock_ay = uy
+            b3.lock_a = len
+            b3.dash_from_x = b3.x
+            b3.dash_from_y = b3.y
+            b3.dash_to_x = b3.x + ux * len
+            b3.dash_to_y = b3.y + uy * len
+            b3.dash_dir_x = ux
+            b3.dash_dir_y = uy
+            b3.dash_len = len
+            b3.dash_hit = 0
+            w.boss = b3
+            let _ = spawn_telegraph(mut w, TS_LINE, b3.x, b3.y, ux, uy, len, 23.0 + PLAYER_R + 8.0, ST_GOLD, windup, 9, 1, owner_idx, 0.0)
+        }
+    } else {
+        // Mirror Thief
+        if mv == 0 || (mv == 4 && stage == 0) {
+            if mv == 4 && stage == 0 {
+                let oldx = b.x
+                let oldy = b.y
+                let nx = clamp_floor_x(p.x - p.aim_y * 64.0, b.r)
+                let ny = clamp_floor_y(p.y + p.aim_x * 64.0, b.r)
+                let b2 = w.boss
+                b2.x = nx
+                b2.y = ny
+                b2.face = if (p.x - nx) < 0.0 { -1.0 } else { 1.0 }
+                b2.dash_hit = 0
+                w.boss = b2
+                spawn_fx(mut w, FX_BLINK, nx, ny, p.aim_x, p.aim_y, 0.3, 0.0, 0.0, 7.0, 0.0)
+                fx_ring(mut w, FX_MIRROR_BURST, oldx, oldy, 48.0, 7.0, 0.28)
+                fx_ring(mut w, FX_COUNTER_FLASH, nx, ny, 40.0, 7.0, 0.22)
+                w.zoom = maxf(w.zoom, 0.1)
+            }
+            if mv == 0 {
+                let (ux, uy) = boss_aim_dir(w)
+                let b2 = w.boss
+                let len = line_to_wall(b2.x, b2.y, ux, uy, 460.0, b2.r)
+                let b3 = w.boss
+                b3.aim_x = ux
+                b3.aim_y = uy
+                b3.face = if ux < 0.0 { -1.0 } else { 1.0 }
+                b3.lock_ax = ux
+                b3.lock_ay = uy
+                b3.lock_a = len
+                b3.dash_from_x = b3.x
+                b3.dash_from_y = b3.y
+                b3.dash_to_x = b3.x + ux * len
+                b3.dash_to_y = b3.y + uy * len
+                b3.dash_dir_x = ux
+                b3.dash_dir_y = uy
+                b3.dash_len = len
+                b3.dash_hit = 0
+                w.boss = b3
+                let _ = spawn_telegraph(mut w, TS_LINE, b3.x, b3.y, ux, uy, len, 19.0 + PLAYER_R + 8.0, ST_GOLD, windup, 9, 1, owner_idx, 0.0)
+            }
+        } else if mv == 1 || (mv == 4 && (stage == 1 || stage == 3)) {
+            let (ux, uy) = boss_aim_dir(w)
+            let base = std.f32.atan2(uy, ux)
+            let b2 = w.boss
+            b2.lock_ax = ux
+            b2.lock_ay = uy
+            b2.lock_a = base
+            b2.aim_x = ux
+            b2.aim_y = uy
+            b2.face = if ux < 0.0 { -1.0 } else { 1.0 }
+            w.boss = b2
+            for k: u64 in 0..2 {
+                let off = if k == 0 { -0.5 } else { 0.5 }
+                let ang = base + off
+                let cx = std.f32.cos(ang)
+                let cy = std.f32.sin(ang)
+                let _ = spawn_telegraph(mut w, TS_LINE, b2.x, b2.y, cx, cy, 130.0, 22.5 + PLAYER_R, ST_GOLD, windup, 10, 1, owner_idx, 0.0)
+            }
+        } else if mv == 2 {
+            let b2 = w.boss
+            for i: u64 in 0..8 {
+                let ang = i.to_f32() * TAU / 8.0
+                let cx = std.f32.cos(ang)
+                let cy = std.f32.sin(ang)
+                let _ = spawn_telegraph(mut w, TS_LINE, b2.x + cx * 54.0, b2.y + cy * 54.0, cx, cy, 240.0, 8.0 + PLAYER_R, ST_TEAL, windup, 5, 1, owner_idx, 0.0)
+            }
+        } else if mv == 5 {
+            let cx0 = clampf(p.x, FLOOR_X0 + 24.0, FLOOR_X1 - 24.0)
+            let cy0 = clampf(p.y, FLOOR_Y0 + 10.0, FLOOR_Y1 - 10.0)
+            let side_x = -p.aim_y
+            let side_y = p.aim_x
+            let xs: [f32; 3] = [cx0, clampf(cx0 + side_x * 90.0, FLOOR_X0 + 24.0, FLOOR_X1 - 24.0), clampf(cx0 - side_x * 90.0, FLOOR_X0 + 24.0, FLOOR_X1 - 24.0)]
+            let ys: [f32; 3] = [cy0, clampf(cy0 + side_y * 60.0, FLOOR_Y0 + 10.0, FLOOR_Y1 - 10.0), clampf(cy0 - side_y * 60.0, FLOOR_Y0 + 10.0, FLOOR_Y1 - 10.0)]
+            for i: u64 in 0..3 {
+                let _ = spawn_telegraph(mut w, TS_CIRCLE, xs[i], ys[i], 0.0, 0.0, 38.0, 0.0, ST_RED, windup, 0, 1, owner_idx, 0.0)
+                add_delayed(mut w, DK_ENEMY_CIRCLE, xs[i], ys[i], 38.0, 0.0, windup, 1.0, 0.0, 0.0, 0.0, 0.0, 0)
+            }
+        }
+    }
+}
+
+priv fn boss_enter_tell(mut w: World, stage: u32, dur: f32) {
+    clear_boss_telegraphs(mut w)
+    let b = w.boss
+    b.state = BS_TELL
+    b.state_t = 0.0
+    b.state_dur = dur
+    b.move_stage = stage
+    b.stage_t = 0.0
+    b.strike_hit = 0
+    b.dash_hit = 0
+    b.counter_stance = 0
+    b.stance_t = 0.0
+    b.sub_count = 0
+    w.boss = b
+    boss_setup_tell(mut w, stage)
+    if !(b.kind == 2 && b.move_id == 3) {
+        w.events |= EV_BOSS_TELL
+    }
+}
+
+priv fn boss_begin_move(mut w: World, mv: u32) {
+    let b = w.boss
+    let kind = b.kind
+    let b2 = w.boss
+    b2.move_id = mv
+    b2.last_move = mv
+    b2.move_stage = 0
+    b2.move_age = 0.0
+    b2.stage_t = 0.0
+    b2.strike_hit = 0
+    b2.dash_hit = 0
+    b2.sub_count = 0
+    w.boss = b2
+    if kind == 2 && mv == 3 {
+        clear_boss_telegraphs(mut w)
+        let b3 = w.boss
+        b3.state = BS_TELL
+        b3.state_t = 0.0
+        b3.state_dur = 1.1
+        b3.counter_stance = 1
+        b3.stance_t = 1.1
+        b3.stance_cd = 4.0
+        b3.move_stage = 0
+        w.boss = b3
+        fx_ring(mut w, FX_COUNTER_FLASH, b3.x, b3.y, 46.0, 4.0, 0.3)
+        return
+    }
+    let dur = boss_tell_dur(kind, mv, 0)
+    boss_enter_tell(mut w, 0, dur)
+}
+
+priv fn boss_wave_schedule(mut w: World, mv: u32, base: f32, ux: f32, uy: f32, pxp: f32, pyp: f32, count: u64, step: f32) {
+    // determine per-wave offsets and launch wave 0 + delayed others
+    let bt = w.boss
+    for i: u64 in 0..count {
+        let off = if mv == 4 {
+            if (i % 2) == 0 { -34.0 } else { 34.0 }
+        } else {
+            (i.to_f32() - 1.0) * 28.0
+        }
+        let sx = bt.x + pxp * off
+        let sy = bt.y + pyp * off
+        if i == 0 {
+            add_projectile(mut w, 1, PK_WAVE, sx, sy, ux * 310.0, uy * 310.0, 23.0, 1.0, 1, 2.4, 0.0, 0.0, 0.0, 0, 0, 0.0)
+        } else {
+            add_delayed(mut w, DK_WAVE, sx, sy, 23.0, 0.0, i.to_f32() * step, 1.0, 0.0, ux * 310.0, uy * 310.0, 2.4, PK_WAVE)
+        }
+    }
+    let _ = base
+}
+
+priv fn boss_cone_resolve(mut w: World, range_v: f32, arc: f32, dmg: f32) {
+    let b = w.boss
+    let p = w.player
+    let dx = p.x - b.x
+    let dy = p.y - b.y
+    let d = std.f32.sqrt(dx * dx + dy * dy)
+    let base = std.f32.atan2(b.lock_ay, b.lock_ax)
+    let ang = if d > 0.001 { std.f32.atan2(dy, dx) } else { base }
+    if d <= range_v + PLAYER_R && std.f32.abs(angle_diff(ang, base)) <= arc * 0.5 + 0.06 {
+        let _ = hit_player(mut w, dmg, b.x, b.y, true, 2, 0)
+    }
+}
+
+priv fn boss_twin_cut_resolve(mut w: World) {
+    let b = w.boss
+    let p = w.player
+    let base = std.f32.atan2(b.lock_ay, b.lock_ax)
+    for k: u64 in 0..2 {
+        let off = if k == 0 { -0.5 } else { 0.5 }
+        let ang = base + off
+        let ux = std.f32.cos(ang)
+        let uy = std.f32.sin(ang)
+        let ex = b.x + ux * 130.0
+        let ey = b.y + uy * 130.0
+        if seg_dist(p.x, p.y, b.x, b.y, ex, ey) <= 22.5 + PLAYER_R {
+            let _ = hit_player(mut w, 1.0, b.x, b.y, true, 2, 0)
+            let after = w.boss
+            if after.state != BS_STRIKE { return }
+        }
+        fx_slash_arc(mut w, b.x, b.y, ux, uy, 130.0, 0.9, if k == 0 { 7.0 } else { 1.0 })
+    }
+}
+
+priv fn boss_strike_begin(mut w: World) {
+    let b = w.boss
+    let kind = b.kind
+    let mv = b.move_id
+    let stage = b.move_stage
+    let p = w.player
+    if kind == 0 {
+        if mv == 0 || mv == 5 {
+            let b2 = w.boss
+            let ux = b2.lock_ax
+            let uy = b2.lock_ay
+            let _ = boss_cone_resolve(mut w, 96.0, 1.6, 1.0)
+            let after = w.boss
+            if after.state == BS_STRIKE {
+                fx_slash_arc(mut w, after.x, after.y, ux, uy, 96.0, 1.6, 2.0)
+                w.shake = maxf(w.shake, 0.25)
+            }
+        } else if mv == 1 || mv == 4 {
+            let b2 = w.boss
+            spawn_fx(mut w, FX_BELL_TOLL, b2.x, b2.y, 0.0, 0.0, 0.5, 125.0, 0.0, 2.0, 0.0)
+            w.shake = maxf(w.shake, 0.35)
+        } else if mv == 3 {
+            let b2 = w.boss
+            let base = std.f32.atan2(b2.lock_ay, b2.lock_ax)
+            for i: u64 in 0..5 {
+                let ang = base + (i.to_f32() - 2.0) * 0.25
+                let cx = std.f32.cos(ang)
+                let cy = std.f32.sin(ang)
+                add_projectile(mut w, 1, PK_EMBER, b2.x + cx * 18.0, b2.y + cy * 14.0, cx * 210.0, cy * 210.0, 8.0, 1.0, 1, 3.2, 0.0, 0.0, 0.0, 0, 0, 0.0)
+            }
+            spawn_fx(mut w, FX_CAST_RING, b2.x, b2.y, 0.0, 0.0, 0.25, 26.0, 0.0, 2.0, 0.0)
+        } else if mv == 2 {
+            let b2 = w.boss
+            spawn_fx(mut w, FX_BOSS_DASH, b2.x, b2.y, b2.dash_to_x, b2.dash_to_y, 0.28, 0.0, 0.0, 2.0, 0.0)
+        }
+    } else if kind == 1 {
+        if mv == 0 || mv == 3 {
+            let b2 = w.boss
+            spawn_fx(mut w, FX_BOSS_DASH, b2.x, b2.y, b2.dash_to_x, b2.dash_to_y, 0.3, 0.0, 0.0, 3.0, 0.0)
+            w.shake = maxf(w.shake, 0.3)
+        } else if mv == 1 || mv == 4 {
+            let b2 = w.boss
+            let ux = b2.lock_ax
+            let uy = b2.lock_ay
+            let base = std.f32.atan2(uy, ux)
+            let pxp = -uy
+            let pyp = ux
+            if mv == 4 {
+                boss_wave_schedule(mut w, 4, base, ux, uy, pxp, pyp, 4, 0.16)
+            } else {
+                boss_wave_schedule(mut w, 1, base, ux, uy, pxp, pyp, 3, 0.18)
+            }
+            spawn_fx(mut w, FX_INK_SPLASH, b2.x, b2.y, 0.0, 0.0, 0.3, 40.0, 0.0, 3.0, 0.0)
+        }
+    } else {
+        if mv == 0 {
+            let b2 = w.boss
+            spawn_fx(mut w, FX_BOSS_DASH, b2.x, b2.y, b2.dash_to_x, b2.dash_to_y, 0.28, 0.0, 0.0, 7.0, 0.0)
+        } else if mv == 1 || (mv == 4 && (stage == 1 || stage == 3)) {
+            boss_twin_cut_resolve(mut w)
+        } else if mv == 2 {
+            let b2 = w.boss
+            for i: u64 in 0..8 {
+                let ang = i.to_f32() * TAU / 8.0
+                let cx = std.f32.cos(ang)
+                let cy = std.f32.sin(ang)
+                add_projectile(mut w, 1, PK_BOSS_ORB, b2.x + cx * 20.0, b2.y + cy * 20.0, cx * 175.0, cy * 175.0, 8.0, 1.0, 1, 3.6, 0.0, 0.0, 0.0, 0, 0, 0.0)
+            }
+            spawn_fx(mut w, FX_MIRROR_BURST, b2.x, b2.y, 0.0, 0.0, 0.32, 48.0, 0.0, 7.0, 0.0)
+            w.shake = maxf(w.shake, 0.3)
+        } else if mv == 5 {
+            let b2 = w.boss
+            for i: u64 in 0..6 {
+                let ang = i.to_f32() * TAU / 6.0 + 0.3
+                let cx = std.f32.cos(ang)
+                let cy = std.f32.sin(ang)
+                add_projectile(mut w, 1, PK_BOSS_ORB, b2.x + cx * 20.0, b2.y + cy * 20.0, cx * 175.0, cy * 175.0, 8.0, 1.0, 1, 3.6, 0.0, 0.0, 0.0, 0, 0, 0.0)
+            }
+            fx_ring(mut w, FX_MIRROR_BURST, b2.x, b2.y, 46.0, 7.0, 0.3)
+        }
+        let _ = p
+    }
+}
+
+priv fn boss_end_tell(mut w: World) {
+    let b = w.boss
+    let kind = b.kind
+    let mv = b.move_id
+    let stage = b.move_stage
+    if kind == 2 && mv == 3 {
+        // counter timout harmlessly
+        let b2 = w.boss
+        b2.counter_stance = 0
+        b2.stance_t = 0.0
+        b2.state = BS_RECOVER
+        b2.state_t = 0.0
+        b2.state_dur = 0.25
+        w.boss = b2
+        return
+    }
+    if kind == 2 && mv == 4 && stage == 0 {
+        boss_enter_tell(mut w, 1, boss_tell_dur(2, 4, 1))
+        return
+    }
+    let b2 = w.boss
+    b2.state = BS_STRIKE
+    b2.state_t = 0.0
+    b2.state_dur = boss_strike_dur(kind, mv)
+    b2.strike_hit = 0
+    b2.dash_hit = 0
+    b2.counter_stance = 0
+    b2.stance_t = 0.0
+    w.boss = b2
+    boss_strike_begin(mut w)
+}
+
+priv fn boss_next_strike_stage(mut w: World) {
+    let b = w.boss
+    let kind = b.kind
+    let mv = b.move_id
+    let stage = b.move_stage
+    if kind == 0 && mv == 5 && stage == 0 {
+        boss_enter_tell(mut w, 2, boss_tell_dur(0, 5, 2))
+        return
+    }
+    if kind == 2 && mv == 4 && stage == 1 {
+        boss_enter_tell(mut w, 3, boss_tell_dur(2, 4, 3))
+        return
+    }
+    let b2 = w.boss
+    b2.state = BS_RECOVER
+    b2.state_t = 0.0
+    b2.state_dur = boss_recover_dur(kind, mv)
+    b2.move_stage = 0
+    w.boss = b2
+}
+
+priv fn boss_is_dash_move(kind: u32, mv: u32, stage: u32) -> bool {
+    if kind == 0 { mv == 2 }
+    else if kind == 1 { mv == 0 || mv == 3 }
+    else { mv == 0 }
+    // blink_cross tell stages never enter strike; stage ignored
+}
+
+priv fn boss_idle_drift(mut w: World, dt: f32) {
+    let b = w.boss
+    let p = w.player
+    let kind = b.kind
+    let phase = b.phase
+    let dx = p.x - b.x
+    let dy = p.y - b.y
+    let d = maxf(0.001, std.f32.sqrt(dx * dx + dy * dy))
+    let ux = dx / d
+    let uy = dy / d
+    if kind == 0 {
+        let want = if phase == 1 { 110.0 } else { 130.0 }
+        let mx = 0.0
+        let my = 0.0
+        if d > want + 12.0 { mx = ux; my = uy }
+        else if d < want - 30.0 { mx = -ux; my = -uy }
+        let sp = if phase == 1 { 54.0 } else { 40.0 }
+        let b2 = w.boss
+        b2.x = clamp_floor_x(b2.x + mx * sp * dt, b2.r)
+        b2.y = clamp_floor_y(b2.y + my * sp * 0.75 * dt, b2.r)
+        if std.f32.abs(dx) > 1.0 { b2.face = if dx < 0.0 { -1.0 } else { 1.0 } }
+        w.boss = b2
+    } else if kind == 1 {
+        let b2 = w.boss
+        let dr = b2.drift_t - dt
+        if dr <= 0.0 {
+            dr = if phase == 1 { 1.5 } else { 2.0 }
+            b2.target_x = rng_range(mut w, 160.0, 480.0)
+            b2.target_y = rng_range(mut w, 142.0, 192.0)
+        }
+        b2.drift_t = dr
+        let tdx = b2.target_x - b2.x
+        let tdy = b2.target_y - b2.y
+        let td = std.f32.sqrt(tdx * tdx + tdy * tdy)
+        if td > 4.0 {
+            let sp = if phase == 1 { 120.0 } else { 86.0 }
+            let step = minf(td, sp * dt)
+            b2.x = clamp_floor_x(b2.x + tdx / td * step, b2.r)
+            b2.y = clamp_floor_y(b2.y + tdy / td * step * 0.6, b2.r)
+        }
+        w.boss = b2
+    } else {
+        let want = 96.0
+        let mx = 0.0
+        let my = 0.0
+        if d > want + 14.0 { mx = ux; my = uy }
+        else if d < 54.0 { mx = -ux; my = -uy }
+        let sp = if phase == 1 { 104.0 } else { 84.0 }
+        let b2 = w.boss
+        b2.x = clamp_floor_x(b2.x + mx * sp * dt, b2.r)
+        b2.y = clamp_floor_y(b2.y + my * sp * 0.74 * dt, b2.r)
+        if std.f32.abs(dx) > 1.0 { b2.face = if dx < 0.0 { -1.0 } else { 1.0 } }
+        w.boss = b2
+    }
+}
+
+priv fn boss_update_strike(mut w: World, dt: f32) {
+    let b = w.boss
+    let kind = b.kind
+    let mv = b.move_id
+    if !boss_is_dash_move(kind, mv, b.move_stage) { return }
+    let b2 = w.boss
+    let k = clampf(b2.state_t / maxf(0.001, b2.state_dur), 0.0, 1.0)
+    b2.x = clamp_floor_x(b2.dash_from_x + (b2.dash_to_x - b2.dash_from_x) * k, b2.r)
+    b2.y = clamp_floor_y(b2.dash_from_y + (b2.dash_to_y - b2.dash_from_y) * k, b2.r)
+    let trail_t = b2.stage_t + dt
+    if trail_t >= 0.045 {
+        b2.stage_t = 0.0
+        let col = if kind == 1 { 3.0 } else if kind == 2 { 7.0 } else { 2.0 }
+        spawn_fx(mut w, FX_DASH_PUFF, b2.x, b2.y, -b2.dash_dir_x, -b2.dash_dir_y, 0.28, 0.0, 0.0, col, 0.0)
+    } else {
+        b2.stage_t = trail_t
+    }
+    let p = w.player
+    let hit_r = b2.r + PLAYER_R + 8.0
+    if kind == 1 && mv == 0 {
+        hit_r = 46.0
+    } else if kind == 1 && mv == 3 {
+        hit_r = 44.0
+    } else if kind == 0 && mv == 2 {
+        hit_r = 36.0
+    } else if kind == 2 && mv == 0 {
+        hit_r = 34.0
+    }
+    let do_hit = b2.dash_hit == 0 && dist(b2.x, b2.y, p.x, p.y) <= hit_r
+    w.boss = b2
+    if do_hit {
+        w.boss.dash_hit = 1
+        let _ = hit_player(mut w, 2.0, b2.x, b2.y, true, 2, 0)
+    }
+}
+
+priv fn update_boss(mut w: World, dt: f32) {
+    if w.boss.present == 0 { return }
+    let b0 = w.boss
+    b0.hit_flash = maxf(0.0, b0.hit_flash - dt)
+    if b0.invuln > 0.0 && b0.state != BS_DEAD {
+        b0.invuln = maxf(0.0, b0.invuln - dt)
+    }
+    if b0.stance_cd > 0.0 {
+        b0.stance_cd = maxf(0.0, b0.stance_cd - dt)
+    }
+    if b0.poise < b0.poise_max && b0.state != BS_STUN && b0.state != BS_PHASE && b0.state != BS_DEAD {
+        if b0.poise_idle_t > 0.0 {
+            b0.poise_idle_t = maxf(0.0, b0.poise_idle_t - dt)
+        } else {
+            b0.poise = minf(b0.poise_max, b0.poise + 12.0 * dt)
+        }
+    }
+    w.boss = b0
+
+    if b0.state == BS_DEAD {
+        let bd = w.boss
+        bd.death_t += dt
+        bd.state_t += dt
+        w.boss = bd
+        if bd.death_t >= 1.0 && w.boss_dead_done == 0 {
+            w.boss_dead_done = 1
+            if w.stage >= 5 {
+                let bd2 = w.boss
+                bd2.present = 0
+                w.boss = bd2
+                w.scene = SCENE_ENDING
+                w.events |= EV_RUN_END
+            } else {
+                enter_gates(mut w)
+            }
+        }
+        return
+    }
+    if b0.state == BS_PHASE {
+        let bp = w.boss
+        bp.state_t += dt
+        w.boss = bp
+        if bp.state_t >= bp.state_dur {
+            let b2 = w.boss
+            b2.phase = 1
+            b2.state = BS_IDLE
+            b2.state_t = 0.0
+            b2.state_dur = 0.35
+            b2.invuln = 0.0
+            b2.break_t = 0.0
+            b2.move_stage = 0
+            if b2.kind == 1 {
+                b2.x = 320.0
+                b2.y = 170.0
+            }
+            w.boss = b2
+        }
+        return
+    }
+    if b0.state == BS_STUN {
+        let bs = w.boss
+        bs.state_t += dt
+        bs.break_t = maxf(0.0, bs.state_dur - bs.state_t)
+        bs.stun_t = bs.break_t
+        w.boss = bs
+        if bs.state_t >= bs.state_dur {
+            let b2 = w.boss
+            b2.state = BS_IDLE
+            b2.state_t = 0.0
+            b2.state_dur = 0.3
+            b2.break_t = 0.0
+            b2.stun_t = 0.0
+            w.boss = b2
+        }
+        return
+    }
+    if b0.state == BS_IDLE {
+        let bi = w.boss
+        bi.state_t += dt
+        w.boss = bi
+        boss_idle_drift(mut w, dt)
+        let bi2 = w.boss
+        if bi2.state_t >= bi2.state_dur {
+            let mv = boss_pick_move(mut w)
+            boss_begin_move(mut w, mv)
+        }
+        return
+    }
+
+    let bt = w.boss
+    bt.state_t += dt
+    bt.move_age += dt
+    w.boss = bt
+
+    if bt.state == BS_TELL {
+        if bt.kind == 2 && bt.move_id == 3 && bt.counter_stance != 0 {
+            let b2 = w.boss
+            b2.stance_t = maxf(0.0, b2.state_dur - b2.state_t)
+            w.boss = b2
+            if b2.state_t >= b2.state_dur {
+                boss_end_tell(mut w)
+            }
+            return
+        }
+        if bt.state_t >= bt.state_dur {
+            boss_end_tell(mut w)
+        }
+        return
+    }
+    if bt.state == BS_STRIKE {
+        boss_update_strike(mut w, dt)
+        let b2 = w.boss
+        if b2.state == BS_STRIKE && b2.state_t >= b2.state_dur {
+            boss_next_strike_stage(mut w)
+        }
+        return
+    }
+    if bt.state == BS_RECOVER {
+        if bt.state_t >= bt.state_dur {
+            let b2 = w.boss
+            b2.state = BS_IDLE
+            b2.state_t = 0.0
+            b2.state_dur = 0.12
+            b2.move_stage = 0
+            b2.dash_hit = 0
+            w.boss = b2
+        }
+        return
+    }
+}
