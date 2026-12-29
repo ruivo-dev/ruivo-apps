@@ -135,7 +135,7 @@ export class DomainAudio {
 
   _levelAmbient() {
     if (!this.amb || !this.ctx) return;
-    const target = this.mode === 'open' ? 0.22 : this.mode === 'cast' ? 0.2 : 0.13;
+    const target = this.mode === 'open' ? 0.22 : this.mode === 'cast' ? 0.2 : this.mode === 'lose' ? 0.08 : 0.13;
     const t = this.ctx.currentTime; this.amb.gain.gain.cancelScheduledValues(t); this.amb.gain.gain.linearRampToValueAtTime(target, t + 0.8);
   }
 
@@ -274,5 +274,61 @@ export class DomainAudio {
     if (domain === 0) this.noise({ dur: 0.12, gain: 0.055, f0: 3200, f1: 500, q: 2.0, wet: 0.35 });
     else if (domain === 1) { this.tone({ freq: 988 + Math.random() * 300, dur: 0.25, type: 'sine', gain: 0.03, wet: 0.8 }); this.noise({ dur: 0.1, gain: 0.03, f0: 4200, f1: 2000, q: 3.0, wet: 0.5 }); }
     else { this.noise({ dur: 0.16, gain: 0.055, f0: 500, f1: 130, q: 2.4, type: 'bandpass', wet: 0.45 }); }
+  }
+  third(domain) {
+    if (domain === 0) {
+      // Fuga: furnace arrow — roaring fire whoosh + ignition boom
+      this.noise({ dur: 0.9, gain: 0.4, f0: 4200, f1: 140, q: 0.9, type: 'lowpass', attack: 0.015, wet: 0.55 });
+      this.noise({ dur: 0.42, gain: 0.22, f0: 1800, f1: 420, q: 1.4, type: 'bandpass', attack: 0.01, wet: 0.4, when: 0.04 });
+      this.tone({ freq: 140, endFreq: 34, dur: 0.95, type: 'sine', gain: 0.55, attack: 0.004, wet: 0.45 });
+      this.tone({ freq: 220, endFreq: 70, dur: 0.5, type: 'sawtooth', gain: 0.2, attack: 0.01, wet: 0.35 });
+      this.tone({ freq: 880, endFreq: 220, dur: 0.45, type: 'triangle', gain: 0.08, wet: 0.7, when: 0.03 });
+    } else if (domain === 1) {
+      // Infinity Repel: expanding force wave + glass data shatter
+      this.tone({ freq: 260, endFreq: 30, dur: 0.8, type: 'sine', gain: 0.5, attack: 0.004, wet: 0.45 });
+      this.noise({ dur: 0.8, gain: 0.26, f0: 300, f1: 6200, q: 0.8, attack: 0.02, wet: 0.55 });
+      [1046, 1318, 1568, 2093].forEach((f, i) => this.tone({ freq: f, endFreq: f * 0.5, dur: 0.42, type: 'triangle', gain: 0.06, when: i * 0.035, pan: (i - 1.5) * 0.4, wet: 0.8 }));
+    } else {
+      // Nue: thunderclap + electric crackle
+      this.noise({ dur: 0.16, gain: 0.34, f0: 7000, f1: 1200, q: 1.2, type: 'highpass', attack: 0.002, wet: 0.5 });
+      this.noise({ dur: 0.9, gain: 0.36, f0: 420, f1: 60, q: 0.8, type: 'lowpass', attack: 0.006, wet: 0.6 });
+      this.tone({ freq: 96, endFreq: 30, dur: 0.85, type: 'sine', gain: 0.5, attack: 0.004, wet: 0.4 });
+      this.tone({ freq: 1760, endFreq: 620, dur: 0.22, type: 'sawtooth', gain: 0.07, wet: 0.7, when: 0.01 });
+      this.tone({ freq: 2400, endFreq: 900, dur: 0.18, type: 'square', gain: 0.035, wet: 0.6, when: 0.06 });
+    }
+  }
+
+  bossSpawn(domain) {
+    const base = [41, 36.7, 49][domain];
+    this.tone({ freq: base, endFreq: base * 0.55, dur: 2.4, type: 'sawtooth', gain: 0.2, attack: 0.35, wet: 0.5 });
+    this.tone({ freq: base * 3, dur: 2.0, type: 'sine', gain: 0.1, attack: 0.3, wet: 0.8, when: 0.08 });
+    this.tone({ freq: base * 4.01, dur: 1.8, type: 'triangle', gain: 0.06, attack: 0.25, wet: 0.8, when: 0.16 });
+    this.noise({ dur: 1.4, gain: 0.22, f0: 180, f1: 1900, q: 1.0, attack: 0.55, wet: 0.55, curve: 0.6 });
+    this.tone({ freq: 70, endFreq: 34, dur: 0.9, type: 'sine', gain: 0.42, attack: 0.005, wet: 0.4, when: 0.5 });
+  }
+
+  bossDown(domain) {
+    const base = [110, 130.8, 98][domain];
+    this.tone({ freq: 120, endFreq: 32, dur: 1.4, type: 'sine', gain: 0.55, attack: 0.004, wet: 0.5 });
+    this.noise({ dur: 1.5, gain: 0.32, f0: 5200, f1: 120, q: 0.8, type: 'lowpass', attack: 0.005, wet: 0.6 });
+    [1, 1.5, 2, 3, 4].forEach((m, i) => this.tone({ freq: base * m, dur: 1.6, type: i % 2 ? 'triangle' : 'sine', gain: 0.075 - i * 0.008, when: 0.05 + i * 0.06, pan: (i - 2) * 0.3, wet: 0.9 }));
+  }
+
+  breach(domain) {
+    const base = [74, 92, 66][domain];
+    this.tone({ freq: base, endFreq: base * 0.4, dur: 0.55, type: 'sawtooth', gain: 0.22, wet: 0.4 });
+    this.noise({ dur: 0.45, gain: 0.28, f0: 2200, f1: 160, q: 1.1, type: 'bandpass', attack: 0.003, wet: 0.5 });
+    this.tone({ freq: 932, endFreq: 233, dur: 0.3, type: 'square', gain: 0.045, wet: 0.5, when: 0.01 });
+  }
+
+  lose(domain) {
+    const base = [55, 49, 41][domain];
+    // collapsing domain: long sub-drop, detuned bell cluster, tearing noise
+    this.tone({ freq: base * 1.5, endFreq: 22, dur: 2.8, type: 'sine', gain: 0.6, attack: 0.01, wet: 0.5 });
+    this.tone({ freq: base * 2.02, endFreq: 28, dur: 2.4, type: 'sawtooth', gain: 0.16, attack: 0.05, wet: 0.45 });
+    this.noise({ dur: 2.6, gain: 0.38, f0: 6000, f1: 90, q: 0.7, type: 'lowpass', attack: 0.02, wet: 0.65, curve: 0.7 });
+    this.tone({ freq: 220, endFreq: 82, dur: 2.2, type: 'triangle', gain: 0.12, attack: 0.02, wet: 0.9, when: 0.12 });
+    this.tone({ freq: 233, endFreq: 78, dur: 2.2, type: 'triangle', gain: 0.1, attack: 0.02, wet: 0.9, when: 0.16 });
+    this.tone({ freq: 110, endFreq: 55, dur: 1.6, type: 'sine', gain: 0.2, attack: 0.01, wet: 0.6, when: 0.5 });
   }
 }

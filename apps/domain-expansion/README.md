@@ -6,11 +6,20 @@ An interactive, real-time 3D fan tribute to the Domain Expansions of *Jujutsu Ka
 
 | # | Domain | Caster | What you do |
 | --- | --- | --- | --- |
-| 01 | **Malevolent Shrine** · 伏魔御廚子 | Ryomen Sukuna | **解 Dismantle** — click/tap to cut a spirit apart from the cursor. **捌 Cleave** — hold to let the sure-hit shred the whole field. |
-| 02 | **Unlimited Void** · 無量空処 | Satoru Gojo | **空 Void Collapse** — collapse space on a spirit. **無 Infinite Info** — hold to pour infinite information into every target at once. |
-| 03 | **Chimera Shadow Garden** · 嵌合暗翳庭 | Megumi Fushiguro | **影 Shadow Hand** — a giant hand erupts from the shadow sea under the cursor. **嵌 Chimera Tide** — hold to drag the whole garden under. |
+| 01 | **Malevolent Shrine** · 伏魔御廚子 | Ryomen Sukuna | **解 Dismantle** — click/tap to cut a spirit apart from the cursor. **捌 Cleave** — hold to let the sure-hit shred the whole field. **竈 Fuga** — `Q` / signature button: a furnace-arrow blast around the reticle. |
+| 02 | **Unlimited Void** · 無量空処 | Satoru Gojo | **空 Void Collapse** — collapse space on a spirit. **無 Infinite Info** — hold to pour infinite information into every target at once. **斥 Infinity Repel** — `Q`: a force wave that hits every spirit. |
+| 03 | **Chimera Shadow Garden** · 嵌合暗翳庭 | Megumi Fushiguro | **影 Shadow Hand** — a giant hand erupts from the shadow sea under the cursor. **嵌 Chimera Tide** — hold to drag the whole garden under. **鵺 Nue** — `Q`: lightning bolts strike the four nearest spirits. |
 
-Every domain opens with a full 9.6-second cinematic: a close-up on the hand sign, a quote, the 領域展開 / DOMAIN EXPANSION title card, a white-out flash, the domain blooming out of the void (shrine eruption, cosmic singularity or flooded shadow sea), and the brush-kanji title slam. You can then stay and play the open domain for as long as you like, recast, or switch domains.
+Every domain opens with a full 9.6-second cinematic: a close-up on the hand sign, a quote, the 領域展開 / DOMAIN EXPANSION title card, a white-out flash, the domain blooming out of the void (shrine eruption, cosmic singularity or flooded shadow sea), and the brush-kanji title slam.
+
+### The sandbox is now a game
+
+- **Living spirits.** Eight spirits per domain are articulated procedural creatures — horned, many-eyed, fanged **cursed brutes** in the Shrine; faceless, glitch-twitching **information husks** orbited by rings and shards in the Void; prowling multi-legged **divine hounds** in the Shadow Garden. They drift, breathe, snap their jaws, lope on six legs, and **lunge toward the domain core when their attack timer runs out** (a growing red/violet danger glow telegraphs the strike).
+- **Domain integrity.** Every spirit carries an attack timer. When it reaches zero it breaches the domain: integrity drops (7–11 for regular spirits), the HUD meter flashes, the screen slams red and the attacker gets pushed back into a fresh wind-up. Land any hit to push its timer back to at least 7.5 s; each kill repairs +2 integrity.
+- **Collapse and retry.** Integrity starts at 100. At 0 the domain tears apart, `領域崩壊 / DOMAIN COLLAPSED` fades in with final score, kills and best combo, and you can **Re-Expand Domain** (`R` / `Enter` / button) or **Return to Menu** (`Esc` / button).
+- **Special-grade boss waves.** At 14 s open time (then every 22 s) a crown-horned special-grade boss (HP `520 + 5 × kills`, with its own top-centre health bar) spawns in slot 8. It is larger, hits for 20 integrity, and killing it pays `+420 × combo multiplier` bonus score and +10 integrity.
+- **Signature third moves.** `Q` (or the round touch button) casts the domain's third move on a 7.5 s cooldown with a 3 s opening lockout. Each has its own HUD cell with live countdown, FX silhouette and procedural sound: Shrine **Fuga** (135 dmg AoE near the reticle, furnace-arrow rings + slashes), Void **Infinity Repel** (82 dmg to every target, shockwave), Shadow **Nue** (86 dmg to the four nearest targets, jagged sky-to-target lightning bolts).
+- **Idle hands lose.** If you do nothing, the first breach lands around 8 s, the first boss arrives at 14 s and the domain collapses at about 27.8 s — so the pressure never stops while you are attacking.
 
 ## Play
 
@@ -32,7 +41,8 @@ No install step, no CDN, no backend. `game.wasm`, the four Blender-authored GLBs
 | Mouse / touch drag on the scene | Aim the reticle |
 | Left click / tap (hold to auto-fire) | Strike: Dismantle / Void Collapse / Shadow Hand |
 | Hold `Space`, hold right mouse button, or hold **SURGE** on touch | Surge: Cleave / Infinite Info / Chimera Tide |
-| `R` or **Recast** | Replay the domain's cast from the beginning with a new seed |
+| `Q` or **SIG** touch button | Signature move: Fuga / Infinity Repel / Nue (7.5 s cooldown) |
+| `R` or **Recast** | Replay the domain's cast from the beginning with a new seed (also retries from the fail screen) |
 | `Esc` or **Exit** | Return to the menu (best score is saved immediately) |
 | `Space` / `Enter` / **Skip intro** | Skip the cinematic directly into the open domain |
 | `M` or the sound button | Mute / unmute the WebAudio score and effects |
@@ -43,9 +53,10 @@ Targets respawn continuously, the domain's guaranteed hit chips away at floating
 
 ```
 apps/domain-expansion/
-  src/main.blood        Blood core → game.wasm (no imports, ~58 KB)
-  src/main.js           host: WASM loader, pointer/touch/keyboard input, cinema + HUD UI, floaters, audio events, persistence, QA API
-  src/scene.js          Three.js stage: 3 procedurally built domains, Blender GLBs, FX pools, HDR bloom post chain
+  src/main.blood        Blood core → game.wasm (no imports)
+  src/main.js           host: WASM loader, pointer/touch/keyboard input, cinema + HUD/fail UI, floaters, audio events, persistence, QA API
+  src/scene.js          Three.js stage: 3 procedurally built domains, Blender GLBs, rig posing, FX pools (incl. Nue bolts), HDR bloom post chain
+  src/creatures.js      procedural creature rigs: cursed brutes, information husks, divine hounds (shader rim/vein bodies, articulated parts)
   src/audio.js          procedural WebAudio: drones, taiko, gongs, slices, shatters, UI ticks (zero samples)
   index.html, styles.css, favicon.svg
   assets/               shrine.glb, gojo.glb, megumi.glb, sukuna_shibuya.glb (primary Sukuna cast, CC BY-NC-ND 4.0), sukuna.glb (Blender fallback)
@@ -59,7 +70,7 @@ apps/domain-expansion/
 
 ### Blood is the director
 
-The Blood core owns **everything that moves and scores**: the cast timeline, camera shots and shake, domain rise/bloom/world mix, caster staging, target spawning/movement/damage/respawn, slash choreography, impact pulses, combo/score, and the portrait "compact" framing. The browser host only translates intent into input bits + ground-plane aim and renders the snapshot.
+The Blood core owns **everything that moves and scores**: the cast timeline, camera shots and shake, domain rise/bloom/world mix, caster staging, target spawning/movement/damage/respawn, spirit attack timers, domain integrity, breaches, boss waves, third moves and cooldowns, the collapse state, slash choreography, impact pulses, combo/score, and the portrait "compact" framing. The browser host only translates intent into input bits + ground-plane aim and renders the snapshot.
 
 Exports (`[f32]` slices use Blood's raw `ptr, len` ABI):
 
@@ -73,22 +84,24 @@ tick(state, inputBits, aimX, aimY, dt, out) -> u32 eventBits
 ```
 
 - Domains: `0` Malevolent Shrine, `1` Unlimited Void, `2` Chimera Shadow Garden.
-- Input bits: `1` strike, `2` surge.
-- Modes: `0` preview/menu, `1` cast, `2` open.
-- Events: `1` cast start, `2` sign, `3` flash, `4` bloom, `5` full, `6` ready, `7` strike, `8` surge, `9` hit, `10` kill, `11` respawn, `12` ambient sure-hit.
-- Snapshot (`1024 f32`): header at `0..49` (mode, domain, cast time, energy, phase, rise, world, wave, flash, shake, caster transform, camera position/look/fov/roll, score, combo, kills, alive, aim, strike cooldown, event/pulse counts), events at `64` (20 × 8), targets at `256` (10 × 16), slashes at `448` (22 × 12), pulses at `736` (12 × 8). The host's `H` table at the top of `src/main.js` is the readable copy of these offsets.
+- Input bits: `1` strike, `2` surge, `4` signature third move.
+- Modes: `0` preview/menu, `1` cast, `2` open, `3` collapsed/lose (collapse cinematic + fail state).
+- Events: `1` cast start, `2` sign, `3` flash, `4` bloom, `5` full, `6` ready, `7` strike, `8` surge, `9` hit, `10` kill, `11` respawn, `12` ambient sure-hit, `13` breach, `14` domain collapse, `15` signature third move, `16` boss spawn, `17` boss down.
+- Snapshot (`1024 f32`): header at `0..59` (…plus `50` integrity, `51` third cooldown, `52` third ready, `53` boss active 0/1/2, `54` boss HP, `55` boss max HP, `56` next boss timer, `57` breach flash, `58` collapse timer, `59` last third-move hits), events at `64` (20 × 8), targets at `256` (10 × 16, slot `8` reserved for the boss; field `15` carries the spirit's attack timer), slashes at `448` (22 × 12), pulses at `736` (12 × 8; kinds `9` signature, `10` breach). Slash styles: `0` strike, `1` cleave, `2` ambient, `3` opening (third moves use `SL_ULT`). The host's `H` table at the top of `src/main.js` is the readable copy of these offsets.
 
-The core keeps its own tests: `blood test` (7 tests covering the cast timeline, skip, strike/score/combo, surge kills + respawn refill, ambient sure-hit, all three domains and deterministic snapshots).
+The core keeps its own tests: `blood test` (10 tests covering the cast timeline, skip, strike/score/combo, surge kills + respawn refill, ambient sure-hit, all three domains, deterministic snapshots, third-move cooldown, integrity breach → collapse, and boss spawn/health/kill bonus).
 
 ### Rendering
 
 - **Three independent Three.js scenes**, one per domain, built once at boot and warmed with a compile/draw pass so the first domain switch and cast do not hitch.
 - **Shrine.** `shrine.glb` is a 77k-triangle two-storey shrine with tiled hip roofs, gold ridge trim, a giant horned bull-skull crest, fanged mouth entrances, hanging human skulls, bovine skulls in the surf and gnarled lantern trees; jaw and crest are separate objects animated at runtime (`rise` + breathing/chomp + emissive pulse).
 - **Cast.** Sukuna uses the cel-shaded, rigged *Sukuna Shibuya* model by [polyknight](https://sketchfab.com/polyknight) (`assets/sukuna_shibuya.glb`, CC BY-NC-ND 4.0, shipped unmodified and credited in the menu + [CREDITS.md](CREDITS.md)); he keeps the authored texture, brush outline and hand-sign pose and gets his own close-up framing plus an environment hero light. Gojo and Megumi are original stylised Blender GLBs converted to toon shading with inverted-hull ink outlines and a camera-side fill light; the Blender-built `sukuna.glb` is an automatic fallback if the primary Sketchfab file is missing.
-- **Procedural backdrops and FX.** GLSL sky domes, water/shadow-sea shaders with ritual circles, beam bloom rings and wave pulses, singularity + accretion ring + galaxy points, shadow hands built from merged primitives with a rim-light shader, bat-wing silhouette, blinking eyes in the dark, particle embers/dust, calligraphy cards, lens flares, instanced slash ribbons (crescent cuts, void fractures, triple shadow claws), pooled ground rings and billboard bursts.
+- **Creatures.** `src/creatures.js` builds all three spirit families procedurally from Three.js primitives with per-instance rim/vein `ShaderMaterial` bodies, glowing eyes/cores, bone material, jaw/arm/leg/tail joints, crown horns for heavy variants and bosses, plus spawn/death scaling. Motion is driven by the Blood snapshot (`atk` timer drives the lunge/danger pose, `hitT` the flinch, `state` the spawn/death). Every creature exports the same `{ group, update(t, time, idx) }` contract used by the target pools.
+- **Cast motion.** The native Sukuna rig is left untouched at rest; `poseRig` layers subtle breathing, aim-tracking head/neck turns and cast tension on Spine/Neck/Head/Shoulder/Arm bones by composing deltas onto cached rest quaternions. Gojo and Megumi have orbiting shard auras plus their existing bob/sway; the shrine jaw, crest and emissive windows keep breathing and chomping.
+- **Procedural backdrops and FX.** GLSL sky domes, water/shadow-sea shaders with ritual circles, beam bloom rings and wave pulses, singularity + accretion ring + galaxy points, shadow hands built from merged primitives with a rim-light shader, bat-wing silhouette, blinking eyes in the dark, particle embers/dust, calligraphy cards, lens flares, instanced slash ribbons (crescent cuts, void fractures, triple shadow claws), pooled ground rings and billboard bursts, and a pooled jagged lightning-bolt system for Nue.
 - **Post chain.** Scene → MSAA half-float HDR target → quarter-res bloom (soft-knee prefilter, 4-tap separable blur twice) → one composite pass: chromatic aberration, domain tint/saturation, radial speed lines during bloom and surge, colored flash, ACES tone mapping, sRGB, vignette and grain.
 - **Responsive framing.** A 3D pixel budget plus adaptive quality keeps the frame rate up; on portrait/narrow screens Blood's `set_compact` flag widens the FOV and pulls casters/targets inward so every domain remains framed and playable.
-- **Audio.** All synthesized in `audio.js`: per-domain layered drones, slow LFO filter, taiko/data arpeggio/low bell pulses, probability-timed beds, risers, flashes, gong clusters, domain-ready motifs, slashes, surge whooshes, hit and kill layers, plus a shared generated reverb impulse. Audio unlocks on the first gesture.
+- **Audio.** All synthesized in `audio.js`: per-domain layered drones, slow LFO filter, taiko/data arpeggio/low bell pulses, probability-timed beds, risers, flashes, gong clusters, domain-ready motifs, slashes, surge whooshes, hit and kill layers, third-move signatures (furnace boom, force-wave shatter, thunderclap), boss horn/sub swells, boss-down fanfare, breach alarms and the collapsing-domain sub drop, plus a shared generated reverb impulse. Audio unlocks on the first gesture.
 
 ## Build from source
 
@@ -115,13 +128,13 @@ Both are deterministic and re-export straight into `apps/domain-expansion/assets
 ### QA
 
 ```sh
-node scripts/domain-expansion-qa.mjs            # 106 checks + review screenshots
+node scripts/domain-expansion-qa.mjs            # 135 checks + review screenshots
 node scripts/domain-expansion-qa.mjs --no-shots # checks only
 ```
 
-The suite serves the app, launches headless Chromium (Playwright Core, Metal/ANGLE WebGL), and checks boot, all three cinematic phases via real button/key input, the Sukuna model credit visibility per domain, natural hand-off to the open domain, pointer strikes, Space and right-click surges, target respawn/refill, best-score persistence through reload, mute toggle, reduced motion, WebAudio unlock and the mobile portrait (390×844, touch) + landscape (844×390) flows, including a latch test for quick taps and a held SURGE button. It also samples rAF cadence in each open domain. Review frames land in `qa-shots/domain-expansion-*.jpg`.
+The suite serves the app, launches headless Chromium (Playwright Core, Metal/ANGLE WebGL), and checks boot, all three cinematic phases via real button/key input, the Sukuna model credit visibility per domain, natural hand-off to the open domain, integrity meter, the `Q` signature move + 7.5 s cooldown + countdown UI in every domain, pointer strikes, Space and right-click surges, target respawn/refill, special-grade boss spawn/bar/kill/heal, breach warning + integrity drain, collapse → fail screen score/kills/combo, button and `R` retry, fail-screen exit, best-score persistence through reload, mute toggle, reduced motion, WebAudio unlock and the mobile portrait (390×844, touch) + landscape (844×390) flows, including quick-tap latch, held SURGE button, round SIG button cast, mobile collapse/retry layout and all HUD blocks staying inside the viewport. It also samples rAF cadence in each open domain. Review frames land in `qa-shots/domain-expansion-*.jpg`.
 
-Headless ANGLE/Metal numbers from the QA run (1440×900, fixed quality, DPR 1): **59.9 fps median in all three open domains**, 16.7 ms median / 16.8 ms p95. The shrine scene runs around 300–330 draw calls / ~120–128k triangles (including the skinned Sukuna cast); Void and Shadow run around 230–260 calls / 53–54k triangles. The mobile portrait run started at full adaptive quality on a 488×1055 internal buffer and held 60 fps.
+Headless ANGLE/Metal numbers from the QA run (1440×900, fixed quality, DPR 1): **59.9 fps median in all three open domains**, 16.7 ms median / 16.7–16.8 ms p95. The mobile portrait run started at full adaptive quality and held 60 fps.
 
 ## Interaction details
 
@@ -131,7 +144,9 @@ Headless ANGLE/Metal numbers from the QA run (1440×900, fixed quality, DPR 1): 
 - **Floating callouts.** `解 / 空 / 影` glyphs, damage numbers and kill score pop from world positions projected through the live camera; they are purely decorative and read from core events.
 - **Persistence.** `localStorage.domain-expansion-v1` stores `{ domain, muted, best[3], bestCombo[3] }`; scores are written during play and immediately on exit/recast/pagehide.
 - **Reduced motion.** `prefers-reduced-motion` removes CSS animation/transition durations, and the host scales camera shake and flash to ~22–30%; gameplay still runs.
-- **QA hooks.** `window.__domain` exposes read-only state/snapshot/core/audio/renderInfo/save, `start`, `skip`, `exit`, `select`, `recast`, `aim`, `setStrike`, `setSurge`, `targetScreen`, `setQuality`, `setMuted` and a test-only `debugKillAll`.
+- **`tapThird` latch.** `Q` and the touch SIG button latch one third-move request into the next tick, exactly like `tapStrike`; the core itself enforces the 7.5 s cooldown, so extra presses are harmless.
+- **Breach, boss and fail states are core-driven.** The host only renders what the snapshot says: integrity `< 50` / `< 22` turns the meter amber / pulsing red, `bossActive > 0` shows the boss bar and hides it when the boss dies, `mode === 3` fades in the fail overlay over the collapse cinematic and stops the HUD.
+- **QA hooks.** `window.__domain` exposes read-only state/snapshot/core/audio/renderInfo/save, `start`, `skip`, `exit`, `select`, `recast`, `aim`, `setStrike`, `setSurge`, `tapThird`, `targetScreen`, `setQuality`, `setMuted` and test-only helpers `debugKillAll`, `debugSetIntegrity`, `debugSetThirdCd`, `debugBoss`, `debugSetBossHp`, `debugBreach`.
 
 ## Credits & licences
 
@@ -142,4 +157,4 @@ Full attribution lives in [CREDITS.md](CREDITS.md).
 - Malevolent Shrine by [NexusB](https://sketchfab.com/3d-models/malevolent-shrine-jujutsu-kaisen-efcf94d9cf03434db7b0978144b500b6) (CC BY 4.0) was reviewed as an alternative centrepiece but not shipped; the Blender-authored shrine is used.
 - Fonts: Bebas Neue (Dharma Type), Yuji Syuku (Kinuta Font Factory), Instrument Serif (Instrument), Zen Kaku Gothic New (Yoshimichi Ohira) — all SIL Open Font License 1.1, subsets self-hosted in `fonts/`.
 - Three.js r187 and its GLTFLoader / SkeletonUtils / BufferGeometryUtils modules — MIT, vendored in `vendor/`.
-- Shrine, Gojo/Megumi/Sukuna-fallback models, shaders, Blood core, UI and audio were authored for this project.
+- Shrine, Gojo/Megumi/Sukuna-fallback models, procedural creatures (`src/creatures.js`), shaders, Blood core, UI and audio were authored for this project.

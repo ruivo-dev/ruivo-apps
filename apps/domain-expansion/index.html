@@ -127,15 +127,26 @@
   <!-- ============================================================ HUD -->
   <section id="hud" class="hud" aria-label="Domain controls">
     <div class="hud-top">
-      <div class="active-badge">
-        <span class="pulse-dot" aria-hidden="true"></span>
-        <div><small>DOMAIN ACTIVE · <span id="hud-domain-jp">伏魔御廚子</span></small><b id="hud-domain-en">MALEVOLENT SHRINE</b><em id="hud-user">RYOMEN SUKUNA · KING OF CURSES</em></div>
+      <div class="hud-left">
+        <div class="active-badge">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <div><small>DOMAIN ACTIVE · <span id="hud-domain-jp">伏魔御廚子</span></small><b id="hud-domain-en">MALEVOLENT SHRINE</b><em id="hud-user">RYOMEN SUKUNA · KING OF CURSES</em></div>
+        </div>
+        <div class="integrity" id="integrity-box" aria-label="Domain integrity">
+          <div class="integrity-head"><small>DOMAIN INTEGRITY</small><b><span id="hud-integrity">100</span><em>%</em></b></div>
+          <span class="integrity-meter"><i id="integrity-fill"></i></span>
+        </div>
       </div>
       <div class="hud-stats">
         <div class="stat targets"><small>SPIRITS</small><b><span id="hud-alive">08</span><em>/ 8</em></b></div>
         <div class="stat combo" id="combo-box"><small>COMBO</small><b><span id="hud-combo">0</span><em>×<span id="hud-mult">1.00</span></em></b><span class="combo-meter"><i id="combo-fill"></i></span></div>
         <div class="stat score"><small>SCORE</small><b id="hud-score">000000</b></div>
       </div>
+    </div>
+    <div class="boss-bar" id="boss-bar" aria-live="polite" hidden>
+      <div class="boss-head"><small>SPECIAL GRADE THREAT</small><b id="boss-name">CURSED CALAMITY</b></div>
+      <span class="boss-meter"><i id="boss-fill"></i></span>
+      <div class="boss-num"><span id="boss-hp">520</span><em>/ <span id="boss-max">520</span></em></div>
     </div>
     <div class="hud-actions">
       <button id="recast-btn" type="button">RECAST <kbd>R</kbd></button>
@@ -153,15 +164,40 @@
           <small><span id="hud-surge-input">HOLD SPACE / RIGHT CLICK</span></small>
           <b><span class="tech-jp" id="hud-surge-jp">捌</span><span id="hud-surge-en">CLEAVE</span></b>
         </div>
+        <div class="tech-divider"></div>
+        <div class="tech third" id="tech-third">
+          <small><span id="hud-third-input">Q · SIGNATURE · 7.5S</span></small>
+          <b><span class="tech-jp" id="hud-third-jp">竈</span><span id="hud-third-en">FUGA</span></b>
+          <span class="third-cd" id="hud-third-cd">3.0</span>
+        </div>
         <div class="pressure"><i id="pressure-fill"></i></div>
       </div>
       <div class="touch-controls" id="touch-controls">
+        <button id="touch-third" type="button" aria-label="Cast signature move"><span class="touch-third-jp" id="touch-third-jp">竈</span><small id="touch-third-en">FUGA</small></button>
         <button id="touch-surge" type="button" aria-label="Hold to surge">SURGE<small>HOLD</small></button>
       </div>
     </div>
     <div class="hud-hint" id="hud-hint">AIM WITH POINTER · THE DOMAIN'S SURE-HIT NEVER STOPS</div>
   </section>
 
+  <section id="fail" class="fail" aria-label="Domain collapsed">
+    <div class="fail-inner">
+      <p class="fail-kicker">DOMAIN COLLAPSED · 領域崩壊</p>
+      <h2 class="fail-title">領域崩壊</h2>
+      <p class="fail-sub" id="fail-sub">The barrier shattered. The curses remain.</p>
+      <div class="fail-stats">
+        <div><small>FINAL SCORE</small><b id="fail-score">000000</b></div>
+        <div><small>SPIRITS EXORCISED</small><b id="fail-kills">0</b></div>
+        <div><small>BEST COMBO</small><b id="fail-combo">×0</b></div>
+      </div>
+      <div class="fail-actions">
+        <button id="fail-retry" class="primary" type="button"><span>RE-EXPAND DOMAIN</span><kbd>R</kbd></button>
+        <button id="fail-exit" type="button"><span>RETURN TO MENU</span><kbd>ESC</kbd></button>
+      </div>
+    </div>
+  </section>
+
+  <div id="breach-flash" class="breach-flash" aria-hidden="true"></div>
   <div id="reticle" class="reticle" aria-hidden="true"><span></span><i></i></div>
   <div id="floats" aria-hidden="true"></div>
 

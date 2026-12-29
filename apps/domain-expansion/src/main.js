@@ -19,9 +19,10 @@ const H = {
   CASTER_X: 13, CASTER_Y: 14, CASTER_Z: 15, CASTER_YAW: 16, CASTER_GLOW: 17, CAM_X: 18, CAM_Y: 19, CAM_Z: 20, LOOK_X: 21, LOOK_Y: 22, LOOK_Z: 23, FOV: 24, ROLL: 25,
   SCORE: 26, COMBO: 27, COMBO_T: 28, KILLS: 29, CLEAVE: 30, OPEN_T: 31, SUB: 32, PROGRESS: 33, SLASH_N: 34, ALIVE: 35, EV_N: 36, AIM_X: 37, AIM_Y: 38, AIM_Z: 39,
   STRIKE_CD: 40, STRUCK: 41, TARGET_SEQ: 42, BEST_COMBO: 43, DOMAIN_R: 44, COMBO_MULT: 45, OPEN_PULSE: 46, CAST_FLAGS: 47, OPACITY: 48, PULSE_N: 49,
+  INTEGRITY: 50, THIRD_CD: 51, THIRD_READY: 52, BOSS_ACTIVE: 53, BOSS_HP: 54, BOSS_MAX: 55, NEXT_BOSS: 56, BREACH_T: 57, LOSE_T: 58, THIRD_LAST: 59,
 };
-const EV = { START: 1, SIGN: 2, FLASH: 3, BLOOM: 4, FULL: 5, READY: 6, STRIKE: 7, CLEAVE: 8, HIT: 9, KILL: 10, RESPAWN: 11, AMBIENT: 12 };
-const IN_STRIKE = 1, IN_CLEAVE = 2;
+const EV = { START: 1, SIGN: 2, FLASH: 3, BLOOM: 4, FULL: 5, READY: 6, STRIKE: 7, CLEAVE: 8, HIT: 9, KILL: 10, RESPAWN: 11, AMBIENT: 12, BREACH: 13, LOSE: 14, THIRD: 15, BOSS_SPAWN: 16, BOSS_DOWN: 17 };
+const IN_STRIKE = 1, IN_CLEAVE = 2, IN_THIRD = 4;
 const CAST_END = 9.6;
 
 const DOMAINS = [
@@ -30,6 +31,7 @@ const DOMAINS = [
     quote: '"You should be proud. You\'re about to witness something rare."', tagline: 'A barrierless domain. No walls. No mercy. Only the shrine and its endless slashes.',
     sub: 'OPEN DOMAIN · 200 METERS', strikeJp: '解', strikeEn: 'Dismantle', surgeJp: '捌', surgeEn: 'Cleave', input: 'CLICK / TAP', surgeInput: 'HOLD SPACE / RIGHT CLICK',
     castQuote: 'You should be proud. You\'re about to witness something rare.', castTag: 'Special Grade Cursed Spirit · Shibuya',
+    thirdJp: '竈', thirdEn: 'Fuga', thirdShort: 'FUGA', thirdInput: 'Q · FURNACE ARROW · 7.5S', bossName: '特級呪霊 · CALAMITY', failSub: 'Malevolent Shrine collapsed. The curses remain.',
     track: 'VIOLET NOISE',
   },
   {
@@ -37,12 +39,14 @@ const DOMAINS = [
     quote: '"Throughout Heaven and Earth, I alone am the honored one."', tagline: 'Infinite space. Infinite information. The mind receives everything and can act on nothing.',
     sub: 'CLOSED BARRIER · INFINITE INFORMATION', strikeJp: '空', strikeEn: 'Void Collapse', surgeJp: '無', surgeEn: 'Infinite Info', input: 'CLICK / TAP', surgeInput: 'HOLD SPACE / RIGHT CLICK',
     castQuote: 'Throughout Heaven and Earth, I alone am the honored one.', castTag: 'Special Grade Sorcerer · Jujutsu High',
+    thirdJp: '斥', thirdEn: 'Infinity Repel', thirdShort: 'REPEL', thirdInput: 'Q · INFINITY REPEL · 7.5S', bossName: '特級呪霊 · NULL WALKER', failSub: 'Unlimited Void collapsed. The mind slips back into the dark.',
   },
   {
     key: 'shadow', name: 'Chimera Shadow Garden', jp: '嵌合暗翳庭', romaji: 'Kangō An\'eitei', user: 'Megumi Fushiguro', userJp: '伏黒恵', role: 'TEN SHADOWS TECHNIQUE',
     quote: '"Domain Expansion: Chimera Shadow Garden."', tagline: 'A sea of living shadow floods the field. Every shadow is a door — and something is waiting behind it.',
     sub: 'INCOMPLETE BARRIER · SHADOW SEA', strikeJp: '影', strikeEn: 'Shadow Hand', surgeJp: '嵌', surgeEn: 'Chimera Tide', input: 'CLICK / TAP', surgeInput: 'HOLD SPACE / RIGHT CLICK',
     castQuote: 'Domain Expansion: Chimera Shadow Garden.', castTag: 'Ten Shadows Technique · First-Year Sorcerer',
+    thirdJp: '鵺', thirdEn: 'Nue', thirdShort: 'NUE', thirdInput: 'Q · NUE LIGHTNING · 7.5S', bossName: '特級呪霊 · DEEP MAW', failSub: 'Chimera Shadow Garden collapsed. The shadows close over you.',
   },
 ];
 const DEFAULT_AIM_Y = [3.6, 4.3, 2.6];
@@ -114,6 +118,8 @@ function parseSnapshot(out, evOut) {
   s.score = out[H.SCORE]; s.combo = out[H.COMBO] | 0; s.comboT = out[H.COMBO_T]; s.kills = out[H.KILLS] | 0; s.cleave = out[H.CLEAVE]; s.openT = out[H.OPEN_T];
   s.progress = out[H.PROGRESS]; s.alive = out[H.ALIVE] | 0; s.aimX = out[H.AIM_X]; s.aimY = out[H.AIM_Y]; s.aimZ = out[H.AIM_Z];
   s.strikeCD = out[H.STRIKE_CD]; s.bestCombo = out[H.BEST_COMBO] | 0; s.comboMult = out[H.COMBO_MULT]; s.castFlags = out[H.CAST_FLAGS] | 0;
+  s.integrity = out[H.INTEGRITY]; s.thirdCD = out[H.THIRD_CD]; s.thirdReady = out[H.THIRD_READY] > 0.5; s.bossActive = out[H.BOSS_ACTIVE] | 0;
+  s.bossHP = out[H.BOSS_HP]; s.bossMax = out[H.BOSS_MAX]; s.nextBoss = out[H.NEXT_BOSS]; s.breachT = out[H.BREACH_T]; s.loseT = out[H.LOSE_T]; s.thirdLast = out[H.THIRD_LAST];
   const tn = 10;
   for (let i = 0; i < tn; i++) {
     const b = OUT_TARGETS + i * 16; const st = out[b] | 0; let t = s.targets[i];
@@ -121,7 +127,7 @@ function parseSnapshot(out, evOut) {
     t.state = st;
     if (st === 0) continue;
     t.x = out[b + 1]; t.y = out[b + 2]; t.z = out[b + 3]; t.hp = out[b + 4]; t.maxHp = out[b + 5]; t.r = out[b + 6]; t.kind = out[b + 7] | 0; t.age = out[b + 8]; t.hitT = out[b + 9];
-    t.seed = out[b + 10]; t.bob = out[b + 11]; t.spd = out[b + 12]; t.spawnT = out[b + 13]; t.variant = out[b + 14] | 0;
+    t.seed = out[b + 10]; t.bob = out[b + 11]; t.spd = out[b + 12]; t.spawnT = out[b + 13]; t.variant = out[b + 14] | 0; t.atk = out[b + 15];
   }
   // slashes
   const sn = out[H.SLASH_N] | 0; s.slashes.length = 0;
@@ -156,6 +162,11 @@ const el = {
   hudDomainJp: $('hud-domain-jp'), hudDomainEn: $('hud-domain-en'), hudUser: $('hud-user'), score: $('hud-score'), combo: $('hud-combo'), mult: $('hud-mult'), alive: $('hud-alive'), comboBox: $('combo-box'), comboFill: $('combo-fill'),
   strikeJp: $('hud-strike-jp'), strikeEn: $('hud-strike-en'), surgeJp: $('hud-surge-jp'), surgeEn: $('hud-surge-en'), strikeInput: $('hud-strike-input'), surgeInput: $('hud-surge-input'),
   techPrimary: $('tech-primary'), techSurge: $('tech-surge'), pressureFill: $('pressure-fill'), surgeBtn: $('touch-surge'), touchControls: $('touch-controls'), hint: $('hud-hint'),
+  techThird: $('tech-third'), thirdJp: $('hud-third-jp'), thirdEn: $('hud-third-en'), thirdInput: $('hud-third-input'), thirdCd: $('hud-third-cd'),
+  touchThird: $('touch-third'), touchThirdJp: $('touch-third-jp'), touchThirdEn: $('touch-third-en'),
+  integrityBox: $('integrity-box'), integrityFill: $('integrity-fill'), hudIntegrity: $('hud-integrity'), breachFlash: $('breach-flash'),
+  bossBar: $('boss-bar'), bossName: $('boss-name'), bossFill: $('boss-fill'), bossHp: $('boss-hp'), bossMax: $('boss-max'),
+  failSub: $('fail-sub'), failScore: $('fail-score'), failKills: $('fail-kills'), failCombo: $('fail-combo'), failRetry: $('fail-retry'), failExit: $('fail-exit'),
   recast: $('recast-btn'), exit: $('exit-btn'), sound: $('sound-btn'), soundLabel: $('sound-label'), fps: $('fps'), perf: $('perf'), quality: $('quality-label'),
   floats: $('floats'),
 };
@@ -163,7 +174,7 @@ const el = {
 let uiMode = 'loading'; let uiModeNum = -1; let prevModeForFx = 'loading';
 let aim = { x: 0, y: 3.6 };
 let pointer = { x: -1, y: -1, inside: false, moved: false };
-let strikeHeld = false, surgeHeld = false, surgeBtnHeld = false, tapStrike = false;
+let strikeHeld = false, surgeHeld = false, surgeBtnHeld = false, tapStrike = false, tapThird = false;
 let comboBestSeen = 0; let currentBest = 0;
 
 function fillDomainCopy() {
@@ -185,9 +196,13 @@ function fillDomainCopy() {
   el.ctUserJp.textContent = c.userJp; el.ctRole.textContent = c.role; el.ctJp.textContent = c.jp; el.ctEn.textContent = c.name; el.ctSub.textContent = c.sub; el.ctTag.textContent = c.castTag;
   el.hudDomainJp.textContent = c.jp; el.hudDomainEn.textContent = c.name.toUpperCase(); el.hudUser.textContent = c.user.toUpperCase() + ' · ' + c.role;
   el.strikeJp.textContent = c.strikeJp; el.strikeEn.textContent = c.strikeEn; el.surgeJp.textContent = c.surgeJp; el.surgeEn.textContent = c.surgeEn;
+  el.thirdJp.textContent = c.thirdJp; el.thirdEn.textContent = c.thirdEn.toUpperCase();
+  el.touchThirdJp.textContent = c.thirdJp; el.touchThirdEn.textContent = c.thirdShort;
+  el.bossName.textContent = c.bossName;
   const touchUI = MOBILE || matchMedia('(pointer: coarse)').matches;
   el.strikeInput.textContent = touchUI ? 'TAP / HOLD SCENE' : c.input; el.surgeInput.textContent = touchUI ? 'HOLD SURGE BUTTON' : c.surgeInput;
-  el.hint.textContent = touchUI ? 'DRAG TO AIM · HOLD TO STRIKE · SURGE TO CLEAVE' : 'AIM WITH POINTER · THE DOMAIN\'S SURE-HIT NEVER STOPS';
+  el.thirdInput.textContent = touchUI ? 'SIGNATURE · 7.5S' : c.thirdInput;
+  el.hint.textContent = touchUI ? 'DRAG TO AIM · HOLD TO STRIKE · SURGE / SIG BUTTONS' : 'AIM WITH POINTER · Q SIGNATURE MOVE · THE SURE-HIT NEVER STOPS';
 }
 
 function applyModeVisuals(mode) {
@@ -203,10 +218,14 @@ function applyModeVisuals(mode) {
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     comboBestSeen = 0; currentBest = state.best[state.domain]; el.hud.classList.remove('enter'); void el.hud.offsetWidth; el.hud.classList.add('enter');
   }
+  if (mode === 'lose') {
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    el.bossBar.hidden = true;
+  }
 }
 
 function setMode(mode, opts = {}) {
-  const prev = uiMode; uiMode = mode; uiModeNum = mode === 'menu' ? 0 : mode === 'cast' ? 1 : mode === 'open' ? 2 : -1;
+  const prev = uiMode; uiMode = mode; uiModeNum = mode === 'menu' ? 0 : mode === 'cast' ? 1 : mode === 'open' ? 2 : mode === 'lose' ? 3 : -1;
   if (opts.audio !== false) audio.setMode(mode, uiMode === 'menu' || uiMode === 'loading' ? state.domain : snap.domain);
   applyModeVisuals(mode);
   prevModeForFx = prev;
@@ -231,7 +250,9 @@ function enterDomain(dom = state.domain, seed = 0) {
   core.e.start_domain(core.statePtr, STATE_FLOATS, state.domain, seed >>> 0); syncCompact(true);
   aim = { x: 0, y: DEFAULT_AIM_Y[state.domain] };
   pointer.moved = false;
-  strikeHeld = false; surgeHeld = false; surgeBtnHeld = false; tapStrike = false;
+  strikeHeld = false; surgeHeld = false; surgeBtnHeld = false; tapStrike = false; tapThird = false;
+  el.bossBar.hidden = true; el.integrityBox.classList.remove('low', 'critical', 'hit'); el.breachFlash.classList.remove('hit');
+  lastHud = {};
   setMode('cast');
   audio.uiConfirm();
 }
@@ -245,7 +266,8 @@ function skipCast() {
 function exitToMenu() {
   if (uiMode === 'menu') return;
   saveState(true);
-  strikeHeld = false; surgeHeld = false; surgeBtnHeld = false;
+  strikeHeld = false; surgeHeld = false; surgeBtnHeld = false; tapStrike = false; tapThird = false;
+  el.bossBar.hidden = true;
   core.e.preview(core.statePtr, STATE_FLOATS, state.domain, 1); syncCompact(true);
   aim = { x: 0, y: DEFAULT_AIM_Y[state.domain] };
   setMode('menu');
@@ -253,12 +275,12 @@ function exitToMenu() {
 }
 
 function recast() {
-  if (uiMode === 'open' || uiMode === 'cast') { saveState(true); enterDomain(state.domain, ((performance.now() * 1000) ^ (Math.random() * 0xffffffff)) >>> 0 || 7); }
+  if (uiMode === 'open' || uiMode === 'cast' || uiMode === 'lose') { saveState(true); enterDomain(state.domain, ((performance.now() * 1000) ^ (Math.random() * 0xffffffff)) >>> 0 || 7); }
 }
 
 // sync UI when Blood transitions on its own (cast -> open)
 function applySnapshotMode(s) {
-  const mode = s.mode === 2 ? 'open' : s.mode === 1 ? 'cast' : 'menu';
+  const mode = s.mode === 2 ? 'open' : s.mode === 1 ? 'cast' : s.mode === 3 ? 'lose' : 'menu';
   if (mode === uiMode) return;
   const prev = uiMode;
   if (mode === 'open') {
@@ -266,7 +288,17 @@ function applySnapshotMode(s) {
     audio.unlock(); audio.setMode('open', state.domain); audio.domainReady(s.domain);
     pointer.inside = false; pointer.moved = false;
     aim = { x: 0, y: DEFAULT_AIM_Y[state.domain] };
-    strikeHeld = false; surgeHeld = false; tapStrike = false;
+    strikeHeld = false; surgeHeld = false; surgeBtnHeld = false; tapStrike = false; tapThird = false;
+  } else if (mode === 'lose') {
+    setMode('lose', { audio: false }); prevModeForFx = prev;
+    audio.unlock(); audio.setMode('lose', state.domain);
+    pointer.inside = false; pointer.moved = false; strikeHeld = false; surgeHeld = false; surgeBtnHeld = false; tapStrike = false; tapThird = false;
+    el.failSub.textContent = DOMAINS[state.domain].failSub;
+    el.failScore.textContent = Math.floor(s.score).toString().padStart(6, '0');
+    el.failKills.textContent = String(s.kills);
+    el.failCombo.textContent = '×' + s.bestCombo;
+    el.reticle.classList.remove('on'); el.breachFlash.classList.remove('hit');
+    saveState(true);
   } else if (mode === 'menu') { setMode('menu', { audio: false }); }
   else if (mode === 'cast') { setMode('cast', { audio: false }); }
 }
@@ -293,12 +325,32 @@ function updateHUD(s) {
   setText(el.score, Math.floor(s.score).toString().padStart(6, '0'), 'score');
   setText(el.combo, String(s.combo), 'combo');
   setText(el.mult, s.comboMult.toFixed(2), 'mult');
-  setText(el.alive, String(s.alive).padStart(2, '0'), 'alive');
+  setText(el.alive, String(Math.min(8, s.alive)).padStart(2, '0'), 'alive');
   const hot = s.combo >= 5; if (lastHud.hot !== hot) { lastHud.hot = hot; el.comboBox.classList.toggle('hot', hot); } else if (lastHud.hot === undefined) { el.comboBox.classList.toggle('hot', hot); lastHud.hot = hot; }
   const cf = clamp(s.comboT / 2.7, 0, 1); el.comboFill.style.transform = `scaleX(${cf.toFixed(3)})`;
   const surging = s.cleave > 0.12; if (lastHud.surging !== surging) { lastHud.surging = surging; el.techSurge.classList.toggle('active', surging); }
   const primed = s.strikeCD < 0.1; if (lastHud.primed !== primed) { lastHud.primed = primed; el.techPrimary.classList.toggle('ready', primed); }
   el.pressureFill.style.transform = `scaleX(${clamp(Math.max(s.cleave, 1 - s.strikeCD * (s.cleave > 0.1 ? 0 : 1)), 0, 1).toFixed(3)})`;
+  // domain integrity
+  const integ = clamp(s.integrity, 0, 100);
+  setText(el.hudIntegrity, String(Math.round(integ)), 'integ');
+  const iw = (integ / 100).toFixed(3);
+  if (lastHud.iw !== iw) { lastHud.iw = iw; el.integrityFill.style.transform = `scaleX(${iw})`; }
+  const low = integ < 50, crit = integ < 22;
+  if (lastHud.low !== low || lastHud.crit !== crit) { lastHud.low = low; lastHud.crit = crit; el.integrityBox.classList.toggle('low', low); el.integrityBox.classList.toggle('critical', crit); }
+  // signature move cooldown
+  const thirdReady = !!s.thirdReady;
+  if (lastHud.thirdReady !== thirdReady) { lastHud.thirdReady = thirdReady; el.techThird.classList.toggle('ready', thirdReady); el.techThird.classList.toggle('cooling', !thirdReady); el.touchThird.classList.toggle('ready', thirdReady); el.touchThird.classList.toggle('cooling', !thirdReady); }
+  setText(el.thirdCd, thirdReady ? 'READY' : Math.max(0, s.thirdCD).toFixed(1), 'thirdCd');
+  // boss wave bar
+  const bossOn = s.bossActive > 0;
+  if (lastHud.bossOn !== bossOn) { lastHud.bossOn = bossOn; el.bossBar.hidden = !bossOn; }
+  if (bossOn) {
+    const bf = (clamp(s.bossHP / Math.max(1, s.bossMax), 0, 1)).toFixed(3);
+    if (lastHud.bf !== bf) { lastHud.bf = bf; el.bossFill.style.transform = `scaleX(${bf})`; }
+    setText(el.bossHp, String(Math.max(0, Math.ceil(s.bossHP))), 'bossHp');
+    setText(el.bossMax, String(Math.max(0, Math.ceil(s.bossMax))), 'bossMax');
+  }
 }
 
 // ---------------------------------------------------------------- floating callouts
@@ -371,6 +423,33 @@ function processEvents(s, events) {
       }
       case EV.RESPAWN: audio.respawn(dom); break;
       case EV.AMBIENT: audio.ambientHit(dom); break;
+      case EV.BREACH: {
+        audio.breach(dom);
+        spawnFloat(e.x, e.y + 0.7, e.z, `-${Math.round(e.a)} INTEGRITY`, 'breach');
+        el.integrityBox.classList.remove('hit'); void el.integrityBox.offsetWidth; el.integrityBox.classList.add('hit');
+        el.breachFlash.classList.remove('hit'); void el.breachFlash.offsetWidth; el.breachFlash.classList.add('hit');
+        break;
+      }
+      case EV.LOSE: audio.lose(dom); break;
+      case EV.THIRD: {
+        audio.third(dom);
+        spawnFloat(e.x, e.y + 0.85, e.z, d.thirdJp, 'glyph third');
+        el.techThird.classList.remove('fired'); void el.techThird.offsetWidth; el.techThird.classList.add('fired');
+        el.touchThird.classList.remove('fired'); void el.touchThird.offsetWidth; el.touchThird.classList.add('fired');
+        setTimeout(() => { el.touchThird.classList.remove('fired'); }, 380);
+        break;
+      }
+      case EV.BOSS_SPAWN: {
+        audio.bossSpawn(dom);
+        spawnFloat(e.x, e.y + 1.6, e.z, '特級呪霊', 'glyph boss');
+        break;
+      }
+      case EV.BOSS_DOWN: {
+        audio.bossDown(dom);
+        spawnFloat(e.x, e.y + 1.2, e.z, 'CALAMITY EXORCISED', 'kill boss');
+        el.integrityBox.classList.remove('hit'); void el.integrityBox.offsetWidth; el.integrityBox.classList.add('hit');
+        break;
+      }
       default: break;
     }
   }
@@ -395,6 +474,8 @@ el.tabs.forEach((tab) => {
 el.skip.addEventListener('click', () => skipCast());
 el.recast.addEventListener('click', () => recast());
 el.exit.addEventListener('click', () => exitToMenu());
+el.failRetry.addEventListener('click', () => recast());
+el.failExit.addEventListener('click', () => exitToMenu());
 el.sound.addEventListener('click', () => toggleSound());
 
 function setSoundVisual() {
@@ -437,6 +518,9 @@ canvas.addEventListener('wheel', (e) => { e.preventDefault(); }, { passive: fals
 el.surgeBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); surgeBtnHeld = true; el.surgeBtn.classList.add('held'); audio.unlock(); try { el.surgeBtn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ } });
 const endSurgeBtn = () => { surgeBtnHeld = false; el.surgeBtn.classList.remove('held'); };
 el.surgeBtn.addEventListener('pointerup', endSurgeBtn); el.surgeBtn.addEventListener('pointercancel', endSurgeBtn); el.surgeBtn.addEventListener('lostpointercapture', endSurgeBtn);
+el.touchThird.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); if (uiMode === 'open') { tapThird = true; audio.unlock(); }
+});
 
 window.addEventListener('keydown', (e) => {
   const k = e.key;
@@ -452,7 +536,11 @@ window.addEventListener('keydown', (e) => {
     else if (k === 'Escape') { e.preventDefault(); exitToMenu(); }
   } else if (uiMode === 'open') {
     if (k === ' ') { e.preventDefault(); if (!surgeHeld) { surgeHeld = true; audio.unlock(); } }
+    else if (k === 'q' || k === 'Q') { e.preventDefault(); tapThird = true; audio.unlock(); }
     else if (k === 'r' || k === 'R') { e.preventDefault(); recast(); }
+    else if (k === 'Escape') { e.preventDefault(); exitToMenu(); }
+  } else if (uiMode === 'lose') {
+    if (k === 'r' || k === 'R' || k === 'Enter' || k === ' ') { e.preventDefault(); recast(); }
     else if (k === 'Escape') { e.preventDefault(); exitToMenu(); }
   }
 });
@@ -492,12 +580,13 @@ function step(rawDt) {
   if (uiMode === 'open') {
     if (strikeHeld || tapStrike) input |= IN_STRIKE;
     if (surgeHeld || surgeBtnHeld) input |= IN_CLEAVE;
+    if (tapThird) input |= IN_THIRD;
     if (pointer.x >= 0 && uiMode === 'open' && pointer.moved) updateAimFromPointer();
   }
   const aimX = uiMode === 'open' ? aim.x : 0, aimY = uiMode === 'open' ? aim.y : DEFAULT_AIM_Y[state.domain];
   syncCompact();
   const bits = core.e.tick(core.statePtr, STATE_FLOATS, input, aimX, aimY, dt, core.outPtr, OUT_FLOATS);
-  tapStrike = false;
+  tapStrike = false; tapThird = false;
   const s = parseSnapshot(core.out, eventsBuf);
   if (reducedMotion) { s.shake *= 0.22; s.flash *= 0.3; }
   core.lastBits = bits;
@@ -509,11 +598,9 @@ function step(rawDt) {
     // best score / combo live
     if (s.score > state.best[s.domain]) { state.best[s.domain] = Math.floor(s.score); saveDirty = true; }
     if (s.bestCombo > state.bestCombo[s.domain]) { state.bestCombo[s.domain] = s.bestCombo; saveDirty = true; }
-    processEvents(s, eventsBuf);
     saveState();
-  } else if (uiMode === 'cast') {
-    processEvents(s, eventsBuf); updateFloats(dt);
   } else { updateFloats(dt); }
+  if (uiMode === 'open' || uiMode === 'cast' || uiMode === 'lose') processEvents(s, eventsBuf);
 }
 
 function frame(now) {
@@ -590,6 +677,15 @@ window.__domain = {
     // test-only: drop every live target to one HP so a single sure-hit finishes it
     for (let i = 0; i < 10; i++) { const b = 64 + i * 14; if (core.state[b] === 2) core.state[b + 4] = 1; }
   },
+  debugSetIntegrity(v) { core.state[32] = clamp(+v, 0, 100); },
+  debugSetThirdCd(v) { core.state[33] = Math.max(0, +v); },
+  debugBoss(delay = 0.02) { core.state[35] = 0; core.state[36] = Math.max(0, +delay); },
+  debugSetBossHp(v) { core.state[64 + 8 * 14 + 4] = Math.max(0, +v); },
+  debugBreach() {
+    // test-only: force the next spirit lunge to land immediately by zeroing its timer (and weaken integrity if asked via arg)
+    for (let i = 0; i < 9; i++) { const b = 64 + i * 14; if (core.state[b] === 2) { core.state[880 + i] = 0.01; break; } }
+  },
+  tapThird() { if (uiMode === 'open') tapThird = true; },
   _step(dt) { step(dt); },
 };
 

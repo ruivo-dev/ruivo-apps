@@ -4,6 +4,7 @@
 // generated procedurally here; no external textures, no CDN.
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
+import { createCreature } from './creatures.js';
 
 const PI = Math.PI;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -837,6 +838,24 @@ function makeDais(accentHex) {
   return g;
 }
 
+function makeCasterAura(colorA, colorB) {
+  const g = new THREE.Group(); const list = [];
+  const geos = [new THREE.TetrahedronGeometry(0.055, 0), new THREE.OctahedronGeometry(0.045, 0), new THREE.TetrahedronGeometry(0.036, 0)];
+  for (let i = 0; i < 9; i++) {
+    const m = new THREE.Mesh(geos[i % 3], new THREE.MeshBasicMaterial({ color: i % 2 ? colorA : colorB, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }));
+    g.add(m); list.push({ m, a: i * 0.7, r: 0.95 + (i % 3) * 0.26, y: 0.7 + (i % 4) * 0.52, sp: 0.5 + (i % 3) * 0.22, ph: i * 1.37 });
+  }
+  g.userData.list = list; return g;
+}
+function updateCasterAura(g, t, e) {
+  for (const s of g.userData.list) {
+    const a = t * s.sp + s.a;
+    s.m.position.set(Math.cos(a) * s.r, s.y + Math.sin(t * 1.3 + s.ph) * 0.14, Math.sin(a) * s.r);
+    s.m.rotation.set(t * 0.9 + s.ph, t * 1.2, a);
+    s.m.material.opacity = 0.45 + 0.35 * Math.sin(t * 2.1 + s.ph) + 0.25 * e;
+  }
+}
+
 function addCaster(scene, gltfScene, { scale = 1.08, platform = null, dais = null, native = false }) {
   const group = new THREE.Group();
   let model;
@@ -1091,18 +1110,51 @@ function makeShadowTarget() {
 }
 
 // ---------------------------------------------------------------- FX bundle per domain
+// Jagged sky-to-target lightning bolts used by the Shadow Garden signature move.
+function makeBoltPool(count) {
+  const R = rng(0xb017);
+  const pool = [];
+  for (let b = 0; b < count; b++) {
+    const g = new THREE.Group(); const segs = [];
+    const pts = [new THREE.Vector3(0, 10.5, 0)];
+    for (let i = 1; i <= 7; i++) {
+      const f = i / 7;
+      pts.push(new THREE.Vector3((R() - 0.5) * (1.7 - f * 0.9), 10.5 - f * 10.4 - 0.4, (R() - 0.5) * (1.1 - f * 0.5)));
+    }
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], c = pts[i + 1]; const len = a.distanceTo(c);
+      const mat = new THREE.MeshBasicMaterial({ color: i % 2 ? 0xd9fcff : 0x8df3ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(0.075, len, 0.075), mat);
+      seg.position.copy(a).lerp(c, 0.5);
+      seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), c.clone().sub(a).normalize());
+      seg.userData.ph = R() * 6.28; g.add(seg); segs.push(seg);
+      if (i % 2 === 1) {
+        // short branching fork
+        const fm = mat.clone(); const fl = 1.3 + R() * 1.4;
+        const fork = new THREE.Mesh(new THREE.BoxGeometry(0.045, fl, 0.045), fm);
+        fork.position.copy(c).add(new THREE.Vector3((R() - 0.5) * 0.9, -fl * 0.4, (R() - 0.5) * 0.5));
+        fork.rotation.set((R() - 0.5) * 0.9, 0, (R() - 0.5) * 1.6);
+        fork.userData.ph = R() * 6.28; g.add(fork); segs.push(fork);
+      }
+    }
+    g.visible = false; g.userData.segs = segs; pool.push(g);
+  }
+  return pool;
+}
+
 function makeFX(scene, domain) {
   const fx = { domain, slash: makeSlashSystem(domain), rings: makeGroundRingPool(domain), hits: makeHitPool(domain) };
   scene.add(fx.slash);
   for (const r of fx.rings) scene.add(r);
   for (const h of fx.hits) scene.add(h);
+  if (domain === 2) { fx.bolts = makeBoltPool(5); for (const b of fx.bolts) scene.add(b); }
   return fx;
 }
 
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
 const AX_Y = new THREE.Vector3(0, 1, 0), AX_Z = new THREE.Vector3(0, 0, 1);
 
-const PU_WAVE = 0, PU_HIT = 1, PU_KILL = 2, PU_MISS = 3, PU_AMBIENT = 4, PU_CAST = 5, PU_HAND = 6, PU_VOID = 7, PU_OPEN = 8;
+const PU_WAVE = 0, PU_HIT = 1, PU_KILL = 2, PU_MISS = 3, PU_AMBIENT = 4, PU_CAST = 5, PU_HAND = 6, PU_VOID = 7, PU_OPEN = 8, PU_THIRD = 9, PU_BREACH = 10;
 
 function updateFX(fx, snap, camera, time, world) {
   // ---- slash ribbons
@@ -1131,7 +1183,9 @@ function updateFX(fx, snap, camera, time, world) {
     else if (p.kind === PU_OPEN) { ringR = p.r * (0.12 + 0.9 * easeOut(k)); ringAlpha = Math.pow(inv, 1.2) * 0.78; mode = 1; }
     else if (p.kind === PU_KILL) { ringR = p.r * (1.2 + 2.8 * easeOut(k)); ringAlpha = inv * 0.62; }
     else if (p.kind === PU_HAND && p.y > 0.5) { ringR = p.r * (1.3 + 2.2 * easeOut(k)); ringAlpha = inv * 0.68; mode = 1; }
-    if (ringR > 0 && ri < fx.rings.length && (world > 0.4 || p.kind === PU_WAVE)) {
+    else if (p.kind === PU_THIRD) { ringR = p.r * (0.22 + 1.15 * easeOut(k)); ringAlpha = Math.pow(inv, 1.1) * 0.98; mode = 1; }
+    else if (p.kind === PU_BREACH) { ringR = p.r * (0.8 + 2.8 * easeOut(k)); ringAlpha = inv * 0.9; mode = 1; }
+    if (ringR > 0 && ri < fx.rings.length && (world > 0.25 || p.kind === PU_WAVE || p.kind === PU_BREACH || p.kind === PU_THIRD)) {
       const m = fx.rings[ri++]; m.visible = true;
       m.position.set(p.x, (p.kind === PU_WAVE || p.kind === PU_OPEN) ? 0.09 : 0.075, (p.kind === PU_WAVE || p.kind === PU_OPEN) ? p.z : (p.z + 0.15));
       m.scale.set(ringR, ringR, 1); m.material.uniforms.uAlpha.value = ringAlpha; m.material.uniforms.uMode.value = mode;
@@ -1146,18 +1200,36 @@ function updateFX(fx, snap, camera, time, world) {
     else if (p.kind === PU_VOID) { hitR = p.r * (1.4 + 2.5 * easeOut(k)); hitAlpha = Math.pow(inv, 1.45) * 0.7; }
     else if (p.kind === PU_HAND && p.y > 0.5) { hitR = p.r * (1.4 + 2.2 * easeOut(k)); hitAlpha = Math.pow(inv, 1.45) * 0.75; }
     else if (p.kind === PU_CAST) { hitR = p.r * (1.15 + 3.1 * easeOut(k)); hitAlpha = Math.pow(inv, 1.4) * 0.72; }
+    else if (p.kind === PU_THIRD) { hitR = p.r * (1.15 + 2.6 * easeOut(k)); hitAlpha = Math.pow(inv, 1.45) * 0.95; }
+    else if (p.kind === PU_BREACH) { hitR = p.r * (1.25 + 2.3 * easeOut(k)); hitAlpha = Math.pow(inv, 1.3) * 0.95; }
     if (fx.domain === 1 && (p.kind === PU_HIT || p.kind === PU_VOID || p.kind === PU_KILL)) hitAlpha *= 0.8;
-    if (hitAlpha > 0 && hi < Math.min(fx.hits.length, 9)) {
+    if (hitAlpha > 0 && hi < Math.min(fx.hits.length, fx.hits.length)) {
       const m = fx.hits[hi]; m.visible = true;
       m.position.set(p.x, p.y, p.z + 0.55); m.quaternion.copy(camera.quaternion);
       m.rotateZ(time * 0.35 + i * 0.9);
       m.scale.set(hitR * 2.0, hitR * 2.0, 1);
-      const u = m.material.uniforms; u.uAlpha.value = hitAlpha; u.uShape.value = (p.r * 1.37 + hi * 0.7 + k * 1.5) % 11; u.uBig.value = p.kind === PU_KILL ? 1 : 0;
+      const u = m.material.uniforms; u.uAlpha.value = hitAlpha; u.uShape.value = (p.r * 1.37 + hi * 0.7 + k * 1.5) % 11; u.uBig.value = (p.kind === PU_KILL || p.kind === PU_BREACH || p.kind === PU_THIRD) ? 1 : 0;
       hi++;
     }
   }
   for (let i = ri; i < fx.rings.length; i++) fx.rings[i].visible = false;
   for (let i = hi; i < fx.hits.length; i++) fx.hits[i].visible = false;
+  // ---- Shadow Garden Nue lightning: one jagged bolt per PU_THIRD target pulse
+  if (fx.bolts) {
+    let bi = 0;
+    for (let i = 0; i < snap.pulses.length && bi < fx.bolts.length; i++) {
+      const p = snap.pulses[i]; if (p.kind !== PU_THIRD) continue;
+      const k = p.age / Math.max(0.01, p.life); if (k > 0.72) continue;
+      const b = fx.bolts[bi++]; const flick = 0.6 + 0.4 * Math.sin(time * 92 + bi * 4.1);
+      b.visible = true;
+      b.position.set(p.x, p.y + 0.4, p.z);
+      b.rotation.y = time * 0.7 + bi * 1.3;
+      const sc = (0.55 + p.r * 0.22) * (0.8 + 0.25 * flick);
+      b.scale.set(sc, 0.72 + p.r * 0.11, sc);
+      for (const seg of b.userData.segs) seg.material.opacity = Math.pow(1 - k / 0.72, 1.1) * flick * (0.7 + 0.3 * Math.sin(time * 57 + seg.userData.ph));
+    }
+    for (let i = bi; i < fx.bolts.length; i++) fx.bolts[i].visible = false;
+  }
   return { rings: ri, hits: hi, slashes: n };
 }
 
@@ -1166,9 +1238,7 @@ function updateTargets(pool, list, time, domain) {
   for (let i = 0; i < pool.length; i++) {
     const t = list[i];
     if (!t || t.state === 0) { pool[i].group.visible = false; continue; }
-    if (domain === 0) pool[i].update(t, time, i);
-    else if (domain === 1) pool[i].update(t, time, i);
-    else pool[i].update(t, time, i);
+    pool[i].update(t, time, i);
   }
 }
 
@@ -1251,8 +1321,36 @@ function buildShrineDomain(assets) {
 
   // caster
   const caster = addCaster(scene, assets.sukuna, { scale: 1.22, dais: makeDais('#ff5a2c'), native: !!assets.sukunaNative });
+  // native Sukuna rig: preserve the authored pose and layer subtle breathing, aim-tracking and cast tension on top
+  const casterRig = [];
+  {
+    const rigNames = ['Spine_02', 'Spine1_03', 'Spine2_04', 'Neck_05', 'Head_06', 'LeftShoulder_024', 'RightShoulder_048', 'LeftArm_025', 'RightArm_049'];
+    caster.traverse((o) => { if (o.isBone && rigNames.includes(o.name)) casterRig.push({ bone: o, base: o.quaternion.clone(), name: o.name }); });
+  }
+  const _rq = new THREE.Quaternion(), _re = new THREE.Euler();
+  const poseRig = (snap, t, w) => {
+    if (!casterRig.length) return;
+    const dx = snap.aimX - snap.casterX, dz = 0.4 - snap.casterZ, dy = snap.aimY - (snap.casterY + 2.6);
+    const yaw = snap.casterYaw + Math.sin(t * 0.5) * (w < 0.5 ? 0.015 : 0.03);
+    const fwd = -dx * Math.sin(yaw) - dz * Math.cos(yaw), rgt = dx * Math.cos(yaw) - dz * Math.sin(yaw);
+    const lookY = w > 0.5 ? clamp(Math.atan2(rgt, Math.max(0.2, fwd)), -0.38, 0.38) : 0;
+    const lookX = w > 0.5 ? clamp(dy * 0.05, -0.2, 0.24) : 0;
+    const tense = clamp(0.35 * snap.cleave + Math.max(0, snap.flash) * 0.5, 0, 1);
+    for (const r of casterRig) {
+      let rx = 0, ry = 0, rz = 0;
+      if (r.name === 'Spine_02') { rx = Math.sin(t * 1.5) * 0.016 + tense * 0.03; }
+      else if (r.name === 'Spine1_03') { rx = Math.sin(t * 1.5 + 0.4) * 0.014 + tense * 0.035; ry = Math.sin(t * 0.62) * 0.02 + lookY * 0.22; }
+      else if (r.name === 'Spine2_04') { rx = Math.sin(t * 1.5 + 0.8) * 0.012 + tense * 0.03; ry = Math.sin(t * 0.62 + 0.3) * 0.022 + lookY * 0.28; rz = Math.sin(t * 0.7) * 0.012; }
+      else if (r.name === 'Neck_05') { rx = -lookX * 0.28 - tense * 0.04; ry = lookY * 0.34; }
+      else if (r.name === 'Head_06') { rx = -lookX * 0.42 + Math.sin(t * 1.1) * 0.015 - tense * 0.05; ry = lookY * 0.5 + Math.sin(t * 0.45) * 0.035; rz = Math.sin(t * 0.9) * 0.018; }
+      else if (r.name === 'LeftShoulder_024' || r.name === 'RightShoulder_048') { const sg = r.name[0] === 'L' ? 1 : -1; rz = sg * (Math.sin(t * 1.5 + 0.4) * 0.012 + tense * 0.07); rx = -tense * 0.06; }
+      else if (r.name === 'LeftArm_025' || r.name === 'RightArm_049') { const sg = r.name[0] === 'L' ? 1 : -1; rx = Math.sin(t * 1.15 + (sg > 0 ? 0 : 1.4)) * 0.016 - tense * 0.05; rz = sg * tense * 0.06; }
+      _re.set(rx, ry, rz); _rq.setFromEuler(_re);
+      r.bone.quaternion.copy(r.base).multiply(_rq);
+    }
+  };
   // targets
-  const targets = []; for (let i = 0; i < 10; i++) { const t = makeCurseTarget(); t.group.visible = false; scene.add(t.group); targets.push(t); }
+  const targets = []; for (let i = 0; i < 10; i++) { const t = createCreature(0, i); t.group.visible = false; scene.add(t.group); targets.push(t); }
   const fx = makeFX(scene, 0);
   const reticle = makeAimReticle(); reticle.material.uniforms.uColor.value.set('#ff7a45'); reticle.material.uniforms.uDomain.value = 0; scene.add(reticle);
 
@@ -1274,6 +1372,7 @@ function buildShrineDomain(assets) {
       const puff = 1 + (inStage ? 0.012 * Math.sin(t * 2.0 + 0.4) + 0.02 * e * Math.sin(t * 8.0) * (snap.phase === 1 ? 1 : 0.2) : 0.006 * Math.sin(t * 1.4));
       const envScale = caster.userData.native && !inStage ? 1.14 : 1.0;
       caster.scale.setScalar(envScale * puff);
+      poseRig(snap, t, w);
       heroLight.position.set(bx + 1.45, 3.45, bz + 2.55);
       heroLight.intensity = w * (inStage ? 0 : 24) * (0.86 + 0.14 * Math.sin(t * 1.9));
       // rise + mechanisms
@@ -1480,7 +1579,8 @@ function buildVoidDomain(assets) {
   const caster = addCaster(scene, assets.gojo, { scale: 1.16, platform });
   platform.visible = true;
 
-  const targets = []; for (let i = 0; i < 10; i++) { const t = makeVoidTarget(); t.group.visible = false; scene.add(t.group); targets.push(t); }
+  const casterAura = makeCasterAura(0x8fe9ff, 0x9a82ff); caster.add(casterAura);
+  const targets = []; for (let i = 0; i < 10; i++) { const t = createCreature(1, i); t.group.visible = false; scene.add(t.group); targets.push(t); }
   const fx = makeFX(scene, 1);
   const reticle = makeAimReticle(); scene.add(reticle);
 
@@ -1499,6 +1599,7 @@ function buildVoidDomain(assets) {
       platform.visible = w > 0.35;
       platform.material.uniforms.uTime.value = t; platform.material.uniforms.uAlpha.value = 0.55 + 0.35 * e + 0.2 * Math.sin(t * 1.8);
       platform.rotation.z = t * 0.06;
+      updateCasterAura(casterAura, t, e);
 
       // singularity + galaxy
       sing.haloMat.uniforms.uTime.value = t; sing.haloMat.uniforms.uEnergy.value = e; sing.haloMat.uniforms.uFlash.value = snap.flash * 0.8;
@@ -1635,7 +1736,8 @@ function buildShadowDomain(assets) {
   // 12 pooled event hands keyed to pulse slots
   const eventHands = []; for (let i = 0; i < 12; i++) { const h = makeShadowHand(1); h.visible = false; scene.add(h); eventHands.push(h); }
 
-  const targets = []; for (let i = 0; i < 10; i++) { const t = makeShadowTarget(); t.group.visible = false; scene.add(t.group); targets.push(t); }
+  const casterAura = makeCasterAura(0x6ff0e8, 0x8f72ff); caster.add(casterAura);
+  const targets = []; for (let i = 0; i < 10; i++) { const t = createCreature(2, i); t.group.visible = false; scene.add(t.group); targets.push(t); }
   const fx = makeFX(scene, 2);
   const reticle = makeAimReticle(); scene.add(reticle);
 
@@ -1651,6 +1753,7 @@ function buildShadowDomain(assets) {
       caster.rotation.y = snap.casterYaw + Math.sin(t * 0.48) * (inStage ? 0.016 : 0.034);
       caster.scale.setScalar(1 + (inStage ? 0.01 * Math.sin(t * 2.0) : 0.006 * Math.sin(t * 1.3)));
       contact.position.set(snap.casterX, 0.085, snap.casterZ + 0.12); contact.material.opacity = 0.78 * w;
+      updateCasterAura(casterAura, t, e);
       // hands
       HAND_MAT.uniforms.uTime.value = t; HAND_MAT.uniforms.uGlow.value = 0.65 + 0.32 * e + 0.18 * Math.sin(t * 0.8);
       for (const h of envHands) {

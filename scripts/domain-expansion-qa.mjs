@@ -96,6 +96,8 @@ async function getState() {
   return page.evaluate(() => ({
     mode: __domain.mode, modeNum: __domain.modeNum, domain: __domain.domain, phase: __domain.snap.phase, castT: __domain.snap.castT,
     score: __domain.snap.score, combo: __domain.snap.combo, kills: __domain.snap.kills, alive: __domain.snap.alive, cleave: __domain.snap.cleave,
+    integrity: __domain.snap.integrity, thirdCD: __domain.snap.thirdCD, thirdReady: __domain.snap.thirdReady, thirdLast: __domain.snap.thirdLast,
+    bossActive: __domain.snap.bossActive, bossHP: __domain.snap.bossHP, bossMax: __domain.snap.bossMax, nextBoss: __domain.snap.nextBoss,
     ri: __domain.renderInfo(), save: __domain.save, audio: __domain.audio, compact: __domain.compact, lastBits: __domain.lastBits,
   }));
 }
@@ -195,6 +197,30 @@ async function ensureMenuDom(dom, user = true) {
     const fps = await sampleFps(1600); perfRows.push({ key, ...fps });
     assert(`${key}: fixed-quality 1440×900 frame rate >= 50 fps median`, fps.medianFps >= 50, JSON.stringify(fps));
 
+    // --- signature third move (Q) + cooldown UI
+    const openHud = await page.evaluate(() => ({
+      integ: __domain.snap.integrity, integText: document.getElementById('hud-integrity').textContent,
+      fill: document.getElementById('integrity-fill').style.transform, vis: getComputedStyle(document.getElementById('integrity-box')).display !== 'none',
+      thirdJp: document.getElementById('hud-third-jp').textContent, nextBoss: __domain.snap.nextBoss, bossHidden: document.getElementById('boss-bar').hidden,
+    }));
+    assert(`${key}: domain integrity meter starts full and visible`, openHud.integ === 100 && openHud.integText === '100' && openHud.vis && openHud.bossHidden === true && openHud.nextBoss > 8, JSON.stringify(openHud));
+    await page.evaluate(() => { __domain.debugSetThirdCd(0); const t = __domain.snap.targets.find((x) => x.state === 2); if (t) __domain.aim(t.x, t.y); });
+    await page.waitForTimeout(140);
+    const preQ = await getState();
+    await page.keyboard.press('q');
+    await waitFor(() => __domain.snap.thirdCD > 6.5, null, 2500);
+    await page.waitForTimeout(140);
+    const postQ = await getState();
+    assert(`${key}: Q casts the signature move (${['Fuga', 'Infinity Repel', 'Nue'][dom]}) and starts the 7.5s cooldown`, postQ.thirdCD > 6.2 && postQ.thirdCD < 7.6 && postQ.thirdReady === false && postQ.score > preQ.score && postQ.thirdLast >= 1, JSON.stringify({ cd: postQ.thirdCD, last: postQ.thirdLast, score: [preQ.score, postQ.score] }));
+    const qUI = await page.evaluate(() => ({ cooling: document.getElementById('tech-third').classList.contains('cooling'), ready: document.getElementById('tech-third').classList.contains('ready'), cd: document.getElementById('hud-third-cd').textContent }));
+    assert(`${key}: signature cell shows cooling state and numeric countdown`, qUI.cooling && !qUI.ready && /^\d\.\d$/.test(qUI.cd), JSON.stringify(qUI));
+    await page.waitForTimeout(380);
+    const tickQ = await getState();
+    assert(`${key}: signature cooldown counts down in real time`, tickQ.thirdCD < postQ.thirdCD - 0.2, `${postQ.thirdCD.toFixed(2)}→${tickQ.thirdCD.toFixed(2)}`);
+    await page.evaluate(() => __domain.debugSetThirdCd(0)); await page.waitForTimeout(140);
+    assert(`${key}: signature cell returns to READY at zero cooldown`, await page.locator('#tech-third').evaluate((e) => e.classList.contains('ready') && !e.classList.contains('cooling')) && (await page.textContent('#hud-third-cd')) === 'READY');
+    await waitFor(() => __domain.snap.alive >= 5, null, 7000);
+
     // --- strike with pointer (hold just long enough to latch a strike event)
     const before = await getState();
     const pt = await page.evaluate(() => __domain.targetScreen());
@@ -258,6 +284,73 @@ async function ensureMenuDom(dom, user = true) {
   await page.click('#exit-btn'); await waitFor(() => __domain.mode === 'menu'); await page.waitForTimeout(350);
   assert('Exit HUD button returns to the menu', (await getState()).mode === 'menu');
 
+  // ============================================================ 3b. boss wave, breach, collapse + retry
+  await page.evaluate(() => __domain.select(0)); await page.waitForTimeout(220);
+  await page.click('#enter-btn'); await waitFor(() => __domain.mode === 'cast');
+  await page.click('#skip-btn'); await waitFor(() => __domain.mode === 'open', null, 4000); await page.waitForTimeout(320);
+  assert('Shrine opens fresh for the boss/breach suite', await page.evaluate(() => __domain.mode === 'open' && __domain.domain === 0 && __domain.snap.integrity === 100 && __domain.snap.score === 0));
+  // breach: a winding spirit lands and visibly drains integrity
+  await page.evaluate(() => __domain.debugSetIntegrity(64)); await page.waitForTimeout(140);
+  await page.evaluate(() => __domain.debugBreach()); await page.waitForTimeout(170);
+  const b1 = await getState();
+  const bUI = await page.evaluate(() => ({
+    flash: document.getElementById('breach-flash').classList.contains('hit'), hit: document.getElementById('integrity-box').classList.contains('hit'),
+    text: document.getElementById('hud-integrity').textContent, fill: document.getElementById('integrity-fill').style.transform,
+    float: [...document.querySelectorAll('#floats .float')].map((e) => e.textContent),
+  }));
+  assert('a spirit breach drains integrity, flashes the warning and updates the meter', b1.integrity < 64 && b1.integrity > 0 && bUI.flash && bUI.hit && bUI.text === String(Math.round(b1.integrity)) && bUI.float.some((t) => t.includes('INTEGRITY')), JSON.stringify({ integ: b1.integrity, bUI }));
+  await shot('breach-shrine');
+  // boss wave
+  await page.evaluate(() => { __domain.debugSetIntegrity(60); __domain.debugBoss(0.02); });
+  await waitFor(() => __domain.snap.bossActive === 1, null, 4000);
+  await waitFor(() => __domain.snap.targets[8] && __domain.snap.targets[8].state === 2, null, 4000);
+  await page.waitForTimeout(320);
+  const boss = await page.evaluate(() => {
+    const bar = document.getElementById('boss-bar'); const r = bar.getBoundingClientRect();
+    return { on: __domain.snap.bossActive === 1, hp: __domain.snap.bossHP, max: __domain.snap.bossMax, kind: __domain.snap.targets[8].kind, hidden: bar.hidden, name: document.getElementById('boss-name').textContent,
+      hpText: document.getElementById('boss-hp').textContent, maxText: document.getElementById('boss-max').textContent, fill: document.getElementById('boss-fill').style.transform,
+      inside: r.left >= -2 && r.right <= innerWidth + 2 && r.top >= -2 && r.bottom <= innerHeight + 2, disp: getComputedStyle(bar).display, aliveText: document.getElementById('hud-alive').textContent };
+  });
+  assert('special-grade boss wave spawns with its own health bar', boss.on && boss.kind === 3 && boss.max > 500 && boss.hp > 400 && boss.hidden === false && boss.disp !== 'none' && boss.name.includes('CALAMITY') && boss.hpText === String(Math.ceil(boss.hp)) && boss.maxText === String(Math.ceil(boss.max)) && boss.inside && boss.aliveText === '08', JSON.stringify(boss));
+  await shot('boss-shrine');
+  // kill the boss
+  await page.evaluate(() => __domain.debugSetBossHp(4)); await page.waitForTimeout(70);
+  const preBossKill = await getState();
+  await page.evaluate(() => { const t = __domain.snap.targets[8]; __domain.aim(t.x, t.y); __domain.setStrike(true); });
+  await waitFor(() => __domain.snap.bossActive === 2 || __domain.snap.kills > 0, null, 5000).catch(() => {});
+  await page.evaluate(() => __domain.setStrike(false));
+  const down = await getState();
+  assert('killing the boss triggers the death state, bonus score and integrity heal', down.bossActive === 2 && down.score > preBossKill.score + 300 && down.integrity > 60, JSON.stringify({ active: down.bossActive, score: [preBossKill.score, down.score], integ: [preBossKill.integrity, down.integrity] }));
+  await waitFor(() => __domain.snap.bossActive === 0, null, 4000);
+  await page.waitForTimeout(200);
+  assert('boss bar clears once the special-grade spirit is gone', await page.evaluate(() => document.getElementById('boss-bar').hidden && __domain.snap.bossActive === 0));
+  // collapse + retry
+  await page.evaluate(() => { __domain.debugSetIntegrity(4); __domain.debugBreach(); });
+  await waitFor(() => __domain.mode === 'lose', null, 3000);
+  await page.waitForTimeout(900);
+  const fail = await page.evaluate(() => {
+    const el = document.getElementById('fail'); const rr = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight }; };
+    return { mode: __domain.mode, modeNum: __domain.modeNum, snapMode: __domain.snap.mode, opacity: +getComputedStyle(el).opacity, vis: getComputedStyle(el).visibility,
+      title: document.querySelector('.fail-title').textContent.trim(), kicker: document.querySelector('.fail-kicker').textContent, sub: document.getElementById('fail-sub').textContent,
+      score: document.getElementById('fail-score').textContent, kills: document.getElementById('fail-kills').textContent, combo: document.getElementById('fail-combo').textContent,
+      scoreNow: Math.floor(__domain.snap.score), killsNow: __domain.snap.kills, comboNow: __domain.snap.bestCombo, bossHidden: document.getElementById('boss-bar').hidden,
+      hudOpacity: +getComputedStyle(document.getElementById('hud')).opacity, retry: rr('fail-retry'), exit: rr('fail-exit') };
+  });
+  const inView = (r) => r.l >= -2 && r.t >= -2 && r.r <= r.w + 2 && r.b <= r.h + 2;
+  assert('zero integrity collapses the domain and reveals the fail screen', fail.mode === 'lose' && fail.modeNum === 3 && fail.snapMode === 3 && fail.opacity > 0.85 && fail.vis === 'visible' && fail.title.includes('崩壊') && fail.kicker.includes('COLLAPSED') && fail.sub.includes('Malevolent Shrine collapsed') && fail.bossHidden && fail.hudOpacity < 0.1, JSON.stringify(fail));
+  assert('fail screen shows final score, kills, best combo and in-viewport retry/exit buttons', fail.score === String(fail.scoreNow).padStart(6, '0') && fail.kills === String(fail.killsNow) && fail.combo === '×' + fail.comboNow && inView(fail.retry) && inView(fail.exit), JSON.stringify({ score: fail.score, kills: fail.kills, combo: fail.combo }));
+  await shot('lose-shrine');
+  await page.click('#fail-retry'); await waitFor(() => __domain.mode === 'cast', null, 3000); await page.waitForTimeout(180);
+  assert('RE-EXPAND DOMAIN button restarts fresh from the fail screen', await page.evaluate(() => __domain.mode === 'cast' && __domain.snap.integrity === 100 && __domain.snap.score === 0 && __domain.snap.mode === 1));
+  await page.click('#skip-btn'); await waitFor(() => __domain.mode === 'open', null, 4000); await page.waitForTimeout(280);
+  await page.evaluate(() => { __domain.debugSetIntegrity(3); __domain.debugBreach(); }); await waitFor(() => __domain.mode === 'lose', null, 3000);
+  await page.waitForTimeout(260); await page.keyboard.press('r'); await waitFor(() => __domain.mode === 'cast', null, 3000);
+  assert('R key also retries from the fail screen', (await getState()).mode === 'cast');
+  await page.click('#skip-btn'); await waitFor(() => __domain.mode === 'open', null, 4000); await page.waitForTimeout(280);
+  await page.evaluate(() => { __domain.debugSetIntegrity(3); __domain.debugBreach(); }); await waitFor(() => __domain.mode === 'lose', null, 3000);
+  await page.waitForTimeout(300); await page.click('#fail-exit'); await waitFor(() => __domain.mode === 'menu', null, 3000); await page.waitForTimeout(240);
+  assert('RETURN TO MENU exits the fail state', await page.evaluate(() => __domain.mode === 'menu' && __domain.snap.mode === 0 && document.getElementById('app').dataset.mode === 'menu'));
+
   // ============================================================ 4. persistence across reload
   await page.click('.domain-tab[data-domain="1"]'); await page.waitForTimeout(440);
   await page.evaluate(() => __domain.select(1)); await page.waitForTimeout(200);
@@ -310,9 +403,13 @@ async function ensureMenuDom(dom, user = true) {
   st = await getState();
   assert('mobile: skip opens the HUD and keeps compact framing', st.mode === 'open' && st.compact === 1 && (await page.locator('#touch-controls').evaluate((e) => getComputedStyle(e).display)) !== 'none');
   assert('mobile: touch-specific control labels are shown', (await page.textContent('#hud-strike-input')).includes('HOLD') && (await page.textContent('#hud-surge-input')).includes('SURGE') && (await page.textContent('#hud-hint')).includes('DRAG'));
-  const rects = await page.evaluate(() => { const ids = ['.active-badge', '.hud-stats', '.hud-actions', '.tech-bar', '#touch-surge']; return ids.map((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { sel, l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight }; }); });
+  const rects = await page.evaluate(() => { const ids = ['.active-badge', '.integrity', '.hud-stats', '.hud-actions', '.tech-bar', '#touch-surge', '#touch-third']; return ids.map((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { sel, l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight }; }); });
   const outside = rects.filter((r) => r.l < -1 || r.t < -1 || r.r > r.w + 1 || r.b > r.h + 1);
   assert('mobile: all HUD blocks stay inside the viewport', outside.length === 0, JSON.stringify(outside));
+  assert('mobile: integrity meter + round signature button are shown, full tech bar is compacted', await page.evaluate(() => {
+    const disp = (sel) => getComputedStyle(document.querySelector(sel)).display;
+    return disp('.integrity') !== 'none' && disp('#touch-third') !== 'none' && disp('.tech.surge') === 'none' && disp('.tech.third') === 'none' && document.getElementById('touch-third-jp').textContent.length > 0 && document.getElementById('touch-third-en').textContent.length > 0;
+  }));
   const overlap = await page.evaluate(() => { const a = document.querySelector('.hud-top').getBoundingClientRect(), b = document.querySelector('#touch-surge').getBoundingClientRect(); return a.bottom <= b.top + 2; });
   assert('mobile: HUD never collides with the SURGE button', overlap);
   await shot('mobile-open');
@@ -337,13 +434,35 @@ async function ensureMenuDom(dom, user = true) {
   await page.waitForTimeout(300);
   assert('mobile: holding SURGE cleaves, kills and scores', post.score >= preSurge.score + 100 && post.kills >= 1 && post.combo >= preSurge.combo + 3, `score ${preSurge.score.toFixed(0)}→${post.score.toFixed(0)} kills=${post.kills} combo=${post.combo}`);
   assert('mobile: SURGE releases cleanly', (await getState()).cleave < 0.08);
+  // signature button casts with a real pointerdown/up and enters cooldown
+  await page.evaluate(() => __domain.debugSetThirdCd(0)); await page.waitForTimeout(140);
+  const preTQ = await getState();
+  const tb = await page.locator('#touch-third').boundingBox();
+  await page.dispatchEvent('#touch-third', 'pointerdown', { pointerId: 31, pointerType: 'touch', button: 0, buttons: 1, clientX: tb.x + tb.width / 2, clientY: tb.y + tb.height / 2, isPrimary: true });
+  await page.dispatchEvent('#touch-third', 'pointerup', { pointerId: 31, pointerType: 'touch', button: 0, buttons: 0, clientX: tb.x + tb.width / 2, clientY: tb.y + tb.height / 2, isPrimary: true });
+  await waitFor(() => __domain.snap.thirdCD > 6.5, null, 2500); await page.waitForTimeout(150);
+  const postTQ = await getState();
+  assert('mobile: tapping the signature button (斥 Infinity Repel) fires and enters cooldown', postTQ.thirdCD > 6.2 && postTQ.score > preTQ.score && postTQ.thirdLast >= 1 && await page.locator('#touch-third').evaluate((e) => e.classList.contains('cooling')), JSON.stringify({ cd: postTQ.thirdCD, score: [preTQ.score, postTQ.score], last: postTQ.thirdLast }));
   const mfps = await sampleFps(1500);
   assert('mobile: portrait frame rate >= 48 fps median', mfps.medianFps >= 48, JSON.stringify(mfps) + ' ' + `internal=${st.ri.stage.internalW}x${st.ri.stage.internalH}`);
+  // mobile collapse + retry
+  await page.evaluate(() => { __domain.debugSetIntegrity(3); __domain.debugBreach(); });
+  await waitFor(() => __domain.mode === 'lose', null, 3000); await page.waitForTimeout(800);
+  const mfail = await page.evaluate(() => {
+    const el = document.getElementById('fail'); const ids = ['.fail-title', '.fail-stats', '#fail-retry', '#fail-exit'];
+    const outs = ids.map((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { sel, l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight }; }).filter((r) => r.l < -2 || r.t < -2 || r.r > r.w + 2 || r.b > r.h + 2);
+    return { mode: __domain.mode, opacity: +getComputedStyle(el).opacity, outs };
+  });
+  assert('mobile: fail screen fits the portrait viewport and offers retry/exit', mfail.mode === 'lose' && mfail.opacity > 0.85 && mfail.outs.length === 0, JSON.stringify(mfail));
+  await shot('mobile-lose');
+  await page.tap('#fail-retry'); await waitFor(() => __domain.mode === 'cast', null, 3000); await page.waitForTimeout(200);
+  await page.tap('#skip-btn'); await waitFor(() => __domain.mode === 'open', null, 5000); await page.waitForTimeout(650);
+  assert('mobile: tapping RE-EXPAND DOMAIN restarts the run fresh', await page.evaluate(() => __domain.mode === 'open' && __domain.snap.integrity === 100 && __domain.snap.score === 0));
   // landscape phone
   await page.setViewportSize({ width: 844, height: 390 }); await page.waitForTimeout(800);
   const land = await getState();
   assert('mobile: rotating to landscape clears compact framing', land.compact === 0 && land.mode === 'open');
-  const landOutside = await page.evaluate(() => { const ids = ['.active-badge', '.hud-stats', '.hud-actions', '.tech-bar', '#touch-surge']; return ids.map((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { sel, l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight }; }).filter((r) => r.l < -2 || r.t < -2 || r.r > r.w + 2 || r.b > r.h + 2); });
+  const landOutside = await page.evaluate(() => { const ids = ['.active-badge', '.integrity', '.hud-stats', '.hud-actions', '.tech-bar', '#touch-surge', '#touch-third']; return ids.map((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { sel, l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight }; }).filter((r) => r.l < -2 || r.t < -2 || r.r > r.w + 2 || r.b > r.h + 2); });
   assert('mobile landscape: HUD controls fit the short viewport', landOutside.length === 0, JSON.stringify(landOutside));
   const landOverlap = await page.evaluate(() => {
     const r = (sel) => { const e = document.querySelector(sel); const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };

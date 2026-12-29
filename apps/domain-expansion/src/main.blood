@@ -23,11 +23,14 @@ const S_SLASHES: u64 = 208
 const S_SLASH_STRIDE: u64 = 12
 const S_PULSES: u64 = 480
 const S_PULSE_STRIDE: u64 = 8
+const S_ATK: u64 = 880 // 10 attack countdown timers
+// extra scalar state slots: 32 integrity, 33 third_cd, 34 third_seq, 35 boss_active, 36 next_boss, 37 end_t, 38 breach_t, 39 last_third
 
 // modes
 const MODE_PREVIEW: u32 = 0
 const MODE_CAST: u32 = 1
 const MODE_OPEN: u32 = 2
+const MODE_LOSE: u32 = 3
 
 // domains
 const DOM_SHRINE: u32 = 0
@@ -37,6 +40,7 @@ const DOM_SHADOW: u32 = 2
 // inputs
 const IN_STRIKE: u32 = 1
 const IN_CLEAVE: u32 = 2
+const IN_THIRD: u32 = 4
 
 // target states
 const T_HIDDEN: u32 = 0
@@ -50,6 +54,7 @@ const SL_CLEAVE: u32 = 1
 const SL_AMBIENT: u32 = 2
 const SL_OPENING: u32 = 3
 const SL_CLEAVESTORM: u32 = 4
+const SL_ULT: u32 = 5
 
 // pulse kinds
 const PU_WAVE: u32 = 0
@@ -61,6 +66,8 @@ const PU_CAST: u32 = 5
 const PU_HAND: u32 = 6
 const PU_VOID: u32 = 7
 const PU_OPEN: u32 = 8
+const PU_THIRD: u32 = 9
+const PU_BREACH: u32 = 10
 
 // event types
 const EV_CAST_START: u32 = 1
@@ -75,6 +82,11 @@ const EV_HIT: u32 = 9
 const EV_KILL: u32 = 10
 const EV_RESPAWN: u32 = 11
 const EV_AMBIENT: u32 = 12
+const EV_BREACH: u32 = 13
+const EV_LOSE: u32 = 14
+const EV_THIRD: u32 = 15
+const EV_BOSS_SPAWN: u32 = 16
+const EV_BOSS_DOWN: u32 = 17
 
 // cast timeline
 const CAST_SIGN: f32 = 0.85
@@ -82,6 +94,10 @@ const CAST_FLASH_AT: f32 = 3.25
 const CAST_BLOOM_AT: f32 = 3.75
 const CAST_FULL_AT: f32 = 7.0
 const CAST_END: f32 = 9.6
+const THIRD_CD: f32 = 7.5
+const THIRD_START: f32 = 3.0
+const BOSS_FIRST: f32 = 14.0
+const BOSS_INTERVAL: f32 = 22.0
 
 // output header slots
 const H_MODE: u64 = 0
@@ -134,6 +150,16 @@ const H_OPEN_PULSE: u64 = 46
 const H_CAST_FLAGS: u64 = 47
 const H_OPACITY: u64 = 48
 const H_PULSE_N: u64 = 49
+const H_INTEGRITY: u64 = 50
+const H_THIRD_CD: u64 = 51
+const H_THIRD_READY: u64 = 52
+const H_BOSS_ACTIVE: u64 = 53
+const H_BOSS_HP: u64 = 54
+const H_BOSS_MAX: u64 = 55
+const H_NEXT_BOSS: u64 = 56
+const H_BREACH_T: u64 = 57
+const H_LOSE_T: u64 = 58
+const H_THIRD_LAST: u64 = 59
 
 pub fn boot() {}
 
@@ -216,6 +242,15 @@ pub struct State {
     aim_z: f32
     last_cleave: u32
     compact: u32
+    integrity: f32
+    third_cd: f32
+    third_seq: u32
+    boss_active: u32
+    next_boss: f32
+    end_t: f32
+    breach_t: f32
+    last_third: f32
+    atk: [f32; 10]
     targets: [Target; 10]
     slashes: [Slash; 22]
     pulses: [Pulse; 12]
@@ -250,6 +285,8 @@ priv fn empty_state() -> State {
         respawn_t: 0.0, spawn_seq: 0u32, shake: 0.0, flash: 0.0, slash_seq: 0u32, best_combo: 0u32,
         cast_flags: 0u32, spawn_left: 0u32, target_seq: 0u32, cleave_t: 0.0, cleave_hold: 0.0,
         aim_x: 0.0, aim_y: 3.6, aim_z: 0.0, last_cleave: 0u32, compact: 0u32,
+        integrity: 100.0, third_cd: 0.0, third_seq: 0u32, boss_active: 0u32, next_boss: BOSS_FIRST, end_t: 0.0, breach_t: 0.0, last_third: 0.0,
+        atk: [999.0; 10],
         targets: [empty_target(); 10], slashes: [empty_slash(); 22], pulses: [empty_pulse(); 12],
     }
 }
@@ -267,6 +304,9 @@ priv fn load_state(s: [f32]) -> State {
     g.best_combo = s[18].to_u32(); g.cast_flags = s[19].to_u32(); g.spawn_left = s[20].to_u32()
     g.target_seq = s[21].to_u32(); g.cleave_t = s[22]; g.cleave_hold = s[23]; g.aim_x = s[24]; g.aim_y = s[25]
     g.aim_z = s[26]; g.last_cleave = s[27].to_u32(); g.compact = s[28].to_u32()
+    g.integrity = s[32]; g.third_cd = s[33]; g.third_seq = s[34].to_u32(); g.boss_active = s[35].to_u32()
+    g.next_boss = s[36]; g.end_t = s[37]; g.breach_t = s[38]; g.last_third = s[39]
+    for i in 0..MAX_TARGETS { g.atk[i] = s[S_ATK + i] }
     for i in 0..MAX_TARGETS {
         let b = S_TARGETS + i * S_TARGET_STRIDE
         g.targets[i] = Target {
@@ -299,6 +339,9 @@ priv fn save_state(g: State, mut s: [f32]) {
     s[18] = g.best_combo.to_f32(); s[19] = g.cast_flags.to_f32(); s[20] = g.spawn_left.to_f32()
     s[21] = g.target_seq.to_f32(); s[22] = g.cleave_t; s[23] = g.cleave_hold; s[24] = g.aim_x; s[25] = g.aim_y
     s[26] = g.aim_z; s[27] = g.last_cleave.to_f32(); s[28] = g.compact.to_f32()
+    s[32] = g.integrity; s[33] = g.third_cd; s[34] = g.third_seq.to_f32(); s[35] = g.boss_active.to_f32()
+    s[36] = g.next_boss; s[37] = g.end_t; s[38] = g.breach_t; s[39] = g.last_third
+    for i in 0..MAX_TARGETS { s[S_ATK + i] = g.atk[i] }
     for i in 0..MAX_TARGETS {
         let b = S_TARGETS + i * S_TARGET_STRIDE
         let t = g.targets[i]
@@ -503,6 +546,7 @@ priv fn spawn_target_at(mut g: State, slot: u64, spawn_t: f32, direct_alive: boo
     g.targets[slot] = t
     g.target_seq += 1u32
     g.spawn_seq += 1u32
+    g.atk[slot] = rand_range(mut g, 8.0, 13.0)
 }
 
 priv fn setup_preview(mut g: State) {
@@ -521,9 +565,13 @@ priv fn setup_preview(mut g: State) {
         t.z = pz[i]
         g.targets[i] = t
     }
+    g.integrity = 100.0; g.third_cd = 0.0; g.third_seq = 0u32; g.boss_active = 0u32; g.next_boss = 999.0; g.end_t = 0.0; g.breach_t = 0.0; g.last_third = 0.0
+    for i in 0..MAX_TARGETS { g.atk[i] = 999.0 }
 }
 
 priv fn setup_open(mut g: State, direct_alive: bool) {
+    g.integrity = 100.0; g.third_cd = THIRD_START; g.third_seq = 0u32; g.boss_active = 0u32; g.next_boss = BOSS_FIRST; g.end_t = 0.0; g.breach_t = 0.0; g.last_third = 0.0
+    for i in 0..MAX_TARGETS { g.atk[i] = 0.0 }
     for i in 0..MAX_TARGETS { g.targets[i] = empty_target() }
     if direct_alive {
         for i in 0..8u64 { spawn_target_at(mut g, i, 0.0, true) }
@@ -541,7 +589,8 @@ priv fn setup_cast(mut g: State, domain: u32, seed: u32) {
     g.score = 0.0; g.combo = 0u32; g.combo_t = 0.0; g.kills = 0u32; g.hits = 0u32; g.strike_cd = 0.0
     g.ambient_t = 1.6; g.shake = 0.0; g.flash = 0.0; g.best_combo = 0u32; g.cast_flags = 0u32
     g.spawn_seq = 0u32; g.target_seq = 0u32; g.cleave_t = 0.0; g.cleave_hold = 0.0
-    for i in 0..MAX_TARGETS { g.targets[i] = empty_target() }
+    g.integrity = 100.0; g.third_cd = THIRD_START; g.third_seq = 0u32; g.boss_active = 0u32; g.next_boss = BOSS_FIRST; g.end_t = 0.0; g.breach_t = 0.0; g.last_third = 0.0
+    for i in 0..MAX_TARGETS { g.atk[i] = 0.0; g.targets[i] = empty_target() }
     for i in 0..MAX_SLASHES { g.slashes[i] = empty_slash() }
     for i in 0..MAX_PULSES { g.pulses[i] = empty_pulse() }
 }
@@ -576,11 +625,14 @@ priv fn apply_hit(mut g: State, mut ev: Events, idx: u64, dmg_raw: f32, style: u
     if t2.x > 9.3 { t2.x = 9.3 } else if t2.x < -9.3 { t2.x = -9.3 }
     if t2.y > 7.2 { t2.y = 7.2 } else if t2.y < 1.3 { t2.y = 1.3 }
     g.targets[idx] = t2
+    // landing any hit pushes the spirit's lunge timer back
+    let atk_floor = if t.kind == 3u32 { 12.0 } else { 7.5 }
+    g.atk[idx] = std.f32.max(g.atk[idx], atk_floor)
     // ---- slash + pulse signature per style / domain
-    let life = if style == SL_STRIKE { 0.34 } else if style == SL_CLEAVE { 0.27 } else { 0.3 }
-    let len = if style == SL_STRIKE { 4.4 + t.r * 1.2 + rnd01(mut g) * 0.8 } else if style == SL_CLEAVE { 2.9 + t.r * 0.9 } else { 2.3 + t.r * 0.7 }
-    let width = if style == SL_STRIKE { 0.52 } else if style == SL_CLEAVE { 0.3 } else { 0.24 }
-    let count = if style == SL_CLEAVE && domain == DOM_SHADOW { 2u32 } else { 1u32 }
+    let life = if style == SL_STRIKE { 0.34 } else if style == SL_CLEAVE { 0.27 } else if style == SL_ULT { 0.46 } else { 0.3 }
+    let len = if style == SL_STRIKE { 4.4 + t.r * 1.2 + rnd01(mut g) * 0.8 } else if style == SL_CLEAVE { 2.9 + t.r * 0.9 } else if style == SL_ULT { 5.2 + t.r * 1.6 } else { 2.3 + t.r * 0.7 }
+    let width = if style == SL_STRIKE { 0.52 } else if style == SL_CLEAVE { 0.3 } else if style == SL_ULT { 0.78 } else { 0.24 }
+    let count = if style == SL_ULT { 2u32 } else if style == SL_CLEAVE && domain == DOM_SHADOW { 2u32 } else { 1u32 }
     for k in 0..count {
         let yaw = rand_range(mut g, -0.38, 0.38)
         let tilt = rand_range(mut g, -1.2, 1.2)
@@ -605,6 +657,7 @@ priv fn apply_hit(mut g: State, mut ev: Events, idx: u64, dmg_raw: f32, style: u
         g.kills += 1u32
         let km = combo_mult(g)
         g.score += 150.0 * km
+        g.integrity = std.f32.min(100.0, g.integrity + if t.kind == 3u32 { 10.0 } else { 2.0 })
         add_pulse(mut g, tx, ty, tz, t.r * 2.2, 0.75, PU_KILL)
         if domain == DOM_SHADOW {
             add_pulse(mut g, tx, 0.15, tz, t.r * 1.9, 0.8, PU_HAND)
@@ -617,6 +670,16 @@ priv fn apply_hit(mut g: State, mut ev: Events, idx: u64, dmg_raw: f32, style: u
         }
         g.shake = std.f32.max(g.shake, 0.72)
         push_event(mut ev, EV_KILL, tx, ty, tz, idx.to_f32(), g.combo.to_f32(), t.kind.to_f32(), t2.variant.to_f32())
+        if t.kind == 3u32 {
+            g.score += 420.0 * km
+            if g.boss_active == 1u32 {
+                g.boss_active = 2u32
+                g.next_boss = BOSS_INTERVAL
+                add_pulse(mut g, tx, ty, tz, t.r * 3.4, 1.25, PU_KILL)
+                add_pulse(mut g, tx, 0.15, tz, t.r * 3.0, 1.25, PU_WAVE)
+                push_event(mut ev, EV_BOSS_DOWN, tx, ty, tz, g.domain.to_f32(), g.score, 2.0, 0.0)
+            }
+        }
     }
 }
 
@@ -807,10 +870,11 @@ priv fn tick_targets(mut g: State, dt: f32, mut ev: Events, allow_spawn: bool) {
             g.targets[i] = t
         }
     }
-    // any extra slots outside `want` are cleared
+    // any extra slots outside `want` are cleared (slot 8 is reserved for the mini-boss wave)
     for i in 0..MAX_TARGETS {
-        if i >= want.to_u64() && g.targets[i].state != T_HIDDEN {
+        if i >= want.to_u64() && !(i == 8u64 && g.boss_active != 0u32) && g.targets[i].state != T_HIDDEN {
             g.targets[i] = empty_target()
+            g.atk[i] = 0.0
         }
     }
 }
@@ -896,6 +960,142 @@ priv fn tick_cast(mut g: State, dt: f32, mut ev: Events) {
     let _ = t0
 }
 
+// ---------------------------------------------------------------- bosses, third moves, collapse
+
+priv fn spawn_boss(mut g: State, mut ev: Events) {
+    let slot = 8u64
+    let max_hp = 520.0 + g.kills.to_f32() * 5.0
+    g.spawn_seq += 1u32
+    g.target_seq += 1u32
+    g.targets[slot] = Target {
+        state: T_SPAWN, x: 0.0, y: 4.15, z: -1.15, hp: max_hp, max_hp, r: 1.78, kind: 3u32,
+        timer: 1.15, age: 0.0, hit_t: 3.0, seed: rand_range(mut g, 0.0, 6.28), bob: 0.2, variant: (g.kills / 3u32) % 5u32,
+    }
+    g.atk[slot] = 26.0
+    g.boss_active = 1u32
+    g.shake = std.f32.max(g.shake, 1.25)
+    g.flash = std.f32.max(g.flash, 0.34)
+    add_pulse(mut g, 0.0, 4.1, -1.15, 9.0, 1.35, PU_WAVE)
+    add_pulse(mut g, 0.0, 4.15, -1.15, 3.2, 1.1, PU_BREACH)
+    push_event(mut ev, EV_BOSS_SPAWN, 0.0, 4.15, -1.15, g.domain.to_f32(), max_hp, g.kills.to_f32(), g.next_boss)
+}
+
+priv fn trigger_lose(mut g: State, mut ev: Events) {
+    g.mode = MODE_LOSE
+    g.end_t = 0.0
+    g.cleave_hold = 0.0
+    g.cleave_t = 0.0
+    g.shake = 2.0
+    g.flash = 0.95
+    add_pulse(mut g, 0.0, 0.2, -4.0, 30.0, 2.2, PU_WAVE)
+    add_pulse(mut g, 0.0, 4.0, -3.0, 16.0, 1.8, PU_BREACH)
+    add_slash(mut g, 0.0, 4.4, -2.5, 0.2, 0.9, 24.0, 0.9, 1.2, SL_OPENING)
+    push_event(mut ev, EV_LOSE, 0.0, 4.0, 0.0, g.domain.to_f32(), g.score, g.kills.to_f32(), g.best_combo.to_f32())
+}
+
+priv fn do_third(mut g: State, mut ev: Events) {
+    let domain = g.domain
+    let ax = g.aim_x; let ay = g.aim_y
+    let hits0 = 0u32
+    let ids: [u32; 10] = [99u32; 10]
+    let dists: [f32; 10] = [9999.0f32; 10]
+    let n = 0u32
+    let cx = ax; let cy = ay; let cz = 0.2
+    let hits = 0u32
+
+    if domain == DOM_SHRINE {
+        let near = slot_index(g, ax, ay)
+        if near != 99u32 {
+            let t = g.targets[near.to_u64()]
+            cx = actual_x(g, t); cy = actual_y(g, t); cz = t.z
+        }
+        for i in 0..MAX_TARGETS {
+            let t = g.targets[i]
+            if t.state == T_ALIVE {
+                let dx = actual_x(g, t) - cx
+                let dy = actual_y(g, t) - cy
+                if dx * dx + dy * dy <= 16.5 {
+                    ids[n] = i.to_u32()
+                    n += 1u32
+                }
+            }
+        }
+        for k in 0..10u32 {
+            if k < n { apply_hit(mut g, mut ev, ids[k].to_u64(), 135.0, SL_ULT) }
+        }
+        hits = n
+        add_pulse(mut g, cx, cy, cz, 4.4, 0.95, PU_THIRD)
+        add_pulse(mut g, cx, 0.12, cz, 5.0, 0.95, PU_KILL)
+        add_slash(mut g, cx, cy, cz + 0.5, 0.15, 0.9, 8.5, 0.85, 0.6, SL_ULT)
+        add_slash(mut g, cx, cy, cz + 0.45, -0.3, -0.75, 7.5, 0.7, 0.55, SL_ULT)
+    } else if domain == DOM_VOID {
+        for i in 0..MAX_TARGETS {
+            if g.targets[i].state == T_ALIVE {
+                ids[n] = i.to_u32()
+                n += 1u32
+            }
+        }
+        for k in 0..10u32 {
+            if k < n { apply_hit(mut g, mut ev, ids[k].to_u64(), 82.0, SL_ULT) }
+        }
+        hits = n
+        cx = 0.0; cy = 4.5; cz = -1.8
+        add_pulse(mut g, 0.0, 4.5, -1.8, 8.5, 1.15, PU_THIRD)
+        add_pulse(mut g, 0.0, 0.12, -1.8, 11.5, 1.25, PU_KILL)
+        add_pulse(mut g, 0.0, 0.12, -1.8, 13.0, 1.3, PU_WAVE)
+    } else {
+        for i in 0..MAX_TARGETS {
+            let t = g.targets[i]
+            if t.state == T_ALIVE {
+                let dx = actual_x(g, t) - ax
+                let dy = actual_y(g, t) - ay
+                ids[n] = i.to_u32()
+                dists[n] = dx * dx + dy * dy
+                n += 1u32
+            }
+        }
+        // insertion sort by distance to the reticle (n <= 10)
+        let a = 1u32
+        while a < n {
+            let key_id = ids[a]
+            let key_d = dists[a]
+            let b = a
+            while b > 0u32 && dists[b - 1u32] > key_d {
+                ids[b] = ids[b - 1u32]
+                dists[b] = dists[b - 1u32]
+                b -= 1u32
+            }
+            ids[b] = key_id
+            dists[b] = key_d
+            a += 1u32
+        }
+        let m = if n < 4u32 { n } else { 4u32 }
+        for k in 0..4u32 {
+            if k < m {
+                let t = g.targets[ids[k].to_u64()]
+                let tx = actual_x(g, t); let ty = actual_y(g, t)
+                add_pulse(mut g, tx, ty, t.z, t.r * 2.2, 0.85, PU_THIRD)
+                apply_hit(mut g, mut ev, ids[k].to_u64(), 86.0, SL_ULT)
+            }
+        }
+        hits = m
+        if hits == 0u32 {
+            cx = ax; cy = ay; cz = 0.2
+            add_pulse(mut g, ax, ay, 0.2, 2.4, 0.75, PU_THIRD)
+        } else {
+            let t = g.targets[ids[0].to_u64()]
+            cx = actual_x(g, t); cy = actual_y(g, t); cz = t.z
+        }
+    }
+    g.third_cd = THIRD_CD
+    g.third_seq += 1u32
+    g.last_third = hits.to_f32()
+    g.flash = std.f32.min(0.9, g.flash + 0.45)
+    g.shake = std.f32.max(g.shake, 1.45)
+    let _ = hits0
+    push_event(mut ev, EV_THIRD, cx, cy, cz, domain.to_f32(), hits.to_f32(), g.third_seq.to_f32(), g.third_cd)
+}
+
 // ---------------------------------------------------------------- open sandbox tick
 
 priv fn tick_open(mut g: State, input: u32, dt: f32, mut ev: Events) {
@@ -908,11 +1108,55 @@ priv fn tick_open(mut g: State, input: u32, dt: f32, mut ev: Events) {
     }
     if g.strike_cd > 0.0 { g.strike_cd = std.f32.max(0.0, g.strike_cd - dt) }
     if g.cleave_t > 0.0 { g.cleave_t = std.f32.max(0.0, g.cleave_t - dt) }
+    if g.third_cd > 0.0 { g.third_cd = std.f32.max(0.0, g.third_cd - dt) }
+    if g.breach_t > 0.0 { g.breach_t = std.f32.max(0.0, g.breach_t - dt) }
     g.ambient_t -= dt
     g.last_cleave = 0u32
 
+    // special-grade wave every BOSS_INTERVAL seconds
+    if g.boss_active == 0u32 {
+        g.next_boss -= dt
+        if g.next_boss <= 0.0 { spawn_boss(mut g, mut ev) }
+    }
+    if g.boss_active == 2u32 && g.targets[8].state == T_HIDDEN {
+        g.boss_active = 0u32
+        g.targets[8] = empty_target()
+        g.atk[8] = 0.0
+        g.next_boss = BOSS_INTERVAL
+    }
+
     // target timers first so freshly spawned targets can be hit the same tick
     tick_targets(mut g, dt, mut ev, true)
+
+    // curses that finish winding up breach the domain's integrity
+    let lost = false
+    for i in 0..MAX_TARGETS {
+        let t = g.targets[i]
+        if t.state == T_ALIVE && g.atk[i] > 0.0 && g.atk[i] < 500.0 {
+            let na = g.atk[i] - dt
+            g.atk[i] = na
+            if na <= 0.0 {
+                let dmg = if t.kind == 3u32 { 20.0 } else { 7.0 + t.kind.to_f32() * 2.0 }
+                g.integrity = std.f32.max(0.0, g.integrity - dmg)
+                g.atk[i] = if t.kind == 3u32 { 12.0 } else { rand_range(mut g, 8.0, 12.5) }
+                g.shake = std.f32.max(g.shake, 1.45)
+                g.flash = std.f32.max(g.flash, 0.5)
+                g.breach_t = 1.0
+                let tx = actual_x(g, t); let ty = actual_y(g, t)
+                add_pulse(mut g, tx, ty, t.z, t.r * 2.5, 0.85, PU_BREACH)
+                push_event(mut ev, EV_BREACH, tx, ty, t.z, dmg, g.integrity, i.to_f32(), t.kind.to_f32())
+                if g.integrity <= 0.0 { lost = true }
+            }
+        }
+    }
+    if lost {
+        trigger_lose(mut g, mut ev)
+        tick_fx(mut g, dt)
+        return
+    }
+
+    let third = (input & IN_THIRD) != 0u32
+    if third && g.third_cd <= 0.0 { do_third(mut g, mut ev) }
 
     let strike = (input & IN_STRIKE) != 0u32
     let cleave = (input & IN_CLEAVE) != 0u32
@@ -1134,6 +1378,26 @@ priv fn emit_out(g: State, ev: Events, mut out: [f32]) -> u32 {
             wave_r = 6.0 + g.open_t * 16.0
             wave_a = (1.0 - g.open_t / 2.2) * 0.55
         }
+    } else if mode == MODE_LOSE {
+        let e = g.end_t
+        let k = smoothstep(0.0, 2.4, e)
+        let oc = open_cam(g, domain, g.time * 0.15, g.aim_x, g.aim_y)
+        camx = oc.0; camy = oc.1 + 2.4 * k; camz = oc.2 + 7.5 * k; lx = oc.3; ly = oc.4 - 0.7 * k; lz = oc.5
+        fov = oc.6 + 11.0 * k
+        roll = std.f32.sin(e * 9.0) * 0.02 * (1.0 - k) + 0.05 * k
+        let fc = final_caster(g, domain)
+        cx = fc.0; cy = fc.1; cz = fc.2; cyaw = fc.3
+        cglow = 0.8 * (1.0 - k)
+        rise = 1.0 - 0.75 * k
+        world = 1.0 - 0.9 * k
+        bloom = world
+        energy = 1.0 - 0.72 * k
+        flash = 0.72 * (1.0 - smoothstep(0.0, 0.85, e))
+        shake = 1.4 * (1.0 - smoothstep(0.0, 0.8, e))
+        wave_r = 8.0 + e * 13.0
+        wave_a = std.f32.max(0.0, 1.0 - e / 2.2) * 0.85
+        phase = 4u32
+        if camz > 34.0 { camz = 34.0 }
     } else {
         // preview / menu backdrop
         let pc = preview_cam(domain, g.time)
@@ -1192,6 +1456,17 @@ priv fn emit_out(g: State, ev: Events, mut out: [f32]) -> u32 {
     out[H_CAST_FLAGS] = g.cast_flags.to_f32()
     out[H_OPACITY] = 1.0
     out[H_PULSE_N] = 0.0
+    out[H_INTEGRITY] = g.integrity.clamp(0.0, 100.0)
+    out[H_THIRD_CD] = g.third_cd.max(0.0)
+    out[H_THIRD_READY] = if g.third_cd <= 0.0 { 1.0 } else { 0.0 }
+    out[H_BOSS_ACTIVE] = g.boss_active.to_f32()
+    let bt = g.targets[8]
+    out[H_BOSS_HP] = if g.boss_active != 0u32 { bt.hp.max(0.0) } else { 0.0 }
+    out[H_BOSS_MAX] = if g.boss_active != 0u32 { bt.max_hp } else { 0.0 }
+    out[H_NEXT_BOSS] = g.next_boss.max(0.0)
+    out[H_BREACH_T] = g.breach_t
+    out[H_LOSE_T] = g.end_t
+    out[H_THIRD_LAST] = g.last_third
 
     // ---- events
     for k in 0..160u64 {
@@ -1230,7 +1505,7 @@ priv fn emit_out(g: State, ev: Events, mut out: [f32]) -> u32 {
         let spawn_t = if st == T_SPAWN { (1.0 - (t.timer / 0.6).clamp(0.0, 1.0)) } else if st == T_DYING { (t.age / 0.72).clamp(0.0, 1.0) } else { 1.0 }
         out[b + 13u64] = spawn_t
         out[b + 14u64] = t.variant.to_f32()
-        out[b + 15u64] = 0.0
+        out[b + 15u64] = g.atk[i]
         if st == T_ALIVE { alive_n += 1u32 }
     }
     // targets actually present only up to target count in cast/preview
@@ -1328,6 +1603,13 @@ pub fn tick(mut state: [f32], input: u32, aim_x: f32, aim_y: f32, dt_raw: f32, m
         g.aim_x = aim_x.clamp(-9.6, 9.6)
         g.aim_y = aim_y.clamp(0.8, 7.4)
         tick_open(mut g, input, dt, mut ev)
+    } else if g.mode == MODE_LOSE {
+        g.time += dt
+        g.end_t += dt
+        g.cleave_hold = std.f32.max(0.0, g.cleave_hold - dt * 4.0)
+        g.cleave_t = 0.0
+        g.breach_t = std.f32.max(0.0, g.breach_t - dt)
+        tick_fx(mut g, dt)
     } else {
         g.time += dt
         g.ambient_t = 0.0
@@ -1502,4 +1784,84 @@ test "same inputs produce identical snapshots" {
     }
     for i in 0..1024u64 { assert a[i] == b[i] }
     for i in 0..1024u64 { assert oa[i] == ob[i] }
+}
+
+test "third move fires once per cooldown and hits surrounding targets" {
+    let s = [0.0f32; 1024]
+    let o = [0.0f32; 1024]
+    start_domain(mut s, 0u32, 21u32)
+    skip_cast(mut s)
+    let g = load_state(s)
+    let tx = actual_x(g, g.targets[0])
+    let ty = actual_y(g, g.targets[0])
+    let g2 = load_state(s)
+    g2.third_cd = 0.0
+    save_state(g2, mut s)
+    let bits = tick(mut s, IN_THIRD, tx, ty, 0.0166667, mut o)
+    assert (bits & (1u32 << (EV_THIRD - 1u32))) != 0u32
+    let after = load_state(s)
+    assert after.third_cd > 7.0
+    assert after.third_seq == 1u32
+    assert after.hits >= 1u32
+    assert o[H_THIRD_CD] > 7.0
+    assert o[H_THIRD_READY] == 0.0
+    // immediate second press is blocked by the cooldown
+    let _ = tick(mut s, IN_THIRD, tx, ty, 0.0166667, mut o)
+    assert load_state(s).third_seq == 1u32
+}
+
+test "breach drains integrity and zero integrity collapses the domain" {
+    let s = [0.0f32; 1024]
+    let o = [0.0f32; 1024]
+    start_domain(mut s, 0u32, 5u32)
+    skip_cast(mut s)
+    let g = load_state(s)
+    g.integrity = 6.0
+    g.atk[0] = 0.01
+    save_state(g, mut s)
+    let bits = tick(mut s, 0u32, 0.0, 3.0, 0.05, mut o)
+    assert (bits & (1u32 << (EV_BREACH - 1u32))) != 0u32
+    assert (bits & (1u32 << (EV_LOSE - 1u32))) != 0u32
+    let dead = load_state(s)
+    assert dead.integrity == 0.0
+    assert dead.mode == MODE_LOSE
+    assert o[H_MODE] == MODE_LOSE.to_f32()
+    let t0 = o[H_LOSE_T]
+    let _ = tick(mut s, IN_STRIKE, 0.0, 3.0, 0.05, mut o)
+    assert o[H_LOSE_T] > t0
+    assert load_state(s).mode == MODE_LOSE
+}
+
+test "special-grade boss wave spawns, tracks health and dies for bonus" {
+    let s = [0.0f32; 1024]
+    let o = [0.0f32; 1024]
+    start_domain(mut s, 1u32, 9u32)
+    skip_cast(mut s)
+    let g = load_state(s)
+    g.next_boss = 0.02
+    g.boss_active = 0u32
+    save_state(g, mut s)
+    let bits = tick(mut s, 0u32, 0.0, 4.2, 0.05, mut o)
+    assert (bits & (1u32 << (EV_BOSS_SPAWN - 1u32))) != 0u32
+    assert o[H_BOSS_ACTIVE] == 1.0
+    assert o[H_BOSS_MAX] > 500.0
+    assert load_state(s).targets[8].kind == 3u32
+    for _ in 0..30 { let _ = tick(mut s, 0u32, 0.0, 4.2, 0.05, mut o) }
+    let g2 = load_state(s)
+    assert g2.targets[8].state == T_ALIVE
+    assert g2.boss_active == 1u32
+    // isolate the boss so the aimed strike must hit it
+    for i in 0..8u64 { g2.targets[i] = empty_target() }
+    g2.targets[8].hp = 10.0
+    g2.targets[8].hit_t = 3.0
+    save_state(g2, mut s)
+    let bx = actual_x(g2, g2.targets[8])
+    let by = actual_y(g2, g2.targets[8])
+    let kill_bits = tick(mut s, IN_STRIKE, bx, by, 0.05, mut o)
+    assert (kill_bits & (1u32 << (EV_KILL - 1u32))) != 0u32
+    assert (kill_bits & (1u32 << (EV_BOSS_DOWN - 1u32))) != 0u32
+    assert load_state(s).boss_active == 2u32
+    for _ in 0..25 { let _ = tick(mut s, 0u32, bx, by, 0.05, mut o) }
+    assert load_state(s).boss_active == 0u32
+    assert load_state(s).integrity >= 100.0
 }
