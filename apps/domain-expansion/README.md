@@ -2,7 +2,7 @@
 
 An interactive, real-time 3D fan tribute to the Domain Expansions of *Jujutsu Kaisen*, built around the hand-sign dramatic beats of Sukuna's Malevolent Shrine (the Crunchyroll clip this project started from), then expanded into three playable domains.
 
-> **Noncommercial fan project.** *Jujutsu Kaisen* and all characters, techniques and names belong to Gege Akutami / Shueisha and the JJK production committee. This is an unofficial, noncommercial tribute. The cast figures and shrine are original stylised models authored for this project in Blender — no artwork or assets were copied from the anime, manga or games.
+> **Noncommercial fan project.** *Jujutsu Kaisen* and all characters, techniques and names belong to Gege Akutami / Shueisha and the JJK production committee. This is an unofficial, noncommercial tribute. Sukuna's Heian-era cast uses the CC BY 4.0 "Ryomen Sukuna from Jujutsu Kaisen" model by Ainef, rigged and posed into the domain seal in Blender for this project (see [CREDITS.md](CREDITS.md)); the Gojo/Megumi figures and shrine are original stylised models authored for this project in Blender — no artwork or assets were copied from the anime, manga or games.
 
 | # | Domain | Caster | What you do |
 | --- | --- | --- | --- |
@@ -59,10 +59,11 @@ apps/domain-expansion/
   src/creatures.js      procedural creature rigs: cursed brutes, information husks, divine hounds (shader rim/vein bodies, articulated parts)
   src/audio.js          procedural WebAudio: drones, taiko, gongs, slices, shatters, UI ticks (zero samples)
   index.html, styles.css, favicon.svg
-  assets/               shrine.glb, gojo.glb, megumi.glb, sukuna_shibuya.glb (primary Sukuna cast, CC BY-NC-ND 4.0), sukuna.glb (Blender fallback)
+  assets/               shrine.glb, gojo.glb, megumi.glb, sukuna_yukio.glb (primary Heian Sukuna cast, Ainef CC BY 4.0, rigged + posed in Blender), sukuna_shibuya.glb (unmodified CC BY-NC-ND 4.0 fallback), sukuna.glb (Blender fallback)
   CREDITS.md            third-party model, font and library attribution
   blender/shrine.py     Malevolent Shrine model (two-tier mawed temple, horned skull crest, skulls, gnarled trees)
   blender/characters.py stylised Blender fallback cast: Sukuna / Gojo / Megumi locked in their domain hand signs
+  blender/sukuna_yukio.py rigs + poses the unrigged Heian Sukuna source GLB and exports assets/sukuna_yukio.glb
   fonts/                self-hosted Bebas Neue, Yuji Syuku, Instrument Serif, Zen Kaku Gothic New subsets (all OFL)
   vendor/               Three.js r187 core + modules, GLTFLoader, SkeletonUtils, BufferGeometryUtils (MIT)
   package.blood, build.sh, game.wasm, README.md
@@ -95,9 +96,9 @@ The core keeps its own tests: `blood test` (10 tests covering the cast timeline,
 
 - **Three independent Three.js scenes**, one per domain, built once at boot and warmed with a compile/draw pass so the first domain switch and cast do not hitch.
 - **Shrine.** `shrine.glb` is a 77k-triangle two-storey shrine with tiled hip roofs, gold ridge trim, a giant horned bull-skull crest, fanged mouth entrances, hanging human skulls, bovine skulls in the surf and gnarled lantern trees; jaw and crest are separate objects animated at runtime (`rise` + breathing/chomp + emissive pulse).
-- **Cast.** Sukuna uses the cel-shaded, rigged *Sukuna Shibuya* model by [polyknight](https://sketchfab.com/polyknight) (`assets/sukuna_shibuya.glb`, CC BY-NC-ND 4.0, shipped unmodified and credited in the menu + [CREDITS.md](CREDITS.md)); he keeps the authored texture, brush outline and hand-sign pose and gets his own close-up framing plus an environment hero light. Gojo and Megumi are original stylised Blender GLBs converted to toon shading with inverted-hull ink outlines and a camera-side fill light; the Blender-built `sukuna.glb` is an automatic fallback if the primary Sketchfab file is missing.
+- **Cast.** Sukuna uses the Heian-era *Ryomen Sukuna from Jujutsu Kaisen* model by [Ainef](https://sketchfab.com/ainefbayonet) (`assets/sukuna_yukio.glb`, CC BY 4.0, credited in the menu + [CREDITS.md](CREDITS.md)). The source model is static and unrigged, so `blender/sukuna_yukio.py` joins its 15 mesh parts, builds an armature, skins it with custom weights (decal/outline shells copy the body weights, face/hair stay rigid to the head), poses the arms into Sukuna's prayer/domain seal with palms together in front of the chin, bakes that pose into a compact 5-bone spine rig (Hips/Spine/Chest/Neck/Head) and exports the scaled GLB with its original materials and textures. In the app the rig layers subtle breathing, aim-tracking and cast tension on the spine/neck/head; the model keeps its original white kimono, markings and textures. The cel-shaded, rigged *Sukuna Shibuya* model by [polyknight](https://sketchfab.com/polyknight) (`assets/sukuna_shibuya.glb`, CC BY-NC-ND 4.0, shipped unmodified) is kept as the first automatic fallback, then the Blender-built `sukuna.glb`. Gojo and Megumi are original stylised Blender GLBs converted to toon shading with inverted-hull ink outlines and a camera-side fill light.
 - **Creatures.** `src/creatures.js` builds all three spirit families procedurally from Three.js primitives with per-instance rim/vein `ShaderMaterial` bodies, glowing eyes/cores, bone material, jaw/arm/leg/tail joints, crown horns for heavy variants and bosses, plus spawn/death scaling. Motion is driven by the Blood snapshot (`atk` timer drives the lunge/danger pose, `hitT` the flinch, `state` the spawn/death). Every creature exports the same `{ group, update(t, time, idx) }` contract used by the target pools.
-- **Cast motion.** The native Sukuna rig is left untouched at rest; `poseRig` layers subtle breathing, aim-tracking head/neck turns and cast tension on Spine/Neck/Head/Shoulder/Arm bones by composing deltas onto cached rest quaternions. Gojo and Megumi have orbiting shard auras plus their existing bob/sway; the shrine jaw, crest and emissive windows keep breathing and chomping.
+- **Cast motion.** `poseRig` caches rest quaternions for the rig's spine/neck/head bones and composes subtle breathing, aim-tracking turns and cast tension on top; it handles both the Heian Sukuna rig (Spine/Chest/Neck/Head) and the fallback Shibuya rig (Spine/Neck/Head/Shoulder/Arm). Gojo and Megumi have orbiting shard auras plus their existing bob/sway; the shrine jaw, crest and emissive windows keep breathing and chomping.
 - **Procedural backdrops and FX.** GLSL sky domes, water/shadow-sea shaders with ritual circles, beam bloom rings and wave pulses, singularity + accretion ring + galaxy points, shadow hands built from merged primitives with a rim-light shader, bat-wing silhouette, blinking eyes in the dark, particle embers/dust, calligraphy cards, lens flares, instanced slash ribbons (crescent cuts, void fractures, triple shadow claws), pooled ground rings and billboard bursts, and a pooled jagged lightning-bolt system for Nue.
 - **Post chain.** Scene → MSAA half-float HDR target → quarter-res bloom (soft-knee prefilter, 4-tap separable blur twice) → one composite pass: chromatic aberration, domain tint/saturation, radial speed lines during bloom and surge, colored flash, ACES tone mapping, sRGB, vignette and grain.
 - **Responsive framing.** A 3D pixel budget plus adaptive quality keeps the frame rate up; on portrait/narrow screens Blood's `set_compact` flag widens the FOV and pulls casters/targets inward so every domain remains framed and playable.
@@ -121,18 +122,21 @@ This runs the Blood tests and writes `apps/domain-expansion/game.wasm`.
 ```sh
 blender -b --python apps/domain-expansion/blender/shrine.py
 blender -b --python apps/domain-expansion/blender/characters.py
+# re-rig + pose the CC BY 4.0 Heian Sukuna source GLB (not stored in the repo) into assets/sukuna_yukio.glb:
+blender -b --factory-startup --python apps/domain-expansion/blender/sukuna_yukio.py -- \
+  ~/Downloads/ryomen_sukuna_from_jujutsu_kaisen.glb
 ```
 
-Both are deterministic and re-export straight into `apps/domain-expansion/assets/`. `shrine.py` builds the shrine with front facing Blender `-Y` (→ glTF `+Z`), and `characters.py` can build one caster at a time: `blender -b --python blender/characters.py -- gojo`.
+All are deterministic and re-export straight into `apps/domain-expansion/assets/`. `shrine.py` builds the shrine with front facing Blender `-Y` (→ glTF `+Z`), `characters.py` can build one caster at a time (`blender -b --python blender/characters.py -- gojo`), and `sukuna_yukio.py` reproduces `sukuna_yukio.glb` byte-for-byte from the Ainef source download.
 
 ### QA
 
 ```sh
-node scripts/domain-expansion-qa.mjs            # 135 checks + review screenshots
+node scripts/domain-expansion-qa.mjs            # 136 checks + review screenshots
 node scripts/domain-expansion-qa.mjs --no-shots # checks only
 ```
 
-The suite serves the app, launches headless Chromium (Playwright Core, Metal/ANGLE WebGL), and checks boot, all three cinematic phases via real button/key input, the Sukuna model credit visibility per domain, natural hand-off to the open domain, integrity meter, the `Q` signature move + 7.5 s cooldown + countdown UI in every domain, pointer strikes, Space and right-click surges, target respawn/refill, special-grade boss spawn/bar/kill/heal, breach warning + integrity drain, collapse → fail screen score/kills/combo, button and `R` retry, fail-screen exit, best-score persistence through reload, mute toggle, reduced motion, WebAudio unlock and the mobile portrait (390×844, touch) + landscape (844×390) flows, including quick-tap latch, held SURGE button, round SIG button cast, mobile collapse/retry layout and all HUD blocks staying inside the viewport. It also samples rAF cadence in each open domain. Review frames land in `qa-shots/domain-expansion-*.jpg`.
+The suite serves the app, launches headless Chromium (Playwright Core, Metal/ANGLE WebGL), and checks boot, the primary `sukuna_yukio.glb` asset and its Ainef CC BY 4.0 credit visibility per domain, all three cinematic phases via real button/key input, natural hand-off to the open domain, integrity meter, the `Q` signature move + 7.5 s cooldown + countdown UI in every domain, pointer strikes, Space and right-click surges, target respawn/refill, special-grade boss spawn/bar/kill/heal, breach warning + integrity drain, collapse → fail screen score/kills/combo, button and `R` retry, fail-screen exit, best-score persistence through reload, mute toggle, reduced motion, WebAudio unlock and the mobile portrait (390×844, touch) + landscape (844×390) flows, including quick-tap latch, held SURGE button, round SIG button cast, mobile collapse/retry layout and all HUD blocks staying inside the viewport. It also samples rAF cadence in each open domain. Review frames land in `qa-shots/domain-expansion-*.jpg`.
 
 Headless ANGLE/Metal numbers from the QA run (1440×900, fixed quality, DPR 1): **59.9 fps median in all three open domains**, 16.7 ms median / 16.7–16.8 ms p95. The mobile portrait run started at full adaptive quality and held 60 fps.
 
@@ -153,8 +157,9 @@ Headless ANGLE/Metal numbers from the QA run (1440×900, fixed quality, DPR 1): 
 Full attribution lives in [CREDITS.md](CREDITS.md).
 
 - Fan tribute, noncommercial. *Jujutsu Kaisen* © Gege Akutami / Shueisha, JJK Project. Character and technique names are used for homage only.
-- **Sukuna Shibuya** 3D model by [polyknight](https://sketchfab.com/polyknight) — [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/); shipped unmodified as `assets/sukuna_shibuya.glb`, credited in the menu.
+- **Ryomen Sukuna from Jujutsu Kaisen** 3D model by [Ainef](https://sketchfab.com/ainefbayonet) — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); rigged, posed into the domain seal and re-exported in Blender as `assets/sukuna_yukio.glb` (`blender/sukuna_yukio.py`). Primary Sukuna cast, credited in the menu.
+- **Sukuna Shibuya** 3D model by [polyknight](https://sketchfab.com/polyknight) — [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/); shipped unmodified as `assets/sukuna_shibuya.glb`, kept as the automatic fallback and credited in [CREDITS.md](CREDITS.md).
 - Malevolent Shrine by [NexusB](https://sketchfab.com/3d-models/malevolent-shrine-jujutsu-kaisen-efcf94d9cf03434db7b0978144b500b6) (CC BY 4.0) was reviewed as an alternative centrepiece but not shipped; the Blender-authored shrine is used.
 - Fonts: Bebas Neue (Dharma Type), Yuji Syuku (Kinuta Font Factory), Instrument Serif (Instrument), Zen Kaku Gothic New (Yoshimichi Ohira) — all SIL Open Font License 1.1, subsets self-hosted in `fonts/`.
 - Three.js r187 and its GLTFLoader / SkeletonUtils / BufferGeometryUtils modules — MIT, vendored in `vendor/`.
-- Shrine, Gojo/Megumi/Sukuna-fallback models, procedural creatures (`src/creatures.js`), shaders, Blood core, UI and audio were authored for this project.
+- Shrine, Gojo/Megumi/Sukuna-fallback models, the rig/pose code for the Heian Sukuna GLB, procedural creatures (`src/creatures.js`), shaders, Blood core, UI and audio were authored for this project.

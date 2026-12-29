@@ -856,12 +856,14 @@ function updateCasterAura(g, t, e) {
   }
 }
 
-function addCaster(scene, gltfScene, { scale = 1.08, platform = null, dais = null, native = false }) {
+function addCaster(scene, gltfScene, { scale = 1.08, platform = null, dais = null, native = false, nativeKind = '' }) {
   const group = new THREE.Group();
   let model;
   if (native) {
-    // Native cel-shaded Sketchfab character (Sukuna Shibuya by polyknight, CC BY-NC-ND 4.0):
-    // keep the authored materials, rig and brush outline untouched; only place/scale the asset.
+    // Native Sketchfab characters keep their authored materials and textures:
+    //  - 'yukio'  : Ryomen Sukuna by Ainef (CC BY 4.0), rigged + posed into the domain seal in Blender
+    //               (blender/sukuna_yukio.py) and exported as assets/sukuna_yukio.glb.
+    //  - 'shibuya': Sukuna Shibuya by polyknight (CC BY-NC-ND 4.0), shipped unmodified as a fallback.
     model = gltfScene;
     model.traverse((o) => {
       if (o.isMesh) {
@@ -870,8 +872,17 @@ function addCaster(scene, gltfScene, { scale = 1.08, platform = null, dais = nul
         for (const m of mats) { if (m && m.map) m.map.anisotropy = 4; }
       }
     });
-    model.scale.setScalar(0.6);
-    model.position.set(0.0, 0.157, -0.085);
+    if (nativeKind === 'yukio') {
+      // normalize the 1.75 m Blender export to the same staged height as the Shibuya cast
+      const box = new THREE.Box3().setFromObject(model);
+      const h = Math.max(0.01, box.max.y - box.min.y);
+      const k = 2.12 / h;
+      model.scale.setScalar(k);
+      model.position.set(0.0, 0.157 - box.min.y * k, -0.085);
+    } else {
+      model.scale.setScalar(0.6);
+      model.position.set(0.0, 0.157, -0.085);
+    }
   } else {
     model = convertCharacter(gltfScene);
     model.scale.setScalar(scale);
@@ -879,7 +890,7 @@ function addCaster(scene, gltfScene, { scale = 1.08, platform = null, dais = nul
   group.add(model);
   if (platform) group.add(platform);
   if (dais) group.add(dais);
-  group.userData = { model, scale, platform, shadow: null, native };
+  group.userData = { model, scale, platform, shadow: null, native, nativeKind };
   scene.add(group);
   return group;
 }
@@ -1320,11 +1331,11 @@ function buildShrineDomain(assets) {
   const heroLight = new THREE.PointLight(0xffdcc4, 0, 15, 1.5); scene.add(heroLight);
 
   // caster
-  const caster = addCaster(scene, assets.sukuna, { scale: 1.22, dais: makeDais('#ff5a2c'), native: !!assets.sukunaNative });
+  const caster = addCaster(scene, assets.sukuna, { scale: 1.22, dais: makeDais('#ff5a2c'), native: !!assets.sukunaNative, nativeKind: assets.sukunaKind || '' });
   // native Sukuna rig: preserve the authored pose and layer subtle breathing, aim-tracking and cast tension on top
   const casterRig = [];
   {
-    const rigNames = ['Spine_02', 'Spine1_03', 'Spine2_04', 'Neck_05', 'Head_06', 'LeftShoulder_024', 'RightShoulder_048', 'LeftArm_025', 'RightArm_049'];
+    const rigNames = ['Spine_02', 'Spine1_03', 'Spine2_04', 'Neck_05', 'Head_06', 'LeftShoulder_024', 'RightShoulder_048', 'LeftArm_025', 'RightArm_049', 'Spine', 'Chest', 'Neck', 'Head'];
     caster.traverse((o) => { if (o.isBone && rigNames.includes(o.name)) casterRig.push({ bone: o, base: o.quaternion.clone(), name: o.name }); });
   }
   const _rq = new THREE.Quaternion(), _re = new THREE.Euler();
@@ -1341,8 +1352,12 @@ function buildShrineDomain(assets) {
       if (r.name === 'Spine_02') { rx = Math.sin(t * 1.5) * 0.016 + tense * 0.03; }
       else if (r.name === 'Spine1_03') { rx = Math.sin(t * 1.5 + 0.4) * 0.014 + tense * 0.035; ry = Math.sin(t * 0.62) * 0.02 + lookY * 0.22; }
       else if (r.name === 'Spine2_04') { rx = Math.sin(t * 1.5 + 0.8) * 0.012 + tense * 0.03; ry = Math.sin(t * 0.62 + 0.3) * 0.022 + lookY * 0.28; rz = Math.sin(t * 0.7) * 0.012; }
+      else if (r.name === 'Spine') { rx = Math.sin(t * 1.5) * 0.012 + tense * 0.02; }
+      else if (r.name === 'Chest') { rx = Math.sin(t * 1.5 + 0.5) * 0.01 + tense * 0.025; ry = lookY * 0.14; }
       else if (r.name === 'Neck_05') { rx = -lookX * 0.28 - tense * 0.04; ry = lookY * 0.34; }
+      else if (r.name === 'Neck') { rx = -lookX * 0.18 - tense * 0.03; ry = lookY * 0.26; }
       else if (r.name === 'Head_06') { rx = -lookX * 0.42 + Math.sin(t * 1.1) * 0.015 - tense * 0.05; ry = lookY * 0.5 + Math.sin(t * 0.45) * 0.035; rz = Math.sin(t * 0.9) * 0.018; }
+      else if (r.name === 'Head') { rx = -lookX * 0.28 + Math.sin(t * 1.1) * 0.012 - tense * 0.035; ry = lookY * 0.36 + Math.sin(t * 0.45) * 0.03; rz = Math.sin(t * 0.9) * 0.014; }
       else if (r.name === 'LeftShoulder_024' || r.name === 'RightShoulder_048') { const sg = r.name[0] === 'L' ? 1 : -1; rz = sg * (Math.sin(t * 1.5 + 0.4) * 0.012 + tense * 0.07); rx = -tense * 0.06; }
       else if (r.name === 'LeftArm_025' || r.name === 'RightArm_049') { const sg = r.name[0] === 'L' ? 1 : -1; rx = Math.sin(t * 1.15 + (sg > 0 ? 0 : 1.4)) * 0.016 - tense * 0.05; rz = sg * tense * 0.06; }
       _re.set(rx, ry, rz); _rq.setFromEuler(_re);
@@ -1846,10 +1861,16 @@ export class DomainStage {
     };
     const loadSukuna = async () => {
       try {
-        const g = await this.loadGLB('assets/sukuna_shibuya.glb'); out.sukuna = g.scene; out.sukunaNative = true;
-      } catch (e) {
-        console.warn('sukuna_shibuya.glb unavailable, using Blender fallback:', e);
-        const g = await this.loadGLB('assets/sukuna.glb'); out.sukuna = g.scene; out.sukunaNative = false;
+        // Primary: Ryomen Sukuna by Ainef (CC BY 4.0), rigged + posed into the domain seal in Blender.
+        const g = await this.loadGLB('assets/sukuna_yukio.glb'); out.sukuna = g.scene; out.sukunaNative = true; out.sukunaKind = 'yukio';
+      } catch (e1) {
+        console.warn('sukuna_yukio.glb unavailable, trying Sukuna Shibuya:', e1);
+        try {
+          const g = await this.loadGLB('assets/sukuna_shibuya.glb'); out.sukuna = g.scene; out.sukunaNative = true; out.sukunaKind = 'shibuya';
+        } catch (e2) {
+          console.warn('sukuna_shibuya.glb unavailable, using Blender fallback:', e2);
+          const g = await this.loadGLB('assets/sukuna.glb'); out.sukuna = g.scene; out.sukunaNative = false; out.sukunaKind = 'blender';
+        }
       }
       loaded++; onProgress(0.08 + 0.62 * (loaded / totalLoads), steps[1]);
     };

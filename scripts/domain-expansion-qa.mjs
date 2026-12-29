@@ -139,7 +139,9 @@ async function ensureMenuDom(dom, user = true) {
   assert('menu shows Shrine title and kanji', (await page.textContent('#menu-title')) === TITLES[0] && (await page.textContent('#menu-kp')) === KANJI[0]);
   assert('menu has three domain tabs', (await page.locator('.domain-tab').count()) === 3);
   const credit = await page.locator('#model-credit').evaluate((e) => ({ hidden: e.hidden, text: e.textContent.replace(/\s+/g, ' ').trim(), href: e.querySelector('a')?.href || '', display: getComputedStyle(e).display }));
-  assert('Sukuna model credit (polyknight · CC BY-NC-ND 4.0 · Sketchfab) is visible for Malevolent Shrine', !credit.hidden && credit.display !== 'none' && credit.text.includes('polyknight') && credit.text.includes('CC BY-NC-ND 4.0') && credit.href.includes('sketchfab.com/3d-models/sukuna-shibuya-dc1bba29ad134f6a8ffe5a7e1c2a92b8') && credit.text.includes('Sketchfab'), JSON.stringify(credit));
+  assert('Sukuna model credit (Ainef · CC BY 4.0 · rigged & posed in Blender · Sketchfab) is visible for Malevolent Shrine', !credit.hidden && credit.display !== 'none' && credit.text.includes('Ainef') && credit.text.includes('CC BY 4.0') && credit.href.includes('sketchfab.com/3d-models/ryomen-sukuna-from-jujutsu-kaisen-8a08d381bbcf43688641928c31f7a7c9') && credit.text.includes('rigged & posed in Blender') && credit.text.includes('Sketchfab'), JSON.stringify(credit));
+  const yukio = await page.evaluate(async () => { const r = await fetch('assets/sukuna_yukio.glb'); const b = await r.arrayBuffer(); return { ok: r.ok, bytes: b.byteLength }; });
+  assert('rigged Heian Sukuna GLB (assets/sukuna_yukio.glb) is served as the primary caster', yukio.ok && yukio.bytes > 1000000, JSON.stringify(yukio));
   assert('first tab is selected', await page.locator('.domain-tab[data-domain="0"]').evaluate((e) => e.classList.contains('active') && e.getAttribute('aria-selected') === 'true'));
   assert('desktop menu has no overflow', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 && document.documentElement.scrollHeight <= innerHeight + 1));
   // visual selection with real clicks / keys
