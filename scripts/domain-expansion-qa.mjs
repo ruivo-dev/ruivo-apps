@@ -170,6 +170,14 @@ async function ensureMenuDom(dom, user = true) {
     assert(`${key}: Enter plays the quote close-up`, s.mode === 'cast' && (await page.getAttribute('#cinema', 'data-phase')) === '0' && s.audio.mode === 'cast');
     assert(`${key}: quote text matches the domain`, (await page.textContent('#cq-text')).length > 12 && parseFloat(await page.locator('.cine-quote').evaluate((e) => getComputedStyle(e).opacity)) > 0.65);
     assert(`${key}: letterbox bars slide in`, await page.locator('.cinema .bar.top').evaluate((e) => { const r = e.getBoundingClientRect(); return r.top <= 1 && r.bottom > 10; }));
+    if (dom === 0) {
+      await waitFor(() => __domain.audio.voiceLoaded === true, null, 5000);
+      const va = await page.evaluate(() => __domain.audio);
+      assert('shrine: Enter schedules the bundled Domain Expansion -> Malevolent Shrine voice clip', va.voiceActive === true && va.voiceDuration > 12.5 && va.voiceDuration < 13.5, JSON.stringify(va));
+    } else {
+      const va = await page.evaluate(() => __domain.audio);
+      assert(`${key}: Sukuna voice clip stays silent over this domain's cast`, va.voiceActive === false && va.voiceLoaded === true, JSON.stringify(va));
+    }
     await shot(`cast-${key}-quote`);
     // phase 1 — hand sign
     await waitFor(() => __domain.snap.phase === 1 && __domain.snap.castT > 2.05);
@@ -193,6 +201,10 @@ async function ensureMenuDom(dom, user = true) {
     assert(`${key}: cinematic hands off to the open HUD`, s.mode === 'open' && (await page.getAttribute('#app', 'data-mode')) === 'open' && parseFloat(await page.locator('#hud').evaluate((e) => getComputedStyle(e).opacity)) > 0.8);
     assert(`${key}: HUD shows the right domain and 8 spirits`, (await page.textContent('#hud-domain-en')) === TITLES[dom].toUpperCase() && s.alive === 8);
     assert(`${key}: core stays on the selected domain`, (await page.evaluate(() => __domain.renderInfo().stage.active)) === dom && s.ri.stage.calls > 50);
+    if (dom === 0) {
+      const va2 = await page.evaluate(() => __domain.audio);
+      assert('shrine: voice clip carries through the cast into the open arena', va2.voiceActive === true && va2.voiceLoaded === true, JSON.stringify(va2));
+    }
     await page.waitForTimeout(650);
     await shot(`open-${key}`);
     // performance sample while the domain is alive
@@ -289,7 +301,9 @@ async function ensureMenuDom(dom, user = true) {
   // ============================================================ 3b. boss wave, breach, collapse + retry
   await page.evaluate(() => __domain.select(0)); await page.waitForTimeout(220);
   await page.click('#enter-btn'); await waitFor(() => __domain.mode === 'cast');
-  await page.click('#skip-btn'); await waitFor(() => __domain.mode === 'open', null, 4000); await page.waitForTimeout(320);
+  await page.click('#skip-btn'); await waitFor(() => __domain.mode === 'open', null, 4000); await page.waitForTimeout(260);
+  const skippedAudio = await page.evaluate(() => __domain.audio);
+  assert('skipping the Shrine cast cuts the voice clip immediately', skippedAudio.voiceLoaded === true && skippedAudio.voiceActive === false, JSON.stringify(skippedAudio));
   assert('Shrine opens fresh for the boss/breach suite', await page.evaluate(() => __domain.mode === 'open' && __domain.domain === 0 && __domain.snap.integrity === 100 && __domain.snap.score === 0));
   // breach: a winding spirit lands and visibly drains integrity
   await page.evaluate(() => __domain.debugSetIntegrity(64)); await page.waitForTimeout(140);

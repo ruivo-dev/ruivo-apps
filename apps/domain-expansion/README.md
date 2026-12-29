@@ -10,7 +10,7 @@ An interactive, real-time 3D fan tribute to the Domain Expansions of *Jujutsu Ka
 | 02 | **Unlimited Void** · 無量空処 | Satoru Gojo | **空 Void Collapse** — collapse space on a spirit. **無 Infinite Info** — hold to pour infinite information into every target at once. **斥 Infinity Repel** — `Q`: a force wave that hits every spirit. |
 | 03 | **Chimera Shadow Garden** · 嵌合暗翳庭 | Megumi Fushiguro | **影 Shadow Hand** — a giant hand erupts from the shadow sea under the cursor. **嵌 Chimera Tide** — hold to drag the whole garden under. **鵺 Nue** — `Q`: lightning bolts strike the four nearest spirits. |
 
-Every domain opens with a full 9.6-second cinematic: a close-up on the hand sign, a quote, the 領域展開 / DOMAIN EXPANSION title card, a white-out flash, the domain blooming out of the void (shrine eruption, cosmic singularity or flooded shadow sea), and the brush-kanji title slam.
+Every domain opens with a full 9.6-second cinematic: a close-up on the hand sign, a quote, the 領域展開 / DOMAIN EXPANSION title card, a white-out flash, the domain blooming out of the void (shrine eruption, cosmic singularity or flooded shadow sea), and the brush-kanji title slam. Malevolent Shrine's cast additionally plays the bundled 13-second **“Domain Expansion… Malevolent Shrine!”** voice clip, timed so the first line lands on the sign card and the shrine line runs into the open arena; its own synth cast hits duck out while the clip is playing, and skipping the cast cuts the clip immediately. If the clip file is unavailable the original synth intro plays as a fallback.
 
 ### The sandbox is now a game
 
@@ -30,7 +30,7 @@ python3 -m http.server 8080 --directory dist
 # open http://localhost:8080/domain-expansion/
 ```
 
-No install step, no CDN, no backend. `game.wasm`, the four Blender-authored GLBs, the fonts, Three.js modules and every shader/audio routine ship with the app and work offline.
+No install step, no CDN, no backend. `game.wasm`, the Blender-authored and rigged GLBs, the bundled Malevolent Shrine voice clip, the fonts, Three.js modules and every shader/synth routine ship with the app and work offline.
 
 ### Controls
 
@@ -57,9 +57,9 @@ apps/domain-expansion/
   src/main.js           host: WASM loader, pointer/touch/keyboard input, cinema + HUD/fail UI, floaters, audio events, persistence, QA API
   src/scene.js          Three.js stage: 3 procedurally built domains, Blender GLBs, rig posing, FX pools (incl. Nue bolts), HDR bloom post chain
   src/creatures.js      procedural creature rigs: cursed brutes, information husks, divine hounds (shader rim/vein bodies, articulated parts)
-  src/audio.js          procedural WebAudio: drones, taiko, gongs, slices, shatters, UI ticks (zero samples)
+  src/audio.js          procedural WebAudio: drones, taiko, gongs, slices, shatters, UI ticks + scheduler for the optional Shrine voice clip
   index.html, styles.css, favicon.svg
-  assets/               shrine.glb, gojo.glb, megumi.glb, sukuna_yukio.glb (primary Heian Sukuna cast, Ainef CC BY 4.0, rigged + posed in Blender), sukuna_shibuya.glb (unmodified CC BY-NC-ND 4.0 fallback), sukuna.glb (Blender fallback)
+  assets/               shrine.glb, gojo.glb, megumi.glb, sukuna_yukio.glb (primary Heian Sukuna cast, Ainef CC BY 4.0, rigged + posed in Blender), sukuna_shibuya.glb (unmodified CC BY-NC-ND 4.0 fallback), sukuna.glb (Blender fallback), audio/domain-expansion-full-line.mp3 (Malevolent Shrine voice clip, see CREDITS)
   CREDITS.md            third-party model, font and library attribution
   blender/shrine.py     Malevolent Shrine model (two-tier mawed temple, horned skull crest, skulls, gnarled trees)
   blender/characters.py stylised Blender fallback cast: Sukuna / Gojo / Megumi locked in their domain hand signs
@@ -102,7 +102,7 @@ The core keeps its own tests: `blood test` (10 tests covering the cast timeline,
 - **Procedural backdrops and FX.** GLSL sky domes, water/shadow-sea shaders with ritual circles, beam bloom rings and wave pulses, singularity + accretion ring + galaxy points, shadow hands built from merged primitives with a rim-light shader, bat-wing silhouette, blinking eyes in the dark, particle embers/dust, calligraphy cards, lens flares, instanced slash ribbons (crescent cuts, void fractures, triple shadow claws), pooled ground rings and billboard bursts, and a pooled jagged lightning-bolt system for Nue.
 - **Post chain.** Scene → MSAA half-float HDR target → quarter-res bloom (soft-knee prefilter, 4-tap separable blur twice) → one composite pass: chromatic aberration, domain tint/saturation, radial speed lines during bloom and surge, colored flash, ACES tone mapping, sRGB, vignette and grain.
 - **Responsive framing.** A 3D pixel budget plus adaptive quality keeps the frame rate up; on portrait/narrow screens Blood's `set_compact` flag widens the FOV and pulls casters/targets inward so every domain remains framed and playable.
-- **Audio.** All synthesized in `audio.js`: per-domain layered drones, slow LFO filter, taiko/data arpeggio/low bell pulses, probability-timed beds, risers, flashes, gong clusters, domain-ready motifs, slashes, surge whooshes, hit and kill layers, third-move signatures (furnace boom, force-wave shatter, thunderclap), boss horn/sub swells, boss-down fanfare, breach alarms and the collapsing-domain sub drop, plus a shared generated reverb impulse. Audio unlocks on the first gesture.
+- **Audio.** All combat/ambient sound is synthesized in `audio.js`: per-domain layered drones, slow LFO filter, taiko/data arpeggio/low bell pulses, probability-timed beds, risers, flashes, gong clusters, domain-ready motifs, slashes, surge whooshes, hit and kill layers, third-move signatures (furnace boom, force-wave shatter, thunderclap), boss horn/sub swells, boss-down fanfare, breach alarms and the collapsing-domain sub drop, plus a shared generated reverb impulse. Audio unlocks on the first gesture. On top of that, `audio.js` preloads and decodes `assets/audio/domain-expansion-full-line.mp3` through WebAudio: on entering Malevolent Shrine it schedules the clip at +0.60 s on the AudioContext clock (so it stays in sync and obeys the master mute gain), stops it on skip/recast/exit, and suppresses the Shrine's synth cast motifs while the clip is active. Missing or undecodable clip files fall back to the synth intro without breaking the run.
 
 ## Build from source
 
@@ -132,11 +132,11 @@ All are deterministic and re-export straight into `apps/domain-expansion/assets/
 ### QA
 
 ```sh
-node scripts/domain-expansion-qa.mjs            # 136 checks + review screenshots
+node scripts/domain-expansion-qa.mjs            # 141 checks + review screenshots
 node scripts/domain-expansion-qa.mjs --no-shots # checks only
 ```
 
-The suite serves the app, launches headless Chromium (Playwright Core, Metal/ANGLE WebGL), and checks boot, the primary `sukuna_yukio.glb` asset and its Ainef CC BY 4.0 credit visibility per domain, all three cinematic phases via real button/key input, natural hand-off to the open domain, integrity meter, the `Q` signature move + 7.5 s cooldown + countdown UI in every domain, pointer strikes, Space and right-click surges, target respawn/refill, special-grade boss spawn/bar/kill/heal, breach warning + integrity drain, collapse → fail screen score/kills/combo, button and `R` retry, fail-screen exit, best-score persistence through reload, mute toggle, reduced motion, WebAudio unlock and the mobile portrait (390×844, touch) + landscape (844×390) flows, including quick-tap latch, held SURGE button, round SIG button cast, mobile collapse/retry layout and all HUD blocks staying inside the viewport. It also samples rAF cadence in each open domain. Review frames land in `qa-shots/domain-expansion-*.jpg`.
+The suite serves the app, launches headless Chromium (Playwright Core, Metal/ANGLE WebGL), and checks boot, the primary `sukuna_yukio.glb` asset and its Ainef CC BY 4.0 credit visibility per domain, the bundled voice clip loading/playing only over the Shrine cast and carrying into the open arena (and cutting on skip), all three cinematic phases via real button/key input, natural hand-off to the open domain, integrity meter, the `Q` signature move + 7.5 s cooldown + countdown UI in every domain, pointer strikes, Space and right-click surges, target respawn/refill, special-grade boss spawn/bar/kill/heal, breach warning + integrity drain, collapse → fail screen score/kills/combo, button and `R` retry, fail-screen exit, best-score persistence through reload, mute toggle, reduced motion, WebAudio unlock and the mobile portrait (390×844, touch) + landscape (844×390) flows, including quick-tap latch, held SURGE button, round SIG button cast, mobile collapse/retry layout and all HUD blocks staying inside the viewport. It also samples rAF cadence in each open domain. Review frames land in `qa-shots/domain-expansion-*.jpg`.
 
 Headless ANGLE/Metal numbers from the QA run (1440×900, fixed quality, DPR 1): **59.9 fps median in all three open domains**, 16.7 ms median / 16.7–16.8 ms p95. The mobile portrait run started at full adaptive quality and held 60 fps.
 
@@ -159,6 +159,7 @@ Full attribution lives in [CREDITS.md](CREDITS.md).
 - Fan tribute, noncommercial. *Jujutsu Kaisen* © Gege Akutami / Shueisha, JJK Project. Character and technique names are used for homage only.
 - **Ryomen Sukuna from Jujutsu Kaisen** 3D model by [Ainef](https://sketchfab.com/ainefbayonet) — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); rigged, posed into the domain seal and re-exported in Blender as `assets/sukuna_yukio.glb` (`blender/sukuna_yukio.py`). Primary Sukuna cast, credited in the menu.
 - **Sukuna Shibuya** 3D model by [polyknight](https://sketchfab.com/polyknight) — [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/); shipped unmodified as `assets/sukuna_shibuya.glb`, kept as the automatic fallback and credited in [CREDITS.md](CREDITS.md).
+- **Voice clip** — “Domain Expansion… Malevolent Shrine!” excerpt (`assets/audio/domain-expansion-full-line.mp3`, 13 s) from the officially posted Crunchyroll clip “Domain Expansion! | JUJUTSU KAISEN | Crunchyroll”. *Jujutsu Kaisen* © Gege Akutami / Shueisha · TOHO animation; the clip is included for this noncommercial fan demo only and is not licensed for redistribution or commercial use. See [CREDITS.md](CREDITS.md).
 - Malevolent Shrine by [NexusB](https://sketchfab.com/3d-models/malevolent-shrine-jujutsu-kaisen-efcf94d9cf03434db7b0978144b500b6) (CC BY 4.0) was reviewed as an alternative centrepiece but not shipped; the Blender-authored shrine is used.
 - Fonts: Bebas Neue (Dharma Type), Yuji Syuku (Kinuta Font Factory), Instrument Serif (Instrument), Zen Kaku Gothic New (Yoshimichi Ohira) — all SIL Open Font License 1.1, subsets self-hosted in `fonts/`.
 - Three.js r187 and its GLTFLoader / SkeletonUtils / BufferGeometryUtils modules — MIT, vendored in `vendor/`.

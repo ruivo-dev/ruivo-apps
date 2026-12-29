@@ -41,4 +41,10 @@ This is an unofficial, **noncommercial fan project**. *Jujutsu Kaisen* and all r
 - **Zen Kaku Gothic New** — Yoshimichi Ohira.
 
 ## Audio
-All bundled audio is synthesised at runtime with the Web Audio API. No samples, voice clips, soundtrack recordings or copyrighted sound effects are included. Original voice/music files are not bundled; see the README for adding a local user-supplied audio pack.
+All ambient, UI and combat sound is synthesised at runtime with the Web Audio API (oscillators, noise, filters and a generated reverb impulse — see `src/audio.js`). No soundtrack recordings or sound-effect samples are bundled apart from the single voice clip below.
+
+### Bundled voice clip
+- **File:** `assets/audio/domain-expansion-full-line.mp3` (13.05 s)
+- **Content:** the “Domain Expansion… Malevolent Shrine!” line and its short musical build-up, cut from the official Crunchyroll YouTube clip [“Domain Expansion! | JUJUTSU KAISEN | Crunchyroll”](https://www.youtube.com/watch?v=gbRffuAZnnY) (64–77 s region).
+- **Rights:** *Jujutsu Kaisen* © Gege Akutami / Shueisha · JJK Project; animation © TOHO animation; clip hosted by Crunchyroll. All rights remain with their owners.
+- **Use here:** played once over the Malevolent Shrine cast intro inside this noncommercial fan tribute, with fades and loudness normalisation applied. This is not a licensed soundtrack release; do not redistribute the asset separately or use it commercially. Remove the file to fall back to the fully synthesised intro (the code handles a missing clip automatically).

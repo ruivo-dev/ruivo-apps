@@ -1,6 +1,12 @@
-// DOMAIN EXPANSION — procedural WebAudio. No samples: every drone, gong,
-// blade, boom and rift is synthesized from oscillators, noise and filters.
+// DOMAIN EXPANSION — procedural WebAudio: every drone, gong, blade, boom and
+// rift is synthesized from oscillators, noise and filters. The only recorded
+// asset is the optional Malevolent Shrine voice clip
+// (assets/audio/domain-expansion-full-line.mp3), scheduled on the AudioContext
+// clock and routed through the same master gain so mute, ducking and stop-on-
+// skip behave like every other sound. If the clip is missing, the original
+// synth intro plays unchanged.
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const VOICE_DELAY = 0.60; // seconds after Enter so "Domain Expansion" lands on the sign card
 
 export class DomainAudio {
   constructor() {
@@ -8,9 +14,81 @@ export class DomainAudio {
     this.domain = 0; this.mode = 'menu';
     this.master = null; this.sfx = null; this.reverb = null; this.noiseBuf = null;
     this.amb = null; this.ambTimer = null; this.lastWhoosh = 0; this.lastHit = 0; this.lastPulse = 0;
+    this.voiceBytes = null; this.voicePromise = null; this.voiceBuf = null; this.voiceDuration = 0;
+    this.voiceNodes = []; this.voiceEnd = 0; this.voicePending = null; this._decodingVoice = false;
+  }
+
+  // ------------------------------------------------------------ Sukuna voice clip
+  preloadVoice() {
+    if (this.voicePromise) return;
+    const url = new URL('../assets/audio/domain-expansion-full-line.mp3', import.meta.url).href;
+    this.voicePromise = fetch(url, { cache: 'force-cache' })
+      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
+      .then((b) => { this.voiceBytes = b; this._decodeVoice(); })
+      .catch((e) => { console.warn('Domain line clip unavailable; using synth intro:', e.message || e); this.voicePromise = null; });
+  }
+
+  _decodeVoice() {
+    if (!this.ctx || !this.voiceBytes || this.voiceBuf || this._decodingVoice) return;
+    this._decodingVoice = true;
+    const done = (buf) => {
+      this._decodingVoice = false;
+      if (buf && !this.voiceBuf) { this.voiceBuf = buf; this.voiceDuration = buf.duration; }
+      if (this.voiceBuf && this.voicePending !== null) {
+        const remaining = Math.max(0, (this.voicePending - performance.now()) / 1000);
+        this.voicePending = null;
+        this._scheduleVoice(remaining);
+      }
+    };
+    const fail = (e) => { this._decodingVoice = false; console.warn('Domain line clip decode failed; using synth intro:', e && e.message ? e.message : e); };
+    try {
+      const p = this.ctx.decodeAudioData(this.voiceBytes.slice(0), done, fail);
+      if (p && p.then) p.then(done).catch(fail);
+    } catch (e) { fail(e); }
+  }
+
+  voiceLoaded() { return !!this.voiceBuf; }
+  isVoiceActive() { return this.voiceNodes.length > 0 && !!this.ctx && this.ctx.currentTime < this.voiceEnd; }
+
+  _scheduleVoice(delay) {
+    if (!this.ready || !this.ctx || !this.voiceBuf) return false;
+    try {
+      const ctx = this.ctx, t0 = ctx.currentTime + Math.max(0, delay);
+      const src = ctx.createBufferSource(); src.buffer = this.voiceBuf;
+      const g = ctx.createGain(); g.gain.value = 0.92;
+      src.connect(g); g.connect(this.master);
+      src.start(t0);
+      const rec = { src, g, until: t0 + this.voiceBuf.duration + 0.1 };
+      this.voiceNodes.push(rec);
+      this.voiceEnd = Math.max(this.voiceEnd, rec.until);
+      src.onended = () => { this.voiceNodes = this.voiceNodes.filter((n) => n !== rec); try { g.disconnect(); } catch (e) { /* ignore */ } };
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      return true;
+    } catch (e) { console.warn('Domain line clip schedule failed:', e); return false; }
+  }
+
+  playDomainLine(domain, delay = VOICE_DELAY) {
+    if (domain !== 0 || !this.ready || !this.ctx) return false;
+    this.stopVoice(0.05);
+    if (!this.voiceBuf) { this.voicePending = performance.now() + Math.max(0, delay) * 1000; return false; }
+    return this._scheduleVoice(delay);
+  }
+
+  stopVoice(fade = 0.08) {
+    this.voicePending = null;
+    if (!this.ctx || !this.voiceNodes.length) { this.voiceNodes = []; this.voiceEnd = 0; return; }
+    const ctx = this.ctx, t = ctx.currentTime, nodes = this.voiceNodes;
+    this.voiceNodes = []; this.voiceEnd = 0;
+    for (const n of nodes) {
+      try {
+        const g = n.g.gain; g.cancelScheduledValues(t); g.setValueAtTime(Math.max(0.0001, g.value), t); g.linearRampToValueAtTime(0.0001, t + Math.max(0.01, fade));
+        n.src.stop(t + Math.max(0.02, fade) + 0.02);
+      } catch (e) { try { n.src.stop(); } catch (e2) { /* ignore */ } }
+    }
   }
 
   unlock() {
+    this.preloadVoice();
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {}); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
@@ -30,6 +108,7 @@ export class DomainAudio {
       for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
       this.noiseBuf = nb;
       this.ready = true;
+      this._decodeVoice();
       this._startAmbient(this.domain);
       if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     } catch (e) { this.ready = false; this.ctx = null; }
@@ -43,6 +122,7 @@ export class DomainAudio {
   setMode(mode, domain) {
     const changed = this.domain !== domain;
     this.mode = mode; this.domain = domain;
+    if (mode === 'menu') this.stopVoice(0.15);
     if (!this.ready) return;
     if (changed) this._startAmbient(domain);
     this._levelAmbient();
@@ -169,6 +249,7 @@ export class DomainAudio {
   select(domain) { const base = [110, 220, 146.8][domain]; this.tone({ freq: base, endFreq: base * 1.5, dur: 0.16, type: 'triangle', gain: 0.08, wet: 0.4 }); this.noise({ dur: 0.22, gain: 0.045, f0: 2200, f1: 500, q: 0.7, wet: 0.4 }); }
 
   sign(domain) {
+    if (domain === 0 && this.isVoiceActive()) return;
     const base = [55, 65.4, 49][domain];
     this.noise({ dur: 1.5, gain: 0.12, f0: 300, f1: 3200, q: 1.2, type: 'bandpass', attack: 0.9, curve: 1.2, wet: 0.5 });
     this.tone({ freq: base * 0.5, endFreq: base, dur: 1.6, type: 'sawtooth', gain: 0.06, attack: 0.9, wet: 0.3 });
@@ -176,6 +257,7 @@ export class DomainAudio {
   }
 
   flash(domain) {
+    if (domain === 0 && this.isVoiceActive()) return;
     this.tone({ freq: [140, 180, 120][domain], endFreq: 32, dur: 1.1, type: 'sine', gain: 0.5, attack: 0.004, wet: 0.4 });
     this.noise({ dur: 1.2, gain: 0.34, f0: 5200, f1: 160, q: 0.6, type: 'lowpass', attack: 0.005, wet: 0.55 });
     this.noise({ dur: 0.28, gain: 0.25, f0: 3500, f1: 900, q: 1.2, wet: 0.5, when: 0.02 });
@@ -183,6 +265,7 @@ export class DomainAudio {
   }
 
   bloom(domain) {
+    if (domain === 0 && this.isVoiceActive()) return;
     const root = [65.4, 98, 55][domain];
     this.tone({ freq: root, dur: 2.6, type: 'sine', gain: 0.24, attack: 0.05, wet: 0.5 });
     this.tone({ freq: root * 1.5, dur: 2.2, type: 'triangle', gain: 0.1, when: 0.08, wet: 0.6 });
@@ -194,6 +277,7 @@ export class DomainAudio {
   }
 
   full(domain) {
+    if (domain === 0 && this.isVoiceActive()) return;
     const root = [55, 65.4, 49][domain];
     // gong cluster + sub thump
     this.tone({ freq: root, endFreq: root * 0.5, dur: 2.0, type: 'sine', gain: 0.42, attack: 0.004, wet: 0.5 });
@@ -205,6 +289,7 @@ export class DomainAudio {
   }
 
   domainReady(domain) {
+    if (domain === 0 && this.isVoiceActive()) return;
     const root = [110, 130.8, 98][domain];
     [1, 1.5, 2, 3].forEach((m, i) => this.tone({ freq: root * m, dur: 1.5 - i * 0.12, type: i % 2 ? 'triangle' : 'sine', gain: 0.075 - i * 0.012, when: i * 0.08, pan: (i - 1.5) * 0.25, wet: 0.8 }));
     this.tone({ freq: 58, endFreq: 38, dur: 0.5, type: 'sine', gain: 0.3, wet: 0.3 });

@@ -54,6 +54,7 @@ const DEFAULT_AIM_Y = [3.6, 4.3, 2.6];
 const app = $('app');
 const stage = new DomainStage($('stage'), { preserve: QA });
 const audio = new DomainAudio();
+audio.preloadVoice();
 
 // ---------------------------------------------------------------- save data
 const SAVE_KEY = 'domain-expansion-v1';
@@ -255,10 +256,13 @@ function enterDomain(dom = state.domain, seed = 0) {
   lastHud = {};
   setMode('cast');
   audio.uiConfirm();
+  // Malevolent Shrine: layer the bundled "Domain Expansion -> Malevolent Shrine" voice clip over the cast
+  audio.playDomainLine(state.domain, 0.60);
 }
 
 function skipCast() {
   if (uiMode !== 'cast') return;
+  audio.stopVoice(0.12);
   core.e.skip_cast(core.statePtr, STATE_FLOATS); syncCompact(true);
   audio.uiTick();
 }
@@ -266,6 +270,7 @@ function skipCast() {
 function exitToMenu() {
   if (uiMode === 'menu') return;
   saveState(true);
+  audio.stopVoice(0.12);
   strikeHeld = false; surgeHeld = false; surgeBtnHeld = false; tapStrike = false; tapThird = false;
   el.bossBar.hidden = true;
   core.e.preview(core.statePtr, STATE_FLOATS, state.domain, 1); syncCompact(true);
@@ -655,7 +660,7 @@ window.__domain = {
   get mode() { return uiMode; }, get modeNum() { return uiModeNum; }, get domain() { return state.domain; }, get snap() { return snap; },
   get core() { return { exports: core.e, statePtr: core.statePtr, outPtr: core.outPtr, stateFloats: STATE_FLOATS, outFloats: OUT_FLOATS }; },
   get rawOut() { return core.out; }, get rawState() { return core.state; },
-  get events() { return eventsBuf.slice(); }, get lastBits() { return core.lastBits || 0; }, get audio() { return { ready: audio.ready, muted: audio.muted, state: audio.ctx ? audio.ctx.state : 'none', domain: audio.domain, mode: audio.mode }; },
+  get events() { return eventsBuf.slice(); }, get lastBits() { return core.lastBits || 0; }, get audio() { return { ready: audio.ready, muted: audio.muted, state: audio.ctx ? audio.ctx.state : 'none', domain: audio.domain, mode: audio.mode, voiceLoaded: audio.voiceLoaded(), voiceActive: audio.isVoiceActive(), voiceDuration: +audio.voiceDuration.toFixed(2) }; },
   get save() { return JSON.parse(JSON.stringify(state)); }, get compact() { return compactFlag(); },
   start(dom = state.domain, seed = 0) { if (dom !== undefined) selectDomain(dom, false); enterDomain(state.domain, seed); },
   skip() { skipCast(); },
