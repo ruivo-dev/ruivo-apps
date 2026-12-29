@@ -304,4 +304,8 @@ Build output: `apps/kagami/kagami.wasm` (see `build.sh`).
     per-strip scale (target = pack max char height per sheet) and
     feet-centroid anchoring; registrar cell dims updated in `sheetrig.js`.
     QA 79/79.
+34. **Round 13c (art only)**: scripted cleanup of all 13 custom strips
+    (speckle removal, hole fill, shared 48-color palette per strip, plum
+    outline pass, alpha hardening). Pixelorama 1.2.5 installed at
+    `~/tools/Pixelorama.app`; headless CLI export verified. QA 79/79.
 

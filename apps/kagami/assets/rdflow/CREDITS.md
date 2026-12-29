@@ -39,4 +39,8 @@ MPS) with **RD Flow 64** by Retro Diffusion:
   alternating leg phases). Files: `custom_{cho,koi,kasa,tengu,widow,crane,
   thiefh,thieff}_attack.png`, `custom_miko_run.png` in `../sengoku/characters/`.
   Sumi/nekomata/oni strips rebuilt to 8 frames from round-12b candidates.
+- Round 13c cleanup pass: all custom strips post-processed in place
+  (speckle/hole cleanup, shared-palette quantization, outline pass).
+  Pixelorama 1.2.5 (local install, headless CLI verified) is the intended
+  tool for further hand cleanup; no .pxo projects are checked in yet.
 

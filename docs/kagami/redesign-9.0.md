@@ -660,9 +660,33 @@ idle frames they cut to.
   demo re-recorded (49.74 s). No Blood changes.
 
 
+## 2q. Round 13c — sprite cleanup pass (Pixelorama installed, scripted cleanup)
+
+Installed Pixelorama 1.2.5 (`~/tools/Pixelorama.app`, GitHub release DMG;
+Homebrew cask is Gatekeeper-disabled). Its headless CLI
+(`--headless --quit -- project.pxo --export/--spritesheet -o …`) is verified
+working, but .pxo authoring needs the GUI, so the cleanup itself is a
+scripted pass over the custom strips (`/tmp/opencode/cleanup-strips.py`):
+
+- speckle/alpha-noise removal (components < 4 px),
+- enclosed-hole filling,
+- **shared 48-color palette per strip** (median-cut over all 8 frames,
+  nearest-color mapping) — kills per-candidate color drift,
+- dark-plum outline pass on silhouette edges (matches pack outline style),
+- alpha hardening.
+
+Round-13b uniform scale + feet anchoring unchanged. Before/after sheets
+judged visually (cleaner shading, crisp outlines, locked baseline);
+in-game captures confirm no size popping vs idle. QA **79/79**, demo
+re-recorded (49.6 s). Remaining identity drift between independently
+generated poses can only be fully fixed by hand-redrawing over pack/base
+frames in Pixelorama/Aseprite with onion skinning — the headless export
+path for those `.pxo` projects is verified ready.
+
+
 ### Demo video
 
-`qa-shots/kagami-9.0-demo.mp4` (49.74 s, 1280×720, H.264/AAC; music-only track
+`qa-shots/kagami-9.0-demo.mp4` (49.6 s, 1280×720, H.264/AAC; music-only track
 muxed from the in-game loops) — recorded live in real-time via
 `apps/kagami/dev/demo-video.mjs` (Playwright WebM capture + ffmpeg): title →
 cold-open dialogue → arena combat (light chain, cast, Petal Storm, dash →
