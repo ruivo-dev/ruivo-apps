@@ -288,4 +288,9 @@ Build output: `apps/kagami/kagami.wasm` (see `build.sh`).
     strips — Hina attack 4->8 frames, sumi/nekomata/oni attack 3->4 custom
     frames (crouch/rear/strike/recover), wired in `sheetrig.pick` with pack
     fallbacks. QA 78/78.
+31. **Round 12c (JS/art only)**: custom 8-frame strips for chochin, kitsune
+    (koi), kasa, tengu, Bell Widow, Ink Crane, Mirror Thief (human + fox),
+    sumi/nekomata/oni rebuilt 4->8 frames, and an 8-frame custom Hina run
+    cycle — all RD Flow generated, wired in `sheetrig` (yokai windup plays
+    4 frames, strike 2, recover 2; boss tell/strike/recover likewise). QA 78/78.
 

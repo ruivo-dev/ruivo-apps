@@ -588,9 +588,30 @@ per sheet." The pack strips are 3–4 frames; attacks re-read the same drawings.
   demo re-recorded (49.6 s). No Blood changes.
 
 
+## 2n. Round 12c — way more strips: every yokai + all bosses + Hina run cycle
+
+Follow-up to 12b ("generate way more strips" / "add more frames").
+
+- **8-frame attack strips for every remaining yokai** (chochin, kitsune/koi,
+  kasa, tengu): crouch×2 → rear×2 → strike×2 → recover×2, using each pose
+  batch's top-2 candidates as in-betweens. Windups now play 4 distinct frames.
+  Sumi/nekomata/oni rebuilt 4→8 frames the same way.
+- **Boss custom strips**: Bell Widow (spider-woman crouch/rear-bell-toll/
+  claw-lunge/recover), Ink Crane (fan-raise storm tell, dive slash), Mirror
+  Thief human + nine-tailed fox phase-2 forms — all 8 frames, wired into
+  tell/strike/recover with pack idle/move/death/special retained.
+- **Hina run cycle**: custom 8-frame run strip (alternating stride/passing/
+  push-off phases from 4 generated pose prompts ×2), pack walk as fallback.
+- All generated locally with RD Flow 64; candidates judged on contact sheets
+  and in-game captures before wiring. Seeds/picks in
+  `apps/kagami/assets/rdflow/CREDITS.md`.
+- **Verification**: QA **78/78** (0 errors/warnings); demo re-recorded
+  (49.14 s). No Blood changes.
+
+
 ### Demo video
 
-`qa-shots/kagami-9.0-demo.mp4` (49.6 s, 1280×720, H.264/AAC; music-only track
+`qa-shots/kagami-9.0-demo.mp4` (49.14 s, 1280×720, H.264/AAC; music-only track
 muxed from the in-game loops) — recorded live in real-time via
 `apps/kagami/dev/demo-video.mjs` (Playwright WebM capture + ffmpeg): title →
 cold-open dialogue → arena combat (light chain, cast, Petal Storm, dash →

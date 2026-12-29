@@ -55,9 +55,20 @@ function registerCustom(key, file, cw, ch, frames, ax, ay) {
   img.src = './assets/sengoku/characters/' + file;
 }
 registerCustom('miko_attack2', 'custom_miko_attack.png', 96, 120, 8, 48, 112);
-registerCustom('custom_sumi_attack', 'custom_sumi_attack.png', 128, 96, 4, 64, 88);
-registerCustom('custom_neko_attack', 'custom_neko_attack.png', 128, 96, 4, 64, 88);
-registerCustom('custom_oni_attack', 'custom_oni_attack.png', 128, 96, 4, 64, 88);
+registerCustom('miko_run2', 'custom_miko_run.png', 96, 104, 8, 48, 96);
+IMGS.miko_run2.fps = 18;
+registerCustom('custom_sumi_attack', 'custom_sumi_attack.png', 128, 96, 8, 64, 88);
+registerCustom('custom_neko_attack', 'custom_neko_attack.png', 128, 96, 8, 64, 88);
+registerCustom('custom_oni_attack', 'custom_oni_attack.png', 128, 96, 8, 64, 88);
+registerCustom('custom_cho_attack', 'custom_cho_attack.png', 128, 96, 8, 64, 88);
+registerCustom('custom_koi_attack', 'custom_koi_attack.png', 128, 96, 8, 64, 88);
+registerCustom('custom_kasa_attack', 'custom_kasa_attack.png', 128, 96, 8, 64, 88);
+registerCustom('custom_tengu_attack', 'custom_tengu_attack.png', 128, 96, 8, 64, 88);
+registerCustom('custom_widow_attack', 'custom_widow_attack.png', 160, 128, 8, 80, 116);
+registerCustom('custom_crane_attack', 'custom_crane_attack.png', 144, 144, 8, 72, 132);
+registerCustom('custom_thiefh_attack', 'custom_thiefh_attack.png', 128, 128, 8, 64, 116);
+registerCustom('custom_thieff_attack', 'custom_thieff_attack.png', 160, 112, 8, 80, 100);
+const CUST_YOKAI = { sumi: 'custom_sumi_attack', nekomata: 'custom_neko_attack', oni: 'custom_oni_attack', chochin: 'custom_cho_attack', koi: 'custom_koi_attack', kasa: 'custom_kasa_attack', tengu: 'custom_tengu_attack' };
 
 export function preloadSprites(timeout = 9000) {
   const waits = Object.values(IMGS).map((sh) => new Promise((resolve) => {
@@ -254,7 +265,10 @@ function pick(kind, pose) {
     // dash lean so it launches out of the dash at speed.
     const atkFrames = ['light1', 'light2', 'light3', 'heavy', 'cleave', 'dashatk'];
     switch (clip) {
-      case 'run': return { sh: IMGS.miko_walk, f: loopFrame(IMGS.miko_walk, t) };
+      case 'run': {
+        const rsh = IMGS.miko_run2 && IMGS.miko_run2.ready ? IMGS.miko_run2 : IMGS.miko_walk;
+        return { sh: rsh, f: loopFrame(rsh, t) };
+      }
       case 'light1': case 'light2': case 'light3': case 'heavy': case 'cleave': case 'dashatk': {
         const PH = { light1: [0.080, 0.155, 0.28], light2: [0.080, 0.150, 0.30], light3: [0.105, 0.200, 0.42], heavy: [0.190, 0.300, 0.52], cleave: [0.160, 0.280, 0.56], dashatk: [0.050, 0.150, 0.34] }[clip];
         const a0 = pose.atkAct0 > 0 ? pose.atkAct0 : PH[0];
@@ -315,7 +329,7 @@ function pick(kind, pose) {
     const set = (pose.elite && def.eliteSet) ? def.eliteSet : def.set;
     // Round 12b custom denser attack strips (crouch/rear/strike/recover) for
     // sumi/nekomata/oni; elites with pack colourways keep the pack strip.
-    const custKey = kind === 'sumi' ? 'custom_sumi_attack' : kind === 'nekomata' ? 'custom_neko_attack' : kind === 'oni' ? 'custom_oni_attack' : null;
+    const custKey = CUST_YOKAI[kind] || null;
     const cust = custKey && IMGS[custKey] && IMGS[custKey].ready && !(pose.elite && def.eliteSet) ? IMGS[custKey] : null;
     switch (clip) {
       case 'rise':
@@ -329,7 +343,7 @@ function pick(kind, pose) {
         // Custom strips: crouch (f0) -> rear-up (f1).
         const sd = Math.max(0.01, pose.stateDur || dur || 0.4);
         const u = clamp01((pose.stateT || 0) / sd);
-        if (cust) return { sh: cust, f: u < 0.35 ? 0 : 1 };
+        if (cust) return { sh: cust, f: u < 0.25 ? 0 : u < 0.5 ? 1 : u < 0.75 ? 2 : 3 };
         if (u < 0.32) { const id = shOf(set, 'idle'); return { sh: id, f: loopFrame(id, (pose.time || 0) * 0.53) }; }
         const at = shOf(set, 'attack');
         return { sh: at, f: 0 };
@@ -337,13 +351,13 @@ function pick(kind, pose) {
       case 'strike': {
         const sd = Math.max(0.01, pose.stateDur || dur || 0.22);
         const u = clamp01((pose.stateT || 0) / sd);
-        if (cust) return { sh: cust, f: u < 0.18 ? 1 : 2 };
+        if (cust) return { sh: cust, f: u < 0.18 ? 3 : u < 0.55 ? 4 : 5 };
         const at = shOf(set, 'attack');
         const dd = dur || sd;
         return { sh: at, f: u < 0.62 ? progressFrame(at, (u / 0.62) * dd, dd, 1) : at.frames - 1 };
       }
       case 'recover': {
-        if (cust) return { sh: cust, f: 3 };
+        if (cust) { const sd = Math.max(0.01, pose.stateDur || dur || 0.6); const u = clamp01((pose.stateT || 0) / sd); return { sh: cust, f: u < 0.5 ? 6 : 7 }; }
         const at = shOf(set, 'attack');
         return { sh: at, f: at.frames - 1 };
       }
@@ -369,21 +383,27 @@ function pick(kind, pose) {
   const set = isThief ? (p2 || def.set) : def.set;
   const mvMap = BOSS_MOVES[kind] || {};
   const atk = shOf(set, mvMap[pose.moveId | 0] || 'attack_a');
+  const bossCustKey = kind === 'bell_widow' ? 'custom_widow_attack' : kind === 'ink_crane' ? 'custom_crane_attack' : (p2 ? 'custom_thieff_attack' : 'custom_thiefh_attack');
+  const bcust = IMGS[bossCustKey] && IMGS[bossCustKey].ready ? IMGS[bossCustKey] : null;
   switch (clip) {
     case 'tell': {
       const sd = Math.max(0.01, pose.stateDur || dur || 0.5);
       const u = clamp01((pose.stateT || 0) / sd);
       if (u < 0.30) { const id = shOf(set, 'idle'); return { sh: id, f: loopFrame(id, (pose.time || 0) * 0.53) }; }
+      if (bcust) return { sh: bcust, f: u < 0.55 ? 1 : u < 0.8 ? 2 : 3 };
       return { sh: atk, f: 0 };
     }
     case 'strike': {
       const sd = Math.max(0.01, pose.stateDur || dur || 0.28);
       const u = clamp01((pose.stateT || 0) / sd);
+      if (bcust) return { sh: bcust, f: u < 0.2 ? 3 : u < 0.55 ? 4 : 5 };
       const dd = dur || sd;
       return { sh: atk, f: u < 0.70 ? progressFrame(atk, (u / 0.70) * dd, dd, 1) : atk.frames - 1 };
     }
-    case 'recover':
+    case 'recover': {
+      if (bcust) { const sd = Math.max(0.01, pose.stateDur || dur || 0.6); const u = clamp01((pose.stateT || 0) / sd); return { sh: bcust, f: u < 0.5 ? 6 : 7 }; }
       return { sh: atk, f: atk.frames - 1 };
+    }
     case 'phaseShift': {
       const sp = shOf(set, 'special');
       return { sh: sp, f: progressFrame(sp, t, dur || 0.5) };

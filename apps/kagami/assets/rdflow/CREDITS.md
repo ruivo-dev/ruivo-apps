@@ -31,4 +31,12 @@ MPS) with **RD Flow 64** by Retro Diffusion:
   `custom_oni_attack.png` (crouch/rear/strike/recover): sumi seeds
   281/291/301/311 picked 282/293/303/314; neko 321/331/341/351 picked
   323/333/342/352; oni 361/371/381/391 picked 362/372/382/393.
+- Round 12c strips (8 frames each: crouch x2, rear x2, strike x2, recover x2;
+  primary+runner-up candidates per pose): chochin seeds 401/411/421/431,
+  kitsune 441/451/461/471, kasa 481/491/501/511, tengu 521/531/541/551,
+  widow 561/571/581/591, crane 601/611/621/631, thief-human 641/651/661/671,
+  thief-fox 681/691/701/711; Hina run cycle seeds 721/731/741/751 (8 frames
+  alternating leg phases). Files: `custom_{cho,koi,kasa,tengu,widow,crane,
+  thiefh,thieff}_attack.png`, `custom_miko_run.png` in `../sengoku/characters/`.
+  Sumi/nekomata/oni strips rebuilt to 8 frames from round-12b candidates.
 
