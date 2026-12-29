@@ -151,7 +151,7 @@ const el = {
   boot: $('boot'), bootBar: $('boot-bar'), bootStatus: $('boot-status'), bootErr: $('boot-error'), bootPct: $('boot-pct'),
   menu: $('menu'), cinema: $('cinema'), hud: $('hud'), reticle: $('reticle'),
   menuKp: $('menu-kp'), menuTitle: $('menu-title'), menuRomaji: $('menu-romaji'), menuTagline: $('menu-tagline'), menuUserJp: $('menu-user-jp'), menuUser: $('menu-user'), menuRole: $('menu-role'),
-  menuBest: $('menu-best'), menuBestSub: $('menu-best-sub'), enter: $('enter-btn'), tabs: [...document.querySelectorAll('.domain-tab')],
+  menuBest: $('menu-best'), menuBestSub: $('menu-best-sub'), modelCredit: $('model-credit'), enter: $('enter-btn'), tabs: [...document.querySelectorAll('.domain-tab')],
   cqSpeaker: $('cq-speaker'), cqText: $('cq-text'), ctUserJp: $('ct-user-jp'), ctRole: $('ct-role'), ctJp: $('ct-jp'), ctEn: $('ct-en'), ctSub: $('ct-sub'), ctTag: $('ct-tag'), cineBar: $('cine-bar'), skip: $('skip-btn'),
   hudDomainJp: $('hud-domain-jp'), hudDomainEn: $('hud-domain-en'), hudUser: $('hud-user'), score: $('hud-score'), combo: $('hud-combo'), mult: $('hud-mult'), alive: $('hud-alive'), comboBox: $('combo-box'), comboFill: $('combo-fill'),
   strikeJp: $('hud-strike-jp'), strikeEn: $('hud-strike-en'), surgeJp: $('hud-surge-jp'), surgeEn: $('hud-surge-en'), strikeInput: $('hud-strike-input'), surgeInput: $('hud-surge-input'),
@@ -175,6 +175,7 @@ function fillDomainCopy() {
   el.menuBest.textContent = state.best[state.domain].toLocaleString('en-US');
   el.menuBestSub.textContent = state.bestCombo[state.domain] > 0 ? `BEST COMBO ×${state.bestCombo[state.domain]}` : 'NO RUN YET';
   app.dataset.domain = String(state.domain);
+  if (el.modelCredit) el.modelCredit.hidden = state.domain !== 0;
   document.documentElement.style.setProperty('--accent', ['#ff4a2c', '#72e8ff', '#63ece4'][state.domain]);
   document.documentElement.style.setProperty('--accent-2', ['#ffb15a', '#9b82ff', '#8f7cff'][state.domain]);
   for (const tab of el.tabs) { const on = +tab.dataset.domain === state.domain; tab.classList.toggle('active', on); tab.setAttribute('aria-selected', on ? 'true' : 'false'); tab.tabIndex = on ? 0 : -1; }

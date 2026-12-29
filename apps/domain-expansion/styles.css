@@ -100,6 +100,11 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .best-chip small { font-size: 8.5px; letter-spacing: .24em; color: var(--dim); }
 .best-chip b { font-family: var(--font-display); font-weight: 400; font-size: 28px; line-height: .9; letter-spacing: .06em; color: var(--paper); font-variant-numeric: tabular-nums; }
 .best-chip em { font-style: normal; font-size: 8px; letter-spacing: .18em; color: var(--accent-2); }
+.model-credit { margin: 11px 0 0; font-size: 8.5px; letter-spacing: .15em; text-transform: uppercase; color: rgba(245, 238, 226, .4); pointer-events: auto; }
+.model-credit a { color: var(--accent-2); text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--accent-2) 45%, transparent); transition: color .2s, border-color .2s; }
+.model-credit a:hover { color: var(--paper); border-color: var(--paper); }
+.model-credit span { color: rgba(245, 238, 226, .36); }
+.model-credit[hidden] { display: none; }
 
 .menu-side { position: relative; align-self: stretch; display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; padding: 2vh 0 3vh; }
 .vertical-legend { display: flex; flex-direction: column; align-items: center; gap: 14px; writing-mode: vertical-rl; font-family: var(--font-jp); font-size: clamp(34px, 3.8vw, 58px); line-height: 1; letter-spacing: .24em; color: rgba(245, 238, 226, .16); text-shadow: 0 2px 30px rgba(0, 0, 0, .6); user-select: none; }
@@ -311,6 +316,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   .cta-row { gap: 8px; width: 100%; flex-wrap: nowrap; }
   .cta { flex: 1; min-height: 56px; padding: 0 13px 0 12px; gap: 10px; justify-content: center; }
   .best-chip { display: none; }
+  .model-credit { margin-top: 7px; font-size: 7px; letter-spacing: .09em; line-height: 1.5; }
   .cta-main { font-size: 29px; }
   .cta-jp { font-size: 13px; padding-right: 8px; }
   .best-chip { min-width: 98px; padding: 7px 10px; }
@@ -397,6 +403,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   .ct-jp { font-size: 42px; }
   .ct-en { font-size: 22px; margin: 3px 0 4px; }
   .ct-tag { display: none; }
+  .model-credit { margin-top: 4px; font-size: 6.5px; letter-spacing: .07em; }
   [data-mode="open"] .active-badge { padding: 6px 9px; gap: 8px; }
   [data-mode="open"] .active-badge b { font-size: 19px; }
   [data-mode="open"] .active-badge small { font-size: 7.5px; margin-bottom: 1px; }

@@ -136,11 +136,14 @@ async function ensureMenuDom(dom, user = true) {
   assert('Yuji Syuku display font is active', await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('400 40px "Yuji Syuku"', '領域展開伏魔御廚子'); }));
   assert('menu shows Shrine title and kanji', (await page.textContent('#menu-title')) === TITLES[0] && (await page.textContent('#menu-kp')) === KANJI[0]);
   assert('menu has three domain tabs', (await page.locator('.domain-tab').count()) === 3);
+  const credit = await page.locator('#model-credit').evaluate((e) => ({ hidden: e.hidden, text: e.textContent.replace(/\s+/g, ' ').trim(), href: e.querySelector('a')?.href || '', display: getComputedStyle(e).display }));
+  assert('Sukuna model credit (polyknight · CC BY-NC-ND 4.0 · Sketchfab) is visible for Malevolent Shrine', !credit.hidden && credit.display !== 'none' && credit.text.includes('polyknight') && credit.text.includes('CC BY-NC-ND 4.0') && credit.href.includes('sketchfab.com/3d-models/sukuna-shibuya-dc1bba29ad134f6a8ffe5a7e1c2a92b8') && credit.text.includes('Sketchfab'), JSON.stringify(credit));
   assert('first tab is selected', await page.locator('.domain-tab[data-domain="0"]').evaluate((e) => e.classList.contains('active') && e.getAttribute('aria-selected') === 'true'));
   assert('desktop menu has no overflow', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 && document.documentElement.scrollHeight <= innerHeight + 1));
   // visual selection with real clicks / keys
   await page.click('.domain-tab[data-domain="1"]'); await page.waitForTimeout(260);
   assert('clicking Void tab swaps copy, accent and live scene', (await page.textContent('#menu-title')) === TITLES[1] && (await page.textContent('#menu-kp')) === KANJI[1] && (await page.evaluate(() => document.getElementById('app').dataset.domain === '1' && __domain.domain === 1 && __domain.renderInfo().stage.active === 1)));
+  assert('Sukuna model credit hides for the other casters', await page.locator('#model-credit').evaluate((e) => e.hidden));
   await page.keyboard.press('3'); await page.waitForTimeout(260);
   assert('number key 3 selects Shadow Garden', (await page.textContent('#menu-title')) === TITLES[2] && (await page.evaluate(() => __domain.domain === 2)));
   await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(260);

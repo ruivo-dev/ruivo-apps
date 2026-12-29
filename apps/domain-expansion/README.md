@@ -48,9 +48,10 @@ apps/domain-expansion/
   src/scene.js          Three.js stage: 3 procedurally built domains, Blender GLBs, FX pools, HDR bloom post chain
   src/audio.js          procedural WebAudio: drones, taiko, gongs, slices, shatters, UI ticks (zero samples)
   index.html, styles.css, favicon.svg
-  assets/               shrine.glb, sukuna.glb, gojo.glb, megumi.glb
+  assets/               shrine.glb, gojo.glb, megumi.glb, sukuna_shibuya.glb (primary Sukuna cast, CC BY-NC-ND 4.0), sukuna.glb (Blender fallback)
+  CREDITS.md            third-party model, font and library attribution
   blender/shrine.py     Malevolent Shrine model (two-tier mawed temple, horned skull crest, skulls, gnarled trees)
-  blender/characters.py stylised Sukuna / Gojo / Megumi figures locked in their domain hand signs
+  blender/characters.py stylised Blender fallback cast: Sukuna / Gojo / Megumi locked in their domain hand signs
   fonts/                self-hosted Bebas Neue, Yuji Syuku, Instrument Serif, Zen Kaku Gothic New subsets (all OFL)
   vendor/               Three.js r187 core + modules, GLTFLoader, SkeletonUtils, BufferGeometryUtils (MIT)
   package.blood, build.sh, game.wasm, README.md
@@ -82,7 +83,8 @@ The core keeps its own tests: `blood test` (7 tests covering the cast timeline, 
 ### Rendering
 
 - **Three independent Three.js scenes**, one per domain, built once at boot and warmed with a compile/draw pass so the first domain switch and cast do not hitch.
-- **Blender cast + shrine.** `shrine.glb` is a 77k-triangle two-storey shrine with tiled hip roofs, gold ridge trim, a giant horned bull-skull crest, fanged mouth entrances, hanging human skulls, bovine skulls in the surf and gnarled lantern trees; jaw and crest are separate objects animated at runtime (`rise` + breathing/chomp + emissive pulse). The three caster GLBs are single multi-material meshes converted to toon shading with inverted-hull ink outlines and a camera-side fill light for close-ups.
+- **Shrine.** `shrine.glb` is a 77k-triangle two-storey shrine with tiled hip roofs, gold ridge trim, a giant horned bull-skull crest, fanged mouth entrances, hanging human skulls, bovine skulls in the surf and gnarled lantern trees; jaw and crest are separate objects animated at runtime (`rise` + breathing/chomp + emissive pulse).
+- **Cast.** Sukuna uses the cel-shaded, rigged *Sukuna Shibuya* model by [polyknight](https://sketchfab.com/polyknight) (`assets/sukuna_shibuya.glb`, CC BY-NC-ND 4.0, shipped unmodified and credited in the menu + [CREDITS.md](CREDITS.md)); he keeps the authored texture, brush outline and hand-sign pose and gets his own close-up framing plus an environment hero light. Gojo and Megumi are original stylised Blender GLBs converted to toon shading with inverted-hull ink outlines and a camera-side fill light; the Blender-built `sukuna.glb` is an automatic fallback if the primary Sketchfab file is missing.
 - **Procedural backdrops and FX.** GLSL sky domes, water/shadow-sea shaders with ritual circles, beam bloom rings and wave pulses, singularity + accretion ring + galaxy points, shadow hands built from merged primitives with a rim-light shader, bat-wing silhouette, blinking eyes in the dark, particle embers/dust, calligraphy cards, lens flares, instanced slash ribbons (crescent cuts, void fractures, triple shadow claws), pooled ground rings and billboard bursts.
 - **Post chain.** Scene → MSAA half-float HDR target → quarter-res bloom (soft-knee prefilter, 4-tap separable blur twice) → one composite pass: chromatic aberration, domain tint/saturation, radial speed lines during bloom and surge, colored flash, ACES tone mapping, sRGB, vignette and grain.
 - **Responsive framing.** A 3D pixel budget plus adaptive quality keeps the frame rate up; on portrait/narrow screens Blood's `set_compact` flag widens the FOV and pulls casters/targets inward so every domain remains framed and playable.
@@ -113,13 +115,13 @@ Both are deterministic and re-export straight into `apps/domain-expansion/assets
 ### QA
 
 ```sh
-node scripts/domain-expansion-qa.mjs            # 104 checks + review screenshots
+node scripts/domain-expansion-qa.mjs            # 106 checks + review screenshots
 node scripts/domain-expansion-qa.mjs --no-shots # checks only
 ```
 
-The suite serves the app, launches headless Chromium (Playwright Core, Metal/ANGLE WebGL), and checks boot, all three cinematic phases via real button/key input, natural hand-off to the open domain, pointer strikes, Space and right-click surges, target respawn/refill, best-score persistence through reload, mute toggle, reduced motion, WebAudio unlock and the mobile portrait (390×844, touch) + landscape (844×390) flows, including a latch test for quick taps and a held SURGE button. It also samples rAF cadence in each open domain. Review frames land in `qa-shots/domain-expansion-*.jpg`.
+The suite serves the app, launches headless Chromium (Playwright Core, Metal/ANGLE WebGL), and checks boot, all three cinematic phases via real button/key input, the Sukuna model credit visibility per domain, natural hand-off to the open domain, pointer strikes, Space and right-click surges, target respawn/refill, best-score persistence through reload, mute toggle, reduced motion, WebAudio unlock and the mobile portrait (390×844, touch) + landscape (844×390) flows, including a latch test for quick taps and a held SURGE button. It also samples rAF cadence in each open domain. Review frames land in `qa-shots/domain-expansion-*.jpg`.
 
-Headless ANGLE/Metal numbers from the QA run (1440×900, fixed quality, DPR 1): **59.9 fps median in all three open domains**, 16.7 ms median / 16.8 ms p95. The shrine scene peaks around 330 draw calls / 128k triangles; Void and Shadow run around 230–260 calls / 53–54k triangles. The mobile portrait run started at full adaptive quality on a 488×1055 internal buffer and held 60 fps.
+Headless ANGLE/Metal numbers from the QA run (1440×900, fixed quality, DPR 1): **59.9 fps median in all three open domains**, 16.7 ms median / 16.8 ms p95. The shrine scene runs around 300–330 draw calls / ~120–128k triangles (including the skinned Sukuna cast); Void and Shadow run around 230–260 calls / 53–54k triangles. The mobile portrait run started at full adaptive quality on a 488×1055 internal buffer and held 60 fps.
 
 ## Interaction details
 
@@ -133,7 +135,11 @@ Headless ANGLE/Metal numbers from the QA run (1440×900, fixed quality, DPR 1): 
 
 ## Credits & licences
 
+Full attribution lives in [CREDITS.md](CREDITS.md).
+
 - Fan tribute, noncommercial. *Jujutsu Kaisen* © Gege Akutami / Shueisha, JJK Project. Character and technique names are used for homage only.
+- **Sukuna Shibuya** 3D model by [polyknight](https://sketchfab.com/polyknight) — [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/); shipped unmodified as `assets/sukuna_shibuya.glb`, credited in the menu.
+- Malevolent Shrine by [NexusB](https://sketchfab.com/3d-models/malevolent-shrine-jujutsu-kaisen-efcf94d9cf03434db7b0978144b500b6) (CC BY 4.0) was reviewed as an alternative centrepiece but not shipped; the Blender-authored shrine is used.
 - Fonts: Bebas Neue (Dharma Type), Yuji Syuku (Kinuta Font Factory), Instrument Serif (Instrument), Zen Kaku Gothic New (Yoshimichi Ohira) — all SIL Open Font License 1.1, subsets self-hosted in `fonts/`.
 - Three.js r187 and its GLTFLoader / SkeletonUtils / BufferGeometryUtils modules — MIT, vendored in `vendor/`.
-- Models, shaders, Blood core, UI and audio were authored for this project.
+- Shrine, Gojo/Megumi/Sukuna-fallback models, shaders, Blood core, UI and audio were authored for this project.

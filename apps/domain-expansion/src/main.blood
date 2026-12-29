@@ -1024,14 +1024,14 @@ priv fn emit_out(g: State, ev: Events, mut out: [f32]) -> u32 {
                 cx = 0.0; cy = 0.0; cz = 0.0; cyaw = 0.0
                 if t < CAST_SIGN {
                     let s = ease_out(t / CAST_SIGN)
-                    camx = 0.42 - 0.12 * s; camy = 2.0; camz = 2.98 - 0.4 * s
-                    lx = 0.0; ly = 1.99; lz = 0.0; fov = 33.0 - 1.5 * s
+                    camx = 0.40 - 0.11 * s; camy = 2.03; camz = 2.84 - 0.38 * s
+                    lx = 0.0; ly = 2.0; lz = 0.0; fov = 33.0 - 1.3 * s
                 } else if t < CAST_FLASH_AT {
                     let s = (t - CAST_SIGN) / (CAST_FLASH_AT - CAST_SIGN)
                     let a = 0.5 + 1.08 * s
-                    let r = 2.85 - 0.43 * s
-                    camx = std.f32.sin(a) * r; camy = 1.7 + 0.14 * s; camz = std.f32.cos(a) * r
-                    lx = 0.0; ly = 1.97; lz = 0.0; fov = 37.0 - 4.5 * s; roll = (s - 0.5) * -0.045
+                    let r = 2.66 - 0.38 * s
+                    camx = std.f32.sin(a) * r; camy = 1.73 + 0.12 * s; camz = std.f32.cos(a) * r
+                    lx = 0.0; ly = 1.99; lz = 0.0; fov = 36.5 - 4.2 * s; roll = (s - 0.5) * -0.045
                 } else {
                     let s = (t - CAST_FLASH_AT) / (CAST_BLOOM_AT - CAST_FLASH_AT)
                     camx = 0.0; camy = 2.2 + 0.55 * s; camz = 2.58 + 12.5 * s

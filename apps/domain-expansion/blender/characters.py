@@ -46,12 +46,15 @@ def mat(name, color=None, rough=0.62, metal=0.0, emit=None, emit_strength=0.0, d
 
 def make_materials():
     MATS.clear()
-    mat('Skin_Sukuna', (0.82, 0.62, 0.49), 0.62)
+    mat('Skin_Sukuna', (0.88, 0.72, 0.61), 0.6)
     mat('Skin_Gojo', (0.94, 0.83, 0.76), 0.58)
     mat('Skin_Megumi', (0.90, 0.79, 0.71), 0.6)
-    mat('SkinShade', (0.62, 0.42, 0.34), 0.65)
-    mat('HairPink', (0.89, 0.47, 0.55), 0.42)
-    mat('HairPinkDark', (0.68, 0.28, 0.36), 0.44)
+    mat('SkinShade', (0.63, 0.43, 0.35), 0.65)
+    mat('EyeShadow', (0.33, 0.17, 0.14), 0.62)
+    mat('EyeWhiteDim', (0.66, 0.68, 0.73), 0.4)
+    mat('IrisRedDim', (0.44, 0.045, 0.06), 0.3)
+    mat('HairPink', (0.83, 0.44, 0.50), 0.42)
+    mat('HairPinkDark', (0.58, 0.24, 0.32), 0.44)
     mat('HairWhite', (0.93, 0.95, 0.98), 0.36)
     mat('HairWhiteBlue', (0.72, 0.82, 0.95), 0.38)
     mat('HairBlack', (0.045, 0.06, 0.12), 0.4)
@@ -59,14 +62,18 @@ def make_materials():
     mat('JacketNavy', (0.065, 0.085, 0.16), 0.68)
     mat('JacketNavyHi', (0.095, 0.125, 0.22), 0.64)
     mat('JacketRed', (0.66, 0.085, 0.10), 0.6)
+    mat('HoodRed', (0.55, 0.052, 0.075), 0.62)
+    mat('HoodRedHi', (0.69, 0.082, 0.105), 0.58)
+    mat('ShoeRed', (0.50, 0.05, 0.06), 0.5)
+    mat('SoleCream', (0.82, 0.78, 0.70), 0.65)
     mat('JacketRedDark', (0.42, 0.05, 0.07), 0.62)
     mat('JacketBlack', (0.035, 0.04, 0.06), 0.62)
     mat('JacketBlackHi', (0.075, 0.08, 0.11), 0.58)
     mat('PantsNavy', (0.05, 0.065, 0.115), 0.7)
     mat('PantsBlack', (0.03, 0.032, 0.045), 0.68)
     mat('Shoe', (0.028, 0.026, 0.032), 0.5)
-    mat('EyeWhite', (0.95, 0.93, 0.9), 0.35)
-    mat('IrisRed', (0.58, 0.09, 0.11), 0.3, emit=(0.8, 0.08, 0.1), emit_strength=0.4)
+    mat('EyeWhite', (0.86, 0.88, 0.91), 0.35)
+    mat('IrisRed', (0.60, 0.07, 0.085), 0.3, emit=(0.85, 0.06, 0.065), emit_strength=0.35)
     mat('IrisGreen', (0.13, 0.32, 0.27), 0.3)
     mat('Ink', (0.018, 0.015, 0.022), 0.55)
     mat('InkSoft', (0.16, 0.1, 0.1), 0.6)
@@ -75,7 +82,7 @@ def make_materials():
     mat('BlindfoldHi', (0.075, 0.085, 0.13), 0.62)
     mat('Metal', (0.56, 0.58, 0.64), 0.32, 0.85)
     mat('Belt', (0.09, 0.06, 0.05), 0.55)
-    mat('Nail', (0.2, 0.07, 0.1), 0.4)
+    mat('Nail', (0.10, 0.035, 0.16), 0.32)
 
 # --------------------------------------------------------------------------- mesh helpers
 def new_obj(name, verts, faces, material, smooth=True):
@@ -511,17 +518,229 @@ def arm_gojo(objs, s, skin):
             finger(objs, 'SupportFinger', [base, mid, tip], [0.0125, 0.012, 0.0085], skin, tip=True)
         finger(objs, 'Thumb', [(-0.025, -0.315, 1.34), (0.015, -0.355, 1.352), (0.045, -0.368, 1.38)], [0.016, 0.014, 0.01], skin, tip=True)
 
+# --------------------------------------------------------------------------- Sukuna v2
+def build_sukuna_v2(objs):
+    """A closer take on Episode 4 Sukuna: swept-back pink undercut, four-eye markings,
+    zig-zag cheek seals, ear bands, sculpted red cowl and long nailed hands in the
+    Enma-Ten prayer seal."""
+    skin = mat('Skin_Sukuna'); navy = mat('JacketNavy'); navy_hi = mat('JacketNavyHi')
+    hood = mat('HoodRed'); hood_hi = mat('HoodRedHi'); hair = mat('HairPink'); hair_d = mat('HairPinkDark')
+    ink = mat('Ink'); ink2 = mat('InkSoft'); nail = mat('Nail')
+
+    # ---------------- torso + legs
+    secs = [(0.925, 0.146, 0.102, 0.0), (1.00, 0.136, 0.098, 0.0), (1.10, 0.154, 0.104, -0.002),
+            (1.23, 0.190, 0.119, -0.004), (1.35, 0.226, 0.133, -0.004), (1.435, 0.243, 0.132, 0.0),
+            (1.495, 0.14, 0.102, 0.007)]
+    objs.append(loft_z('Torso', secs, navy, n=32, e=2.45))
+    objs.append(tube('Zip', [(0, -0.135, 1.37), (0, -0.126, 1.25), (0, -0.111, 1.10), (0, -0.105, 0.99)], 0.0055, mat('Metal'), sides=5))
+    objs.append(ring_xy('Belt', (0, 0, 0.972), 0.143, 0.106, 0.022, mat('Belt'), seg=28, sides=7))
+    objs.append(box('Buckle', (0, -0.112, 0.972), (0.058, 0.02, 0.044), mat('Metal')))
+    objs.append(box('BuckleInset', (0, -0.124, 0.972), (0.036, 0.008, 0.024), mat('Belt')))
+    objs.append(ellipsoid('Pelvis', (0, 0, 0.942), (0.146, 0.105, 0.10), mat('PantsNavy'), seg=22, rings=11))
+    for s in (-1, 1):
+        hip = (s * 0.086, 0, 0.93); knee = (s * 0.102, -0.018, 0.50); ankle = (s * 0.104, 0.012, 0.09)
+        pts = sample_bez(hip, (s * 0.101, -0.03, 0.70), knee, 5) + sample_bez(knee, (s * 0.104, -0.012, 0.30), ankle, 5)[1:]
+        objs.append(tube('Leg', pts, [0.095, 0.094, 0.089, 0.080, 0.070, 0.067, 0.063, 0.059, 0.053, 0.049], mat('PantsNavy'), sides=16))
+        objs.append(ellipsoid('Knee', knee, (0.066, 0.07, 0.078), mat('PantsNavy'), seg=16, rings=9))
+        objs.append(tube('Cuff', [(s * 0.104, 0.009, 0.085), (s * 0.104, 0.010, 0.125)], [0.051, 0.054], mat('PantsNavy'), sides=14))
+        # red high-top sneakers (Yuji's uniform shoes)
+        objs.append(ellipsoid('Shoe', (s * 0.111, -0.060, 0.064), (0.060, 0.142, 0.060), mat('ShoeRed'), rot=(0, 0, s * 0.07), seg=20, rings=10))
+        objs.append(ellipsoid('ShoeToe', (s * 0.113, -0.155, 0.057), (0.054, 0.060, 0.046), mat('JacketRedDark'), rot=(0, 0, s * 0.07), seg=16, rings=9))
+        objs.append(ellipsoid('Sole', (s * 0.112, -0.058, 0.022), (0.063, 0.155, 0.022), mat('SoleCream'), rot=(0, 0, s * 0.07), seg=20, rings=8))
+        objs.append(tube('ShoeCollar', [(s * 0.104, 0.012, 0.055), (s * 0.104, 0.014, 0.118)], [0.055, 0.052], mat('JacketRedDark'), sides=14))
+        for k in range(3):
+            objs.append(tube('Lace', [(s * 0.075, -0.085 - k * 0.03, 0.108 - k * 0.012), (s * 0.148, -0.085 - k * 0.03, 0.108 - k * 0.012)], 0.0045, mat('SoleCream'), sides=5))
+
+    # ---------------- neck + red hooded cowl
+    objs.append(tube('Neck', [(0, 0.012, 1.485), (0, 0.004, 1.555), (0, -0.004, 1.625)], [0.069, 0.064, 0.060], skin, sides=18))
+    objs.append(ring_xy('HoodNeck', (0, 0.018, 1.565), 0.142, 0.124, 0.055, hood, seg=30, sides=10))
+    objs.append(ellipsoid('HoodBack', (0, 0.146, 1.53), (0.205, 0.125, 0.17), hood, rot=(0.34, 0, 0), seg=24, rings=12))
+    objs.append(ellipsoid('HoodBackFoldA', (0, 0.172, 1.455), (0.175, 0.095, 0.105), hood_hi, rot=(0.55, 0, 0), seg=20, rings=10))
+    objs.append(ellipsoid('HoodBackFoldB', (-0.07, 0.155, 1.57), (0.11, 0.085, 0.09), hood_hi, rot=(0.25, -0.2, -0.25), seg=18, rings=9))
+    objs.append(tube('HoodRim', [(-0.16, -0.015, 1.565), (-0.18, 0.075, 1.61), (-0.10, 0.17, 1.642), (0, 0.205, 1.652), (0.10, 0.17, 1.642), (0.18, 0.075, 1.61), (0.16, -0.015, 1.565)],
+                     [0.044, 0.055, 0.064, 0.07, 0.064, 0.055, 0.044], hood_hi, sides=10))
+    for s in (-1, 1):
+        objs.append(ellipsoid('HoodShoulderA', (s * 0.132, -0.058, 1.475), (0.125, 0.092, 0.076), hood_hi, rot=(0.15, s * -0.15, s * -0.34), seg=22, rings=11))
+        objs.append(ellipsoid('HoodShoulderB', (s * 0.198, 0.012, 1.458), (0.098, 0.094, 0.086), hood, rot=(0.1, s * 0.25, s * 0.16), seg=20, rings=10))
+        objs.append(ellipsoid('HoodLapel', (s * 0.082, -0.113, 1.435), (0.062, 0.060, 0.09), hood, rot=(0.25, s * -0.2, s * -0.22), seg=18, rings=10))
+        objs.append(ellipsoid('HoodFoldHi', (s * 0.104, -0.072, 1.505), (0.060, 0.074, 0.042), hood_hi, rot=(0.2, s * -0.15, s * -0.55), seg=16, rings=8))
+        objs.append(ellipsoid('HoodSideFold', (s * 0.176, -0.04, 1.54), (0.07, 0.062, 0.052), hood_hi, rot=(0.2, s * -0.2, s * -0.6), seg=16, rings=8))
+    # dark inner shirt V under the hood
+    objs.append(ellipsoid('ShirtV', (0, -0.109, 1.43), (0.055, 0.036, 0.075), mat('Blindfold'), seg=16, rings=9))
+
+    # ---------------- head
+    head_secs = [
+        (1.578, 0.020, 0.030, -0.052, 2.1), (1.596, 0.046, 0.060, -0.038, 2.3), (1.622, 0.070, 0.082, -0.021, 2.5),
+        (1.656, 0.086, 0.094, -0.010, 2.6), (1.694, 0.094, 0.100, -0.003, 2.8), (1.734, 0.096, 0.101, 0.001, 2.8),
+        (1.774, 0.093, 0.099, 0.005, 2.75), (1.812, 0.087, 0.094, 0.009, 2.65), (1.848, 0.075, 0.084, 0.012, 2.5),
+        (1.873, 0.050, 0.062, 0.014, 2.4), (1.887, 0.018, 0.026, 0.016, 2.3),
+    ]
+    objs.append(loft_z('Head', head_secs, skin, n=34, e=2.6))
+    def fy(x, z, off=0.0):
+        sec = head_secs[0]
+        for i in range(len(head_secs) - 1):
+            a = head_secs[i]; b = head_secs[i + 1]
+            if a[0] <= z <= b[0] or i == len(head_secs) - 2:
+                t = max(0.0, min(1.0, (z - a[0]) / (b[0] - a[0])))
+                return a[3] + (b[3] - a[3]) * t - (a[2] + (b[2] - a[2]) * t) * (1.0 - min(0.999, abs(x) / (a[1] + (b[1] - a[1]) * t)) ** (a[4] + (b[4] - a[4]) * t)) ** (1.0 / (a[4] + (b[4] - a[4]) * t)) - off
+        return sec[3] - sec[2] - off
+    # ears + inner ear + tattoo bands
+    for s in (-1, 1):
+        objs.append(ellipsoid('Ear', (s * 0.100, 0.006, 1.692), (0.018, 0.031, 0.051), skin, rot=(0.02, s * 0.1, s * 0.12), seg=18, rings=10))
+        objs.append(ellipsoid('EarInner', (s * 0.108, -0.012, 1.693), (0.006, 0.014, 0.031), mat('SkinShade'), rot=(0.05, 0, s * 0.12), seg=12, rings=8))
+        for k, zz in enumerate((1.712, 1.697, 1.682)):
+            objs.append(tube('EarMark', [(s * 0.092, -0.018, zz + 0.004), (s * 0.103, -0.026, zz), (s * 0.113, -0.010, zz - 0.004)], [0.0028, 0.0036, 0.0022], ink, sides=6))
+    # nose
+    objs.append(loft_z('Nose', [(1.666, 0.009, 0.007, -0.099), (1.684, 0.012, 0.013, -0.104), (1.700, 0.013, 0.017, -0.108),
+                               (1.714, 0.011, 0.014, -0.103), (1.732, 0.007, 0.008, -0.098), (1.748, 0.006, 0.005, -0.095)], skin, n=14, e=2.0, cap_top=False, cap_bottom=False))
+    objs.append(ellipsoid('NostrilL', (-0.008, -0.122, 1.673), (0.004, 0.004, 0.003), ink2, seg=8, rings=5))
+    objs.append(ellipsoid('NostrilR', (0.008, -0.122, 1.673), (0.004, 0.004, 0.003), ink2, seg=8, rings=5))
+    # eyes, brows, lower eyes
+    for s in (-1, 1):
+        ex = s * 0.041; ez = 1.7205
+        objs.append(ellipsoid('Sclera', (ex, fy(ex, ez) + 0.0035, ez), (0.0285, 0.0125, 0.0104), mat('EyeWhite'), rot=(0.0, -s * 0.22, s * 0.03), seg=22, rings=12))
+        ix = s * 0.037; iz = 1.7195
+        objs.append(ellipsoid('Iris', (ix, fy(ix, iz, 0.0095), iz), (0.0106, 0.0052, 0.0112), mat('IrisRed'), rot=(0, -s * 0.18, 0), seg=16, rings=9))
+        objs.append(ellipsoid('Pupil', (ix, fy(ix, iz, 0.0135), iz), (0.0046, 0.0030, 0.0059), ink, seg=12, rings=7))
+        objs.append(ellipsoid('Glint', (ix + 0.0046, fy(ix, iz, 0.0168), iz + 0.0042), (0.0024, 0.0016, 0.0024), mat('EyeWhite'), seg=8, rings=5))
+        # upper lash + wing
+        lash = [(s * 0.0125, 1.7165), (s * 0.022, 1.7245), (s * 0.041, 1.7312), (s * 0.063, 1.7338), (s * 0.080, 1.7355), (s * 0.088, 1.7390)]
+        objs.append(tube('UpperLash', [(x, fy(x, z, 0.005), z) for x, z in lash], [0.0032, 0.0062, 0.0066, 0.0052, 0.0034, 0.0012], ink, sides=7))
+        low = [(s * 0.017, 1.7152), (s * 0.037, 1.7116), (s * 0.060, 1.7190), (s * 0.076, 1.7280)]
+        objs.append(tube('LowerLash', [(x, fy(x, z, 0.004), z) for x, z in low], [0.0016, 0.0024, 0.0024, 0.0016], ink2, sides=6))
+        # warm eye-shadow crease
+        objs.append(ellipsoid('EyeShadow', (s * 0.045, fy(s * 0.045, 1.739) - 0.001, 1.7395), (0.031, 0.0042, 0.0052), mat('EyeShadow'), rot=(0, -s * 0.3, 0), seg=18, rings=8))
+        # sharp brow
+        brow = [(s * 0.011, 1.7560), (s * 0.029, 1.7608), (s * 0.054, 1.7670), (s * 0.075, 1.7725), (s * 0.088, 1.7735)]
+        objs.append(tube('Brow', [(x, fy(x, z, 0.004), z) for x, z in brow], [0.0046, 0.0064, 0.0060, 0.0044, 0.0016], ink, sides=7))
+        # second pair of eyes (squinting lower slits with red irises)
+        lex = s * 0.050; lez = 1.6995
+        objs.append(ellipsoid('LowerSclera', (lex, fy(lex, lez) + 0.004, lez), (0.0205, 0.0082, 0.0046), mat('EyeWhiteDim'), rot=(0, -s * 0.17, 0), seg=18, rings=9))
+        lix = s * 0.057
+        objs.append(ellipsoid('LowerIris', (lix, fy(lix, lez) - 0.0005, lez + 0.0005), (0.0060, 0.0040, 0.0046), mat('IrisRedDim'), seg=14, rings=8))
+        objs.append(ellipsoid('LowerPupil', (lix, fy(lix, lez) - 0.0035, lez + 0.0005), (0.0024, 0.0022, 0.0028), ink, seg=10, rings=6))
+        lid_u = [(s * 0.026, 1.6982), (s * 0.050, 1.7024), (s * 0.077, 1.7058)]
+        objs.append(tube('LowerLidU', [(x, fy(x, z, 0.005), z) for x, z in lid_u], [0.0024, 0.0038, 0.0026], ink, sides=6))
+        lid_l = [(s * 0.027, 1.6974), (s * 0.049, 1.6952), (s * 0.072, 1.6980)]
+        objs.append(tube('LowerLidL', [(x, fy(x, z, 0.004), z) for x, z in lid_l], [0.0014, 0.0022, 0.0014], ink2, sides=6))
+    # ---------------- curse markings
+    # forehead crest: central teardrop + two swept horns meeting in a V + central spear
+    objs.append(ellipsoid('ForeheadGem', (0, fy(0, 1.818, 0.003), 1.818), (0.0105, 0.0060, 0.0180), ink, seg=14, rings=8))
+    for s in (-1, 1):
+        horn = [(s * 0.055, 1.848), (s * 0.044, 1.836), (s * 0.030, 1.820), (s * 0.016, 1.803), (s * 0.005, 1.790)]
+        objs.append(tube('CrestHorn', [(x, fy(x, z, 0.0035), z) for x, z in horn], [0.0022, 0.0062, 0.0068, 0.0054, 0.0032], ink, sides=7))
+        # cheek zig-zag "seal"
+        zig = [(s * 0.086, 1.684), (s * 0.070, 1.668), (s * 0.080, 1.655), (s * 0.062, 1.638), (s * 0.073, 1.622), (s * 0.058, 1.606), (s * 0.064, 1.595)]
+        objs.append(tube('CheekBolt', [(x, fy(x, z, 0.0035), z) for x, z in zig], [0.0030, 0.0060, 0.0062, 0.0062, 0.0060, 0.0052, 0.0022], ink, sides=7))
+        zig2 = [(s * 0.089, 1.662), (s * 0.078, 1.645), (s * 0.068, 1.626), (s * 0.062, 1.612)]
+        objs.append(tube('CheekBoltB', [(x, fy(x, z, 0.0032), z) for x, z in zig2], [0.0028, 0.0050, 0.0044, 0.0020], ink, sides=6))
+        # under-eye hook pointing toward the nose
+        hook = [(s * 0.020, 1.6915), (s * 0.034, 1.6800), (s * 0.051, 1.6785), (s * 0.059, 1.6870)]
+        objs.append(tube('UnderEyeHook', [(x, fy(x, z, 0.0032), z) for x, z in hook], [0.0022, 0.0048, 0.0046, 0.0018], ink, sides=6))
+        # short outer temple tick
+        tick = [(s * 0.092, 1.703), (s * 0.088, 1.692), (s * 0.081, 1.683)]
+        objs.append(tube('TempleTick', [(x, fy(x, z, 0.003), z) for x, z in tick], [0.0020, 0.0040, 0.0020], ink, sides=5))
+    objs.append(tube('CrestSpear', [(0, fy(0, 1.798, 0.0035), 1.798), (0, fy(0, 1.782, 0.004), 1.782), (0, fy(0, 1.762, 0.003), 1.762)], [0.0042, 0.0050, 0.0014], ink, sides=6))
+
+    # ---------------- swept-back pink hair (undercut, flared temple tufts)
+    objs.append(loft_z('HairCap', [(1.772, 0.094, 0.088, 0.022, 2.7), (1.815, 0.097, 0.092, 0.020, 2.65), (1.852, 0.089, 0.089, 0.019, 2.5),
+                                   (1.880, 0.067, 0.073, 0.020, 2.4), (1.902, 0.030, 0.038, 0.020, 2.3)], hair, n=30))
+    def tuft(base, tip, w, material, bend=(0, 0, 0)):
+        base = Vector(base); tip = Vector(tip); bend = Vector(bend)
+        mid1 = base.lerp(tip, 0.36) + bend * 0.85
+        mid2 = base.lerp(tip, 0.72) + bend * 0.55 + Vector((0, 0, w * 0.25))
+        objs.append(tube('Tuft', [base, mid1, mid2, tip], [w, w * 0.86, w * 0.5, 0.0022], material, sides=6))
+    top_tufts = [
+        (-0.075, -0.02, 1.885, -0.128, 0.05, 1.952, 0.038, hair, (-0.016, 0.0, 0.02)),
+        (-0.046, -0.036, 1.892, -0.09, 0.048, 1.982, 0.038, hair, (-0.012, 0.012, 0.02)),
+        (-0.015, -0.042, 1.896, -0.035, 0.034, 1.996, 0.040, hair_d, (-0.004, 0.01, 0.02)),
+        (0.015, -0.042, 1.896, 0.032, 0.034, 1.996, 0.040, hair, (0.004, 0.01, 0.02)),
+        (0.046, -0.036, 1.892, 0.09, 0.048, 1.982, 0.038, hair_d, (0.012, 0.012, 0.02)),
+        (0.075, -0.02, 1.885, 0.128, 0.05, 1.952, 0.038, hair, (0.016, 0.0, 0.02)),
+        (-0.060, 0.035, 1.884, -0.104, 0.148, 1.965, 0.042, hair, (-0.012, 0.02, 0.02)),
+        (-0.020, 0.05, 1.89, -0.04, 0.182, 1.972, 0.044, hair_d, (-0.005, 0.02, 0.02)),
+        (0.020, 0.05, 1.89, 0.042, 0.182, 1.968, 0.044, hair, (0.005, 0.02, 0.02)),
+        (0.062, 0.035, 1.884, 0.108, 0.148, 1.962, 0.042, hair_d, (0.012, 0.02, 0.02)),
+        (-0.075, 0.072, 1.864, -0.125, 0.19, 1.925, 0.045, hair, (-0.012, 0.025, 0.01)),
+        (-0.030, 0.088, 1.865, -0.05, 0.232, 1.915, 0.046, hair_d, (-0.006, 0.02, 0.01)),
+        (0.000, 0.09, 1.865, 0.0, 0.25, 1.898, 0.045, hair, (0, 0.02, 0.01)),
+        (0.030, 0.088, 1.865, 0.05, 0.232, 1.915, 0.046, hair_d, (0.006, 0.02, 0.01)),
+        (0.078, 0.072, 1.864, 0.125, 0.19, 1.922, 0.045, hair, (0.012, 0.025, 0.01)),
+        (-0.035, -0.055, 1.874, -0.072, 0.002, 1.946, 0.030, hair, (-0.01, 0.012, 0.015)),
+        (0.0, -0.060, 1.878, -0.004, 0.0, 1.958, 0.030, hair_d, (0, 0.012, 0.015)),
+        (0.035, -0.055, 1.874, 0.073, 0.002, 1.945, 0.030, hair, (0.01, 0.012, 0.015)),
+    ]
+    for bx, by, bz, tx, ty, tz, w, m, bend in top_tufts:
+        tuft((bx, by, bz), (tx, ty, tz), w, m, bend)
+    # side-flared tufts + undercut temple pieces
+    side_specs = [
+        (0.085, -0.03, 1.875, 0.158, -0.058, 1.925, 0.036, hair, (0.010, -0.01, 0.012)),
+        (0.092, -0.015, 1.845, 0.194, -0.016, 1.884, 0.038, hair_d, (0.012, 0.0, 0.008)),
+        (0.094, 0.010, 1.83, 0.20, 0.045, 1.85, 0.036, hair, (0.012, 0.008, 0.004)),
+        (0.09, 0.045, 1.83, 0.168, 0.115, 1.856, 0.038, hair_d, (0.01, 0.01, 0.006)),
+        (0.086, 0.075, 1.845, 0.145, 0.158, 1.882, 0.038, hair, (0.01, 0.012, 0.008)),
+        (0.088, -0.05, 1.842, 0.137, -0.086, 1.858, 0.028, hair_d, (0.01, -0.01, 0.006)),
+        (0.075, -0.04, 1.878, 0.130, -0.06, 1.896, 0.030, hair, (0.01, -0.006, 0.008)),
+        (0.09, 0.06, 1.80, 0.128, 0.092, 1.79, 0.026, hair_d, (0.008, 0.008, -0.004)),
+    ]
+    for s in (-1, 1):
+        for bx, by, bz, tx, ty, tz, w, m, bend in side_specs:
+            tuft((s * bx, by, bz), (s * tx, ty, tz), w, m, (s * bend[0], bend[1], bend[2]))
+        # sideburns hugging the undercut
+        tuft((s * 0.09, -0.04, 1.812), (s * 0.099, -0.046, 1.748), 0.021, hair_d, (s * 0.003, -0.004, 0))
+        tuft((s * 0.094, -0.028, 1.80), (s * 0.106, -0.030, 1.762), 0.020, hair, (s * 0.003, -0.002, 0))
+        tuft((s * 0.088, 0.085, 1.80), (s * 0.112, 0.125, 1.79), 0.028, hair_d, (s * 0.004, 0.006, -0.004))
+
+    # ---------------- arms + Enma-Ten prayer hands
+    for s in (-1, 1):
+        shoulder = (s * 0.228, 0.005, 1.445)
+        elbow = (s * 0.368, -0.085, 1.225)
+        wrist = (s * 0.060, -0.243, 1.49)
+        upper = sample_bez(shoulder, (s * 0.405, -0.02, 1.36), elbow, 5)
+        fore_ctrl = ((elbow[0] + wrist[0]) / 2 + 0.03 * s, (elbow[1] + wrist[1]) / 2 - 0.075, (elbow[2] + wrist[2]) / 2 - 0.025)
+        fore = sample_bez(elbow, fore_ctrl, wrist, 5)
+        pts = upper + fore[1:]
+        objs.append(tube('Sleeve', pts, [0.094, 0.087, 0.080, 0.072, 0.064, 0.060, 0.057, 0.054, 0.051], navy, sides=16))
+        objs.append(ellipsoid('Elbow', elbow, (0.063, 0.063, 0.063), navy, seg=16, rings=9))
+        dirv = (Vector(wrist) - Vector(pts[-2])).normalized()
+        wv = Vector(wrist)
+        objs.append(tube('Cuff', [wv - dirv * 0.060, wv - dirv * 0.024, wv + dirv * 0.004], [0.055, 0.054, 0.050], navy_hi, sides=16))
+        # skin wrist to heel of hand
+        wp = wv + dirv * 0.006
+        heel = Vector((s * 0.033, -0.273, 1.508))
+        objs.append(tube('WristSkin', [wp, wp.lerp(heel, 0.5), heel], [0.043, 0.040, 0.040], skin, sides=16))
+        objs.append(ellipsoid('HandHeel', (s * 0.033, -0.273, 1.512), (0.036, 0.040, 0.046), skin, rot=(0.2, 0, s * -0.25), seg=18, rings=10))
+        objs.append(ellipsoid('Palm', (s * 0.0255, -0.301, 1.558), (0.0265, 0.048, 0.064), skin, rot=(-0.05, 0, s * -0.05), seg=22, rings=13))
+        # four slender fingers pressed together
+        fdefs = [(-0.340, 1.604, 1.713, 0.0122, 0.027, 0.0048), (-0.315, 1.614, 1.727, 0.0126, 0.027, 0.0032),
+                 (-0.291, 1.606, 1.704, 0.0120, 0.026, 0.0058), (-0.268, 1.586, 1.667, 0.0106, 0.026, 0.0122)]
+        for k, (ybase, zb, zt, r, xb0, xt0) in enumerate(fdefs):
+            xb = s * xb0; xt = s * xt0
+            pts_f = [(xb, ybase, zb), (xb + (xt - xb) * 0.42, ybase - 0.008, zb + (zt - zb) * 0.42),
+                     (xb + (xt - xb) * 0.78, ybase - 0.005, zb + (zt - zb) * 0.78), (xt, ybase, zt)]
+            rad = [r, r * 0.95, r * 0.86, r * 0.72]
+            objs.append(tube('Finger', pts_f, rad, skin, sides=10))
+            objs.append(ellipsoid('Knuckle1', pts_f[1], (rad[1] * 1.03, rad[1] * 1.03, rad[1] * 1.03), skin, seg=10, rings=6))
+            objs.append(ellipsoid('Knuckle2', pts_f[2], (rad[2] * 1.03, rad[2] * 1.03, rad[2] * 1.03), skin, seg=10, rings=6))
+            objs.append(ellipsoid('FingerTip', pts_f[3], (rad[3], rad[3], rad[3]), skin, seg=12, rings=7))
+            # dark purple lacquer nail on the outer edge of each fingertip
+            objs.append(ellipsoid('Nail', (s * (abs(xt) + 0.0082), ybase - 0.001, zt - 0.0075), (0.0032, 0.0062, 0.0098), nail, seg=12, rings=7))
+        # thumbs folded upright in front of the index bases
+        tpts = [(s * 0.064, -0.279, 1.512), (s * 0.043, -0.322, 1.546), (s * 0.023, -0.339, 1.584), (s * 0.0105, -0.341, 1.614)]
+        trad = [0.0185, 0.0158, 0.0128, 0.0092]
+        objs.append(tube('Thumb', tpts, trad, skin, sides=11))
+        objs.append(ellipsoid('ThumbJoint', tpts[1], (0.0160, 0.0160, 0.0160), skin, seg=12, rings=7))
+        objs.append(ellipsoid('ThumbJoint2', tpts[2], (0.0130, 0.0130, 0.0130), skin, seg=12, rings=7))
+        objs.append(ellipsoid('ThumbTip', tpts[3], (0.0094, 0.0094, 0.0094), skin, seg=12, rings=7))
+        objs.append(ellipsoid('ThumbNail', (s * 0.0105, -0.3488, 1.609), (0.0045, 0.0022, 0.0078), nail, seg=12, rings=7))
+
+
 # --------------------------------------------------------------------------- assemble
 def make_character(ch):
     clear_scene(); make_materials()
     objs = []
     if ch == 'sukuna':
-        skin = mat('Skin_Sukuna'); jacket = mat('JacketNavy')
-        build_torso(objs, ch, jacket, mat('JacketNavyHi'))
-        build_legs_standing(objs, mat('PantsNavy'), mat('Shoe'))
-        build_head(objs, ch, skin, mat('HairPink'), mat('HairPinkDark'), mat('IrisRed'), blindfold=False, markings=True)
-        hair_sukuna(objs)
-        for s in (-1, 1): arm_sukuna(objs, s, skin)
+        build_sukuna_v2(objs)
     elif ch == 'gojo':
         skin = mat('Skin_Gojo'); jacket = mat('JacketBlack')
         build_torso(objs, ch, jacket, mat('JacketBlackHi'))

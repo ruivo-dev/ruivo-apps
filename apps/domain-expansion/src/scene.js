@@ -837,13 +837,30 @@ function makeDais(accentHex) {
   return g;
 }
 
-function addCaster(scene, gltfScene, { scale = 1.08, platform = null, dais = null }) {
+function addCaster(scene, gltfScene, { scale = 1.08, platform = null, dais = null, native = false }) {
   const group = new THREE.Group();
-  const model = convertCharacter(gltfScene);
-  model.scale.setScalar(scale); group.add(model);
+  let model;
+  if (native) {
+    // Native cel-shaded Sketchfab character (Sukuna Shibuya by polyknight, CC BY-NC-ND 4.0):
+    // keep the authored materials, rig and brush outline untouched; only place/scale the asset.
+    model = gltfScene;
+    model.traverse((o) => {
+      if (o.isMesh) {
+        o.frustumCulled = false;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) { if (m && m.map) m.map.anisotropy = 4; }
+      }
+    });
+    model.scale.setScalar(0.6);
+    model.position.set(0.0, 0.157, -0.085);
+  } else {
+    model = convertCharacter(gltfScene);
+    model.scale.setScalar(scale);
+  }
+  group.add(model);
   if (platform) group.add(platform);
   if (dais) group.add(dais);
-  group.userData = { model, scale, platform, shadow: null };
+  group.userData = { model, scale, platform, shadow: null, native };
   scene.add(group);
   return group;
 }
@@ -1224,15 +1241,16 @@ function buildShrineDomain(assets) {
   const hemi = new THREE.HemisphereLight(0x5c1512, 0x040101, 0.55); scene.add(hemi);
   const amb = new THREE.AmbientLight(0x3a0d0b, 0.45); scene.add(amb);
   const key = new THREE.DirectionalLight(0xffb48a, 2.2); key.position.set(5, 11, 13); scene.add(key);
-  const stageKey = new THREE.DirectionalLight(0xfff2e6, 2.5); stageKey.position.set(-3.5, 4.7, 7); scene.add(stageKey);
+  const stageKey = new THREE.DirectionalLight(0xfff8f0, 2.5); stageKey.position.set(-3.5, 4.7, 7); scene.add(stageKey);
   const rim = new THREE.DirectionalLight(0xff3a22, 2.0); rim.position.set(-6, 6, -8); scene.add(rim);
   const glowA = new THREE.PointLight(0xff3b1c, 600, 36, 1.8); glowA.position.set(0, 4.1, -5.0); scene.add(glowA);
   const glowB = new THREE.PointLight(0xff7a32, 320, 30, 1.8); glowB.position.set(0, 10.6, -8.0); scene.add(glowB);
   const stageRim = new THREE.PointLight(0xff321a, 0, 11, 1.8); stageRim.position.set(0.7, 2.4, -1.0); scene.add(stageRim);
-  const camFill = new THREE.PointLight(0xfff0e6, 0, 14, 1.6); scene.add(camFill);
+  const camFill = new THREE.PointLight(0xfff8f2, 0, 14, 1.6); scene.add(camFill);
+  const heroLight = new THREE.PointLight(0xffdcc4, 0, 15, 1.5); scene.add(heroLight);
 
   // caster
-  const caster = addCaster(scene, assets.sukuna, { scale: 1.22, dais: makeDais('#ff5a2c') });
+  const caster = addCaster(scene, assets.sukuna, { scale: 1.22, dais: makeDais('#ff5a2c'), native: !!assets.sukunaNative });
   // targets
   const targets = []; for (let i = 0; i < 10; i++) { const t = makeCurseTarget(); t.group.visible = false; scene.add(t.group); targets.push(t); }
   const fx = makeFX(scene, 0);
@@ -1254,7 +1272,10 @@ function buildShrineDomain(assets) {
       caster.position.set(bx, by + (inStage ? 0 : 0.34) + bob, bz);
       caster.rotation.y = snap.casterYaw + Math.sin(t * 0.5) * (inStage ? 0.015 : 0.03);
       const puff = 1 + (inStage ? 0.012 * Math.sin(t * 2.0 + 0.4) + 0.02 * e * Math.sin(t * 8.0) * (snap.phase === 1 ? 1 : 0.2) : 0.006 * Math.sin(t * 1.4));
-      caster.scale.setScalar(puff);
+      const envScale = caster.userData.native && !inStage ? 1.14 : 1.0;
+      caster.scale.setScalar(envScale * puff);
+      heroLight.position.set(bx + 1.45, 3.45, bz + 2.55);
+      heroLight.intensity = w * (inStage ? 0 : 24) * (0.86 + 0.14 * Math.sin(t * 1.9));
       // rise + mechanisms
       const rise = snap.rise;
       shrine.root.position.y = -16.0 * (1 - rise) + Math.sin(t * 0.7) * 0.05 * rise;
@@ -1711,16 +1732,25 @@ export class DomainStage {
   }
 
   async init(onProgress = () => {}) {
-    const urls = ['assets/shrine.glb', 'assets/sukuna.glb', 'assets/gojo.glb', 'assets/megumi.glb'];
     const steps = ['Awakening the shrine', 'Summoning the King of Curses', 'Opening the Six Eyes', 'Casting ten shadows', 'Opening the domain'];
     const out = {};
     let loaded = 0;
+    const totalLoads = 4;
     onProgress(0.06, steps[0]);
     const loadOne = async (url, key, idx) => {
       const g = await this.loadGLB(url); out[key] = g.scene; loaded++;
-      onProgress(0.08 + 0.62 * (loaded / urls.length), steps[idx]);
+      onProgress(0.08 + 0.62 * (loaded / totalLoads), steps[idx]);
     };
-    await Promise.all([loadOne(urls[0], 'shrine', 0), loadOne(urls[1], 'sukuna', 1), loadOne(urls[2], 'gojo', 2), loadOne(urls[3], 'megumi', 3)]);
+    const loadSukuna = async () => {
+      try {
+        const g = await this.loadGLB('assets/sukuna_shibuya.glb'); out.sukuna = g.scene; out.sukunaNative = true;
+      } catch (e) {
+        console.warn('sukuna_shibuya.glb unavailable, using Blender fallback:', e);
+        const g = await this.loadGLB('assets/sukuna.glb'); out.sukuna = g.scene; out.sukunaNative = false;
+      }
+      loaded++; onProgress(0.08 + 0.62 * (loaded / totalLoads), steps[1]);
+    };
+    await Promise.all([loadOne('assets/shrine.glb', 'shrine', 0), loadSukuna(), loadOne('assets/gojo.glb', 'gojo', 2), loadOne('assets/megumi.glb', 'megumi', 3)]);
     onProgress(0.74, 'Raising the domains');
     this.domains.push(buildShrineDomain(out));
     await new Promise((r) => setTimeout(r, 0)); onProgress(0.80, 'Weaving the void');
