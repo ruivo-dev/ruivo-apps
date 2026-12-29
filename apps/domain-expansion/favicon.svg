@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="8" fill="#0a0507"/>
+  <rect x="5" y="5" width="54" height="54" fill="#ff4a2c"/>
+  <path d="M13 18h38M13 46h38" stroke="#120607" stroke-width="2.5" opacity=".55"/>
+  <text x="32" y="45" text-anchor="middle" font-family="'Hiragino Mincho ProN','Yu Mincho',serif" font-size="38" font-weight="700" fill="#120607">呪</text>
+</svg>

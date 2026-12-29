@@ -1,0 +1,6 @@
+Package {
+    name: "domain-expansion"
+    version: "1.0.0"
+    entry: "domain_expansion.boot"
+    ffi: Ffi { symbols: ["reset", "preview", "start_domain", "skip_cast", "set_compact", "tick"] }
+}

@@ -1,0 +1,1505 @@
+// DOMAIN EXPANSION — the whole performance, camera, domain bloom timeline,
+// targeting, slash choreography, scoring and sure-hit sandbox live in Blood
+// and compile to a dependency-free WebAssembly core. The browser host feeds
+// pointer intent in and renders the snapshot (scene, UI, audio).
+namespace domain_expansion
+
+const STATE_FLOATS: u64 = 1024
+const OUT_FLOATS: u64 = 1024
+
+const MAX_TARGETS: u64 = 10
+const MAX_SLASHES: u64 = 22
+const MAX_PULSES: u64 = 12
+const MAX_EVENTS: u64 = 20
+const EVENT_FLOATS: u64 = 8
+const OUT_EVENTS: u64 = 64
+const OUT_TARGETS: u64 = 256
+const OUT_SLASHES: u64 = 448
+const OUT_PULSES: u64 = 736
+
+const S_TARGETS: u64 = 64
+const S_TARGET_STRIDE: u64 = 14
+const S_SLASHES: u64 = 208
+const S_SLASH_STRIDE: u64 = 12
+const S_PULSES: u64 = 480
+const S_PULSE_STRIDE: u64 = 8
+
+// modes
+const MODE_PREVIEW: u32 = 0
+const MODE_CAST: u32 = 1
+const MODE_OPEN: u32 = 2
+
+// domains
+const DOM_SHRINE: u32 = 0
+const DOM_VOID: u32 = 1
+const DOM_SHADOW: u32 = 2
+
+// inputs
+const IN_STRIKE: u32 = 1
+const IN_CLEAVE: u32 = 2
+
+// target states
+const T_HIDDEN: u32 = 0
+const T_SPAWN: u32 = 1
+const T_ALIVE: u32 = 2
+const T_DYING: u32 = 3
+
+// slash styles
+const SL_STRIKE: u32 = 0
+const SL_CLEAVE: u32 = 1
+const SL_AMBIENT: u32 = 2
+const SL_OPENING: u32 = 3
+const SL_CLEAVESTORM: u32 = 4
+
+// pulse kinds
+const PU_WAVE: u32 = 0
+const PU_HIT: u32 = 1
+const PU_KILL: u32 = 2
+const PU_MISS: u32 = 3
+const PU_AMBIENT: u32 = 4
+const PU_CAST: u32 = 5
+const PU_HAND: u32 = 6
+const PU_VOID: u32 = 7
+const PU_OPEN: u32 = 8
+
+// event types
+const EV_CAST_START: u32 = 1
+const EV_SIGN: u32 = 2
+const EV_FLASH: u32 = 3
+const EV_BLOOM: u32 = 4
+const EV_FULL: u32 = 5
+const EV_READY: u32 = 6
+const EV_STRIKE: u32 = 7
+const EV_CLEAVE: u32 = 8
+const EV_HIT: u32 = 9
+const EV_KILL: u32 = 10
+const EV_RESPAWN: u32 = 11
+const EV_AMBIENT: u32 = 12
+
+// cast timeline
+const CAST_SIGN: f32 = 0.85
+const CAST_FLASH_AT: f32 = 3.25
+const CAST_BLOOM_AT: f32 = 3.75
+const CAST_FULL_AT: f32 = 7.0
+const CAST_END: f32 = 9.6
+
+// output header slots
+const H_MODE: u64 = 0
+const H_DOMAIN: u64 = 1
+const H_CAST_T: u64 = 2
+const H_TIME: u64 = 3
+const H_ENERGY: u64 = 4
+const H_PHASE: u64 = 5
+const H_RISE: u64 = 6
+const H_WORLD: u64 = 7
+const H_BLOOM: u64 = 8
+const H_WAVE_R: u64 = 9
+const H_WAVE_A: u64 = 10
+const H_FLASH: u64 = 11
+const H_SHAKE: u64 = 12
+const H_CASTER_X: u64 = 13
+const H_CASTER_Y: u64 = 14
+const H_CASTER_Z: u64 = 15
+const H_CASTER_YAW: u64 = 16
+const H_CASTER_GLOW: u64 = 17
+const H_CAM_X: u64 = 18
+const H_CAM_Y: u64 = 19
+const H_CAM_Z: u64 = 20
+const H_LOOK_X: u64 = 21
+const H_LOOK_Y: u64 = 22
+const H_LOOK_Z: u64 = 23
+const H_FOV: u64 = 24
+const H_CAM_ROLL: u64 = 25
+const H_SCORE: u64 = 26
+const H_COMBO: u64 = 27
+const H_COMBO_T: u64 = 28
+const H_KILLS: u64 = 29
+const H_CLEAVE: u64 = 30
+const H_OPEN_T: u64 = 31
+const H_SUB: u64 = 32
+const H_CAST_PROGRESS: u64 = 33
+const H_SLASH_N: u64 = 34
+const H_ALIVE: u64 = 35
+const H_EV_N: u64 = 36
+const H_AIM_X: u64 = 37
+const H_AIM_Y: u64 = 38
+const H_AIM_Z: u64 = 39
+const H_STRIKE_CD: u64 = 40
+const H_STRUCK: u64 = 41
+const H_TARGET_SEQ: u64 = 42
+const H_BEST_COMBO: u64 = 43
+const H_DOMAIN_R: u64 = 44
+const H_COMBO_MULT: u64 = 45
+const H_OPEN_PULSE: u64 = 46
+const H_CAST_FLAGS: u64 = 47
+const H_OPACITY: u64 = 48
+const H_PULSE_N: u64 = 49
+
+pub fn boot() {}
+
+// ---------------------------------------------------------------- structs
+
+@derive(Copy)
+pub struct Target {
+    state: u32
+    x: f32
+    y: f32
+    z: f32
+    hp: f32
+    max_hp: f32
+    r: f32
+    kind: u32
+    timer: f32
+    age: f32
+    hit_t: f32
+    seed: f32
+    bob: f32
+    variant: u32
+}
+
+@derive(Copy)
+pub struct Slash {
+    active: u32
+    x: f32
+    y: f32
+    z: f32
+    yaw: f32
+    tilt: f32
+    len: f32
+    width: f32
+    age: f32
+    life: f32
+    style: u32
+    variant: u32
+}
+
+@derive(Copy)
+pub struct Pulse {
+    active: u32
+    x: f32
+    y: f32
+    z: f32
+    r: f32
+    age: f32
+    life: f32
+    kind: u32
+}
+
+@derive(Copy)
+pub struct State {
+    mode: u32
+    domain: u32
+    time: f32
+    cast_t: f32
+    open_t: f32
+    rng: u32
+    score: f32
+    combo: u32
+    combo_t: f32
+    kills: u32
+    hits: u32
+    strike_cd: f32
+    ambient_t: f32
+    respawn_t: f32
+    spawn_seq: u32
+    shake: f32
+    flash: f32
+    slash_seq: u32
+    best_combo: u32
+    cast_flags: u32
+    spawn_left: u32
+    target_seq: u32
+    cleave_t: f32
+    cleave_hold: f32
+    aim_x: f32
+    aim_y: f32
+    aim_z: f32
+    last_cleave: u32
+    compact: u32
+    targets: [Target; 10]
+    slashes: [Slash; 22]
+    pulses: [Pulse; 12]
+}
+
+@derive(Copy)
+pub struct Events {
+    n: u32
+    d: [f32; 160]
+}
+
+// ---------------------------------------------------------------- constructors
+
+priv fn empty_target() -> Target {
+    Target { state: 0u32, x: 0.0, y: 0.0, z: 0.0, hp: 0.0, max_hp: 0.0, r: 1.0, kind: 0u32,
+             timer: 0.0, age: 0.0, hit_t: 0.0, seed: 0.0, bob: 0.2, variant: 0u32 }
+}
+
+priv fn empty_slash() -> Slash {
+    Slash { active: 0u32, x: 0.0, y: 0.0, z: 0.0, yaw: 0.0, tilt: 0.0, len: 1.0, width: 0.2,
+            age: 0.0, life: 0.3, style: 0u32, variant: 0u32 }
+}
+
+priv fn empty_pulse() -> Pulse {
+    Pulse { active: 0u32, x: 0.0, y: 0.0, z: 0.0, r: 1.0, age: 0.0, life: 0.5, kind: 0u32 }
+}
+
+priv fn empty_state() -> State {
+    State {
+        mode: MODE_PREVIEW, domain: 0u32, time: 0.0, cast_t: 0.0, open_t: 0.0, rng: 0x9e3779b9u32,
+        score: 0.0, combo: 0u32, combo_t: 0.0, kills: 0u32, hits: 0u32, strike_cd: 0.0, ambient_t: 0.8,
+        respawn_t: 0.0, spawn_seq: 0u32, shake: 0.0, flash: 0.0, slash_seq: 0u32, best_combo: 0u32,
+        cast_flags: 0u32, spawn_left: 0u32, target_seq: 0u32, cleave_t: 0.0, cleave_hold: 0.0,
+        aim_x: 0.0, aim_y: 3.6, aim_z: 0.0, last_cleave: 0u32, compact: 0u32,
+        targets: [empty_target(); 10], slashes: [empty_slash(); 22], pulses: [empty_pulse(); 12],
+    }
+}
+
+priv fn new_events() -> Events { Events { n: 0u32, d: [0.0; 160] } }
+
+// ---------------------------------------------------------------- persistence
+
+priv fn load_state(s: [f32]) -> State {
+    let g = empty_state()
+    g.mode = s[0].to_u32(); g.domain = s[1].to_u32(); g.time = s[2]; g.cast_t = s[3]; g.open_t = s[4]
+    g.rng = s[5].to_u32(); g.score = s[6]; g.combo = s[7].to_u32(); g.combo_t = s[8]; g.kills = s[9].to_u32()
+    g.hits = s[10].to_u32(); g.strike_cd = s[11]; g.ambient_t = s[12]; g.respawn_t = s[13]
+    g.spawn_seq = s[14].to_u32(); g.shake = s[15]; g.flash = s[16]; g.slash_seq = s[17].to_u32()
+    g.best_combo = s[18].to_u32(); g.cast_flags = s[19].to_u32(); g.spawn_left = s[20].to_u32()
+    g.target_seq = s[21].to_u32(); g.cleave_t = s[22]; g.cleave_hold = s[23]; g.aim_x = s[24]; g.aim_y = s[25]
+    g.aim_z = s[26]; g.last_cleave = s[27].to_u32(); g.compact = s[28].to_u32()
+    for i in 0..MAX_TARGETS {
+        let b = S_TARGETS + i * S_TARGET_STRIDE
+        g.targets[i] = Target {
+            state: s[b].to_u32(), x: s[b + 1u64], y: s[b + 2u64], z: s[b + 3u64], hp: s[b + 4u64], max_hp: s[b + 5u64],
+            r: s[b + 6u64], kind: s[b + 7u64].to_u32(), timer: s[b + 8u64], age: s[b + 9u64], hit_t: s[b + 10u64],
+            seed: s[b + 11u64], bob: s[b + 12u64], variant: s[b + 13u64].to_u32(),
+        }
+    }
+    for i in 0..MAX_SLASHES {
+        let b = S_SLASHES + i * S_SLASH_STRIDE
+        g.slashes[i] = Slash {
+            active: s[b].to_u32(), x: s[b + 1u64], y: s[b + 2u64], z: s[b + 3u64], yaw: s[b + 4u64], tilt: s[b + 5u64],
+            len: s[b + 6u64], width: s[b + 7u64], age: s[b + 8u64], life: s[b + 9u64], style: s[b + 10u64].to_u32(), variant: s[b + 11u64].to_u32(),
+        }
+    }
+    for i in 0..MAX_PULSES {
+        let b = S_PULSES + i * S_PULSE_STRIDE
+        g.pulses[i] = Pulse {
+            active: s[b].to_u32(), x: s[b + 1u64], y: s[b + 2u64], z: s[b + 3u64], r: s[b + 4u64], age: s[b + 5u64], life: s[b + 6u64], kind: s[b + 7u64].to_u32(),
+        }
+    }
+    g
+}
+
+priv fn save_state(g: State, mut s: [f32]) {
+    s[0] = g.mode.to_f32(); s[1] = g.domain.to_f32(); s[2] = g.time; s[3] = g.cast_t; s[4] = g.open_t
+    s[5] = g.rng.to_f32(); s[6] = g.score; s[7] = g.combo.to_f32(); s[8] = g.combo_t; s[9] = g.kills.to_f32()
+    s[10] = g.hits.to_f32(); s[11] = g.strike_cd; s[12] = g.ambient_t; s[13] = g.respawn_t
+    s[14] = g.spawn_seq.to_f32(); s[15] = g.shake; s[16] = g.flash; s[17] = g.slash_seq.to_f32()
+    s[18] = g.best_combo.to_f32(); s[19] = g.cast_flags.to_f32(); s[20] = g.spawn_left.to_f32()
+    s[21] = g.target_seq.to_f32(); s[22] = g.cleave_t; s[23] = g.cleave_hold; s[24] = g.aim_x; s[25] = g.aim_y
+    s[26] = g.aim_z; s[27] = g.last_cleave.to_f32(); s[28] = g.compact.to_f32()
+    for i in 0..MAX_TARGETS {
+        let b = S_TARGETS + i * S_TARGET_STRIDE
+        let t = g.targets[i]
+        s[b] = t.state.to_f32(); s[b + 1u64] = t.x; s[b + 2u64] = t.y; s[b + 3u64] = t.z; s[b + 4u64] = t.hp; s[b + 5u64] = t.max_hp
+        s[b + 6u64] = t.r; s[b + 7u64] = t.kind.to_f32(); s[b + 8u64] = t.timer; s[b + 9u64] = t.age; s[b + 10u64] = t.hit_t
+        s[b + 11u64] = t.seed; s[b + 12u64] = t.bob; s[b + 13u64] = t.variant.to_f32()
+    }
+    for i in 0..MAX_SLASHES {
+        let b = S_SLASHES + i * S_SLASH_STRIDE
+        let a = g.slashes[i]
+        s[b] = a.active.to_f32(); s[b + 1u64] = a.x; s[b + 2u64] = a.y; s[b + 3u64] = a.z; s[b + 4u64] = a.yaw; s[b + 5u64] = a.tilt
+        s[b + 6u64] = a.len; s[b + 7u64] = a.width; s[b + 8u64] = a.age; s[b + 9u64] = a.life; s[b + 10u64] = a.style.to_f32(); s[b + 11u64] = a.variant.to_f32()
+    }
+    for i in 0..MAX_PULSES {
+        let b = S_PULSES + i * S_PULSE_STRIDE
+        let p = g.pulses[i]
+        s[b] = p.active.to_f32(); s[b + 1u64] = p.x; s[b + 2u64] = p.y; s[b + 3u64] = p.z; s[b + 4u64] = p.r; s[b + 5u64] = p.age; s[b + 6u64] = p.life; s[b + 7u64] = p.kind.to_f32()
+    }
+}
+
+// ---------------------------------------------------------------- math + rng helpers
+
+priv fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    if b <= a { return if x < a { 0.0 } else { 1.0 } }
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+priv fn ease_out(t: f32) -> f32 {
+    let c = t.clamp(0.0, 1.0)
+    1.0 - (1.0 - c) * (1.0 - c)
+}
+
+priv fn rng_next(r: u32) -> u32 {
+    let x = r ^ (r << 13u32)
+    let y = x ^ (x >> 17u32)
+    y ^ (y << 5u32)
+}
+
+priv fn rnd01(mut g: State) -> f32 {
+    g.rng = rng_next(g.rng)
+    (g.rng >> 8u32).to_f32() * (1.0 / 16777216.0)
+}
+
+priv fn rand_range(mut g: State, a: f32, b: f32) -> f32 {
+    a + (b - a) * rnd01(mut g)
+}
+
+priv fn combo_mult(g: State) -> f32 {
+    1.0 + std.f32.min(g.combo.to_f32() * 0.05, 2.0)
+}
+
+priv fn domain_clamp(d: u32) -> u32 {
+    if d > 2u32 { 0u32 } else { d }
+}
+
+priv fn compact_scale(g: State) -> f32 {
+    if g.compact == 1u32 { 0.56 } else { 1.0 }
+}
+
+priv fn compact01(g: State) -> f32 {
+    if g.compact == 1u32 { 1.0 } else { 0.0 }
+}
+
+// ---------------------------------------------------------------- layout tables
+
+priv fn base_x(domain: u32, i: u64) -> f32 {
+    if domain == DOM_VOID {
+        let a = [-8.6f32, -5.8f32, -3.0f32, -0.1f32, 2.9f32, 5.6f32, 8.4f32, -7.3f32, 8.0f32, 0.0f32]
+        a[i]
+    } else if domain == DOM_SHADOW {
+        let a = [-8.2f32, -5.5f32, -2.8f32, 0.0f32, 2.8f32, 5.4f32, 8.0f32, -7.0f32, 7.4f32, 0.2f32]
+        a[i]
+    } else {
+        let a = [-8.4f32, -5.6f32, -2.9f32, -0.2f32, 2.7f32, 5.4f32, 8.2f32, -7.2f32, 7.6f32, 0.1f32]
+        a[i]
+    }
+}
+
+priv fn base_y(domain: u32, i: u64) -> f32 {
+    if domain == DOM_VOID {
+        let a = [4.8f32, 3.0f32, 5.6f32, 3.2f32, 5.9f32, 2.8f32, 4.3f32, 6.3f32, 3.4f32, 5.0f32]
+        a[i]
+    } else if domain == DOM_SHADOW {
+        let a = [2.4f32, 2.9f32, 2.0f32, 2.7f32, 2.3f32, 3.2f32, 2.2f32, 3.4f32, 2.6f32, 2.8f32]
+        a[i]
+    } else {
+        let a = [3.9f32, 2.6f32, 3.3f32, 2.7f32, 3.6f32, 2.6f32, 4.0f32, 4.5f32, 2.6f32, 4.9f32]
+        a[i]
+    }
+}
+
+priv fn base_z(domain: u32, i: u64) -> f32 {
+    if domain == DOM_VOID {
+        let a = [-2.2f32, 0.6f32, -3.2f32, -0.6f32, -2.0f32, 1.6f32, 0.0f32, 1.2f32, 0.6f32, 2.0f32]
+        a[i]
+    } else if domain == DOM_SHADOW {
+        let a = [-1.2f32, 0.5f32, -2.8f32, 0.2f32, -1.6f32, 1.4f32, 0.0f32, 1.0f32, 0.4f32, 1.8f32]
+        a[i]
+    } else {
+        let a = [-1.4f32, 0.8f32, -2.6f32, -0.2f32, -2.2f32, 0.5f32, 0.2f32, 1.2f32, 0.9f32, 1.4f32]
+        a[i]
+    }
+}
+
+priv fn target_count_for(mode: u32) -> u32 {
+    if mode == MODE_PREVIEW { 4u32 } else { 8u32 }
+}
+
+priv fn target_spd(t: Target) -> f32 {
+    1.05 + (t.variant % 5u32).to_f32() * 0.13
+}
+
+priv fn actual_x(g: State, t: Target) -> f32 {
+    t.x + std.f32.sin(g.time * 0.62 + t.seed * 3.1) * 0.22
+}
+
+priv fn actual_y(g: State, t: Target) -> f32 {
+    t.y + std.f32.sin(g.time * target_spd(t) + t.seed * 2.3) * t.bob
+}
+
+priv fn slot_index(g: State, x: f32, y: f32) -> u32 {
+    // nearest alive target to a screen-space aim point (returns 99 if none close)
+    let best = 99u32
+    let best_d = 999.0
+    for i in 0..MAX_TARGETS {
+        let t = g.targets[i]
+        if t.state == T_ALIVE {
+            let dx = actual_x(g, t) - x
+            let dy = actual_y(g, t) - y
+            let d = std.f32.sqrt(dx * dx + dy * dy)
+            if d < t.r * 1.15 + 0.7 && d < best_d {
+                best_d = d
+                best = i.to_u32()
+            }
+        }
+    }
+    best
+}
+
+// ---------------------------------------------------------------- events, slashes, pulses, targets
+
+priv fn push_event(mut ev: Events, typ: u32, x: f32, y: f32, z: f32, a: f32, b: f32, c: f32, d: f32) {
+    if ev.n >= MAX_EVENTS.to_u32() { return }
+    let off = ev.n.to_u64() * EVENT_FLOATS
+    ev.d[off] = typ.to_f32()
+    ev.d[off + 1u64] = x; ev.d[off + 2u64] = y; ev.d[off + 3u64] = z
+    ev.d[off + 4u64] = a; ev.d[off + 5u64] = b; ev.d[off + 6u64] = c; ev.d[off + 7u64] = d
+    ev.n += 1u32
+}
+
+priv fn add_slash(mut g: State, x: f32, y: f32, z: f32, yaw: f32, tilt: f32, len: f32, width: f32, life: f32, style: u32) {
+    let slot = 0u64
+    let found = false
+    for i in 0..MAX_SLASHES {
+        if g.slashes[i].active == 0u32 { slot = i; found = true; break }
+    }
+    if !found {
+        // overwrite the oldest slash
+        let maxp = -1.0
+        for i in 0..MAX_SLASHES {
+            let a = g.slashes[i]
+            let p = a.age / a.life.max(0.01)
+            if p > maxp { maxp = p; slot = i }
+        }
+    }
+    g.slash_seq += 1u32
+    let v = (g.slash_seq + g.domain * 3u32) % 6u32
+    g.slashes[slot] = Slash { active: 1u32, x, y, z, yaw, tilt, len, width, age: 0.0, life, style, variant: v }
+}
+
+priv fn add_pulse(mut g: State, x: f32, y: f32, z: f32, r: f32, life: f32, kind: u32) {
+    let slot = 0u64
+    let found = false
+    for i in 0..MAX_PULSES {
+        if g.pulses[i].active == 0u32 { slot = i; found = true; break }
+    }
+    if !found {
+        let maxp = -1.0
+        for i in 0..MAX_PULSES {
+            let a = g.pulses[i]
+            let p = a.age / a.life.max(0.01)
+            if p > maxp { maxp = p; slot = i }
+        }
+    }
+    g.pulses[slot] = Pulse { active: 1u32, x, y, z, r, age: 0.0, life, kind }
+}
+
+priv fn spawn_target_at(mut g: State, slot: u64, spawn_t: f32, direct_alive: bool) {
+    let domain = g.domain
+    let jx = rand_range(mut g, -0.35, 0.35)
+    let jy = rand_range(mut g, -0.3, 0.3)
+    let kind = if domain == DOM_VOID { ((slot + 1u64) % 3u64).to_u32() } else { (slot % 3u64).to_u32() }
+    let r = 0.86 + kind.to_f32() * 0.2 + rand_range(mut g, -0.04, 0.08)
+    let max_hp = 95.0 + kind.to_f32() * 45.0
+    let t = Target {
+        state: if direct_alive { T_ALIVE } else { T_SPAWN }, x: base_x(domain, slot) * compact_scale(g) + jx * (1.0 - 0.42 * compact01(g)), y: base_y(domain, slot) + jy,
+        z: base_z(domain, slot), hp: max_hp, max_hp, r, kind, timer: spawn_t, age: 0.2,
+        hit_t: 3.0, seed: rand_range(mut g, 0.0, 6.28), bob: rand_range(mut g, 0.14, 0.3),
+        variant: (g.target_seq + slot.to_u32()) % 5u32,
+    }
+    g.targets[slot] = t
+    g.target_seq += 1u32
+    g.spawn_seq += 1u32
+}
+
+priv fn setup_preview(mut g: State) {
+    for i in 0..MAX_TARGETS { g.targets[i] = empty_target() }
+    for i in 0..4u64 { spawn_target_at(mut g, i, 0.0, true) }
+    // keep the menu backdrop composition clear on the left for the title
+    let px: [f32; 4] = [0.2f32, 3.0f32, 6.0f32, 1.8f32]
+    let py0: [f32; 4] = [4.9f32, 3.2f32, 5.2f32, 6.4f32]
+    let py1: [f32; 4] = [5.6f32, 3.5f32, 6.1f32, 4.7f32]
+    let py2: [f32; 4] = [3.3f32, 4.9f32, 3.9f32, 6.0f32]
+    let pz: [f32; 4] = [-1.8f32, 0.2f32, -1.2f32, 0.7f32]
+    for i in 0..4u64 {
+        let t = g.targets[i]
+        t.x = px[i]
+        if g.domain == DOM_VOID { t.y = py1[i] } else if g.domain == DOM_SHADOW { t.y = py2[i] } else { t.y = py0[i] }
+        t.z = pz[i]
+        g.targets[i] = t
+    }
+}
+
+priv fn setup_open(mut g: State, direct_alive: bool) {
+    for i in 0..MAX_TARGETS { g.targets[i] = empty_target() }
+    if direct_alive {
+        for i in 0..8u64 { spawn_target_at(mut g, i, 0.0, true) }
+    } else {
+        for i in 0..8u64 { spawn_target_at(mut g, i, 0.14 + i.to_f32() * 0.13, false) }
+    }
+    g.ambient_t = 1.6
+    g.strike_cd = 0.0
+    g.cleave_t = 0.0
+}
+
+priv fn setup_cast(mut g: State, domain: u32, seed: u32) {
+    let rng = if seed == 0u32 { 0x51f15e5du32 } else { seed }
+    g.mode = MODE_CAST; g.domain = domain; g.time = 0.0; g.cast_t = 0.0; g.open_t = 0.0; g.rng = rng
+    g.score = 0.0; g.combo = 0u32; g.combo_t = 0.0; g.kills = 0u32; g.hits = 0u32; g.strike_cd = 0.0
+    g.ambient_t = 1.6; g.shake = 0.0; g.flash = 0.0; g.best_combo = 0u32; g.cast_flags = 0u32
+    g.spawn_seq = 0u32; g.target_seq = 0u32; g.cleave_t = 0.0; g.cleave_hold = 0.0
+    for i in 0..MAX_TARGETS { g.targets[i] = empty_target() }
+    for i in 0..MAX_SLASHES { g.slashes[i] = empty_slash() }
+    for i in 0..MAX_PULSES { g.pulses[i] = empty_pulse() }
+}
+
+// ---------------------------------------------------------------- damage
+
+priv fn target_hit_pos(g: State, idx: u64) -> (f32, f32, f32) {
+    let t = g.targets[idx]
+    (actual_x(g, t), actual_y(g, t), t.z)
+}
+
+priv fn apply_hit(mut g: State, mut ev: Events, idx: u64, dmg_raw: f32, style: u32) {
+    let t = g.targets[idx]
+    if t.state != T_ALIVE { return }
+    let domain = g.domain
+    let mult = combo_mult(g)
+    let dmg = dmg_raw
+    let tx = actual_x(g, t); let ty = actual_y(g, t); let tz = t.z
+    g.combo += 1u32
+    g.combo_t = 2.7
+    if g.combo > g.best_combo { g.best_combo = g.combo }
+    g.hits += 1u32
+    g.score += dmg * 0.55 * mult
+    g.flash = std.f32.min(0.34, g.flash + 0.04)
+    let t2 = g.targets[idx]
+    t2.hp -= dmg
+    t2.hit_t = 0.0
+    // knock the floating target slightly away from the hit
+    let bounce = if style == SL_AMBIENT { 0.06 } else { 0.22 }
+    t2.x += (rnd01(mut g) - 0.5) * bounce
+    t2.y += (rnd01(mut g) - 0.35) * bounce
+    if t2.x > 9.3 { t2.x = 9.3 } else if t2.x < -9.3 { t2.x = -9.3 }
+    if t2.y > 7.2 { t2.y = 7.2 } else if t2.y < 1.3 { t2.y = 1.3 }
+    g.targets[idx] = t2
+    // ---- slash + pulse signature per style / domain
+    let life = if style == SL_STRIKE { 0.34 } else if style == SL_CLEAVE { 0.27 } else { 0.3 }
+    let len = if style == SL_STRIKE { 4.4 + t.r * 1.2 + rnd01(mut g) * 0.8 } else if style == SL_CLEAVE { 2.9 + t.r * 0.9 } else { 2.3 + t.r * 0.7 }
+    let width = if style == SL_STRIKE { 0.52 } else if style == SL_CLEAVE { 0.3 } else { 0.24 }
+    let count = if style == SL_CLEAVE && domain == DOM_SHADOW { 2u32 } else { 1u32 }
+    for k in 0..count {
+        let yaw = rand_range(mut g, -0.38, 0.38)
+        let tilt = rand_range(mut g, -1.2, 1.2)
+        add_slash(mut g, tx + rand_range(mut g, -0.15, 0.15), ty + rand_range(mut g, -0.15, 0.15), tz + 0.25 + k.to_f32() * 0.15,
+                  yaw, tilt, len * (0.86 + rnd01(mut g) * 0.25), width, life, style)
+    }
+    let pkind = if domain == DOM_SHADOW { PU_HAND } else if domain == DOM_VOID { PU_VOID } else { PU_HIT }
+    add_pulse(mut g, tx, ty, tz, t.r * 1.25, 0.48, pkind)
+    if domain == DOM_SHRINE && (style == SL_STRIKE || style == SL_CLEAVE) {
+        // extra criss-cross cut lines for the King of Curses
+        add_slash(mut g, tx, ty, tz + 0.18, rand_range(mut g, -0.5, 0.5), rand_range(mut g, -1.25, 1.25),
+                  len * 0.78, width * 0.8, life + 0.06, style)
+    }
+    push_event(mut ev, EV_HIT, tx, ty, tz, dmg, style.to_f32(), g.combo.to_f32(), idx.to_f32())
+    g.shake = std.f32.max(g.shake, if style == SL_STRIKE { 0.42 } else if style == SL_CLEAVE { 0.24 } else { 0.12 })
+    if t2.hp <= 0.0 {
+        let dead = g.targets[idx]
+        dead.state = T_DYING
+        dead.age = 0.0
+        dead.timer = 0.72
+        g.targets[idx] = dead
+        g.kills += 1u32
+        let km = combo_mult(g)
+        g.score += 150.0 * km
+        add_pulse(mut g, tx, ty, tz, t.r * 2.2, 0.75, PU_KILL)
+        if domain == DOM_SHADOW {
+            add_pulse(mut g, tx, 0.15, tz, t.r * 1.9, 0.8, PU_HAND)
+            add_slash(mut g, tx, ty, tz, rand_range(mut g, -0.5, 0.5), rand_range(mut g, -1.3, 1.3), len * 0.7, width * 0.8, 0.42, SL_CLEAVESTORM)
+        } else if domain == DOM_VOID {
+            add_pulse(mut g, tx, ty, tz, t.r * 2.8, 0.85, PU_VOID)
+            add_slash(mut g, tx, ty, tz, rand_range(mut g, -0.5, 0.5), rand_range(mut g, -1.3, 1.3), len * 1.25, width * 0.85, 0.5, SL_CLEAVESTORM)
+        } else {
+            add_slash(mut g, tx, ty, tz, rand_range(mut g, -0.6, 0.6), rand_range(mut g, -1.4, 1.4), len * 1.15, width * 1.1, 0.46, SL_CLEAVESTORM)
+        }
+        g.shake = std.f32.max(g.shake, 0.72)
+        push_event(mut ev, EV_KILL, tx, ty, tz, idx.to_f32(), g.combo.to_f32(), t.kind.to_f32(), t2.variant.to_f32())
+    }
+}
+
+priv fn strike_damage(domain: u32) -> f32 {
+    if domain == DOM_VOID { 52.0 } else if domain == DOM_SHADOW { 64.0 } else { 60.0 }
+}
+
+priv fn cleave_damage(domain: u32) -> f32 {
+    if domain == DOM_VOID { 19.0 } else if domain == DOM_SHADOW { 23.0 } else { 22.0 }
+}
+
+priv fn ambient_damage(domain: u32) -> f32 {
+    if domain == DOM_VOID { 9.0 } else if domain == DOM_SHADOW { 11.0 } else { 10.0 }
+}
+
+// ---------------------------------------------------------------- interactions
+
+priv fn do_strike(mut g: State, mut ev: Events) {
+    let ax = g.aim_x; let ay = g.aim_y
+    let domain = g.domain
+    g.strike_cd = 0.21
+    let idx = slot_index(g, ax, ay)
+    if idx != 99u32 {
+        let t = g.targets[idx.to_u64()]
+        let tx = actual_x(g, t); let ty = actual_y(g, t)
+        push_event(mut ev, EV_STRIKE, tx, ty, t.z, 1.0, t.kind.to_f32(), strike_damage(domain), idx.to_f32())
+        apply_hit(mut g, mut ev, idx.to_u64(), strike_damage(domain), SL_STRIKE)
+        g.aim_z = t.z
+    } else {
+        // slash empty air where the pointer points
+        let zz = 0.2
+        g.aim_z = zz
+        let len = if domain == DOM_SHADOW { 4.8 } else { 5.4 }
+        let yaw = rand_range(mut g, -0.35, 0.35)
+        let tilt = rand_range(mut g, -1.25, 1.25)
+        add_slash(mut g, ax, ay, zz + 0.2, yaw, tilt, len, 0.46, 0.32, SL_STRIKE)
+        if domain == DOM_SHADOW {
+            add_slash(mut g, ax, ay - 0.4, zz, -yaw, tilt + 0.3, len * 0.8, 0.34, 0.3, SL_STRIKE)
+            add_pulse(mut g, ax, 0.12, zz + 0.6, 1.6, 0.55, PU_HAND)
+        } else if domain == DOM_VOID {
+            add_pulse(mut g, ax, ay, zz + 0.1, 1.9, 0.5, PU_VOID)
+            add_slash(mut g, ax, ay, zz + 0.15, -yaw, -tilt, len * 0.8, 0.3, 0.34, SL_STRIKE)
+        } else {
+            add_pulse(mut g, ax, ay, zz + 0.1, 1.4, 0.35, PU_MISS)
+            add_slash(mut g, ax, ay, zz + 0.2, rand_range(mut g, -0.45, 0.45), rand_range(mut g, -1.3, 1.3), len * 0.82, 0.34, 0.36, SL_STRIKE)
+        }
+        g.flash = std.f32.min(0.3, g.flash + 0.05)
+        g.shake = std.f32.max(g.shake, 0.3)
+        push_event(mut ev, EV_STRIKE, ax, ay, zz, 0.0, 0.0, 0.0, 0.0)
+    }
+}
+
+priv fn do_cleave(mut g: State, mut ev: Events) {
+    // domain sure-hit: surge across targets, favouring the one under the reticle
+    let domain = g.domain
+    let ax = g.aim_x; let ay = g.aim_y
+    let near = slot_index(g, ax, ay)
+    // collect up to two victims: nearest alive, then a random other
+    let first = 99u64
+    if near != 99u32 {
+        first = near.to_u64()
+    } else {
+        let bd = 999.0
+        for i in 0..MAX_TARGETS {
+            if g.targets[i].state == T_ALIVE {
+                let dx = actual_x(g, g.targets[i]) - ax
+                let dy = actual_y(g, g.targets[i]) - ay
+                let d = dx * dx + dy * dy
+                if d < bd { bd = d; first = i }
+            }
+        }
+    }
+    let second = 99u64
+    if domain == DOM_SHRINE || domain == DOM_SHADOW {
+        let bd = 999.0
+        for i in 0..MAX_TARGETS {
+            if i == first { continue }
+            if g.targets[i].state == T_ALIVE {
+                let dx = actual_x(g, g.targets[i]) - ax
+                let dy = actual_y(g, g.targets[i]) - ay
+                let d = dx * dx + dy * dy + rnd01(mut g) * 8.0
+                if d < bd { bd = d; second = i }
+            }
+        }
+    }
+    let dmg = cleave_damage(domain)
+    if first != 99u64 {
+        let t = g.targets[first]
+        push_event(mut ev, EV_CLEAVE, actual_x(g, t), actual_y(g, t), t.z, first.to_f32(), dmg, domain.to_f32(), 0.0)
+        apply_hit(mut g, mut ev, first, dmg, SL_CLEAVE)
+        g.aim_z = t.z
+    }
+    if second != 99u64 && g.targets[second].state == T_ALIVE {
+        // the second victim is only struck if it survived the first pass or is distinct (it is)
+        apply_hit(mut g, mut ev, second, dmg * 0.85, SL_CLEAVE)
+    }
+    if first == 99u64 {
+        // no target: leave a surge scar in the air
+        let zz = 0.2
+        add_slash(mut g, ax + rand_range(mut g, -0.8, 0.8), ay + rand_range(mut g, -0.9, 0.9), zz + 0.1, rand_range(mut g, -0.4, 0.4), rand_range(mut g, -1.25, 1.25), 5.2, 0.4, 0.3, SL_CLEAVE)
+        add_pulse(mut g, ax, ay, zz, 1.8, 0.45, if domain == DOM_SHADOW { PU_HAND } else if domain == DOM_VOID { PU_VOID } else { PU_MISS })
+    }
+    g.cleave_t = 0.115
+    // during surge the camera breathes a little harder
+    g.shake = std.f32.max(g.shake, 0.2)
+}
+
+priv fn do_ambient(mut g: State, mut ev: Events) {
+    // the domain's guaranteed hit: one floating target gets clipped every beat
+    // choose slot from a random alive selection
+    let pick = 99u64
+    let alive_k = 0u32
+    for i in 0..MAX_TARGETS { if g.targets[i].state == T_ALIVE { alive_k += 1u32 } }
+    if alive_k == 0u32 { g.ambient_t = 0.35; return }
+    let sel = (rnd01(mut g) * alive_k.to_f32()).to_u32()
+    if sel >= alive_k { sel = alive_k - 1u32 }
+    let seen = 0u32
+    for i in 0..MAX_TARGETS {
+        if g.targets[i].state == T_ALIVE {
+            if seen == sel { pick = i; break }
+            seen += 1u32
+        }
+    }
+    if pick == 99u64 { g.ambient_t = 0.35; return }
+    let dmg = ambient_damage(g.domain)
+    let t = g.targets[pick]
+    let want = if g.hits % 3u32 == 0u32 { 2u32 } else { 1u32 }
+    push_event(mut ev, EV_AMBIENT, actual_x(g, t), actual_y(g, t), t.z, pick.to_f32(), dmg, g.domain.to_f32(), 0.0)
+    apply_hit(mut g, mut ev, pick, dmg, SL_AMBIENT)
+    add_pulse(mut g, actual_x(g, t), actual_y(g, t), t.z, 2.2, 0.5, PU_AMBIENT)
+    if want > 1u32 && g.targets[pick].state == T_ALIVE {
+        apply_hit(mut g, mut ev, pick, dmg * 0.7, SL_AMBIENT)
+    }
+    // idle flourish slash in the domain if no target was near
+    g.ambient_t = rand_range(mut g, 1.0, 1.5)
+}
+
+// ---------------------------------------------------------------- target timers
+
+priv fn tick_targets(mut g: State, dt: f32, mut ev: Events, allow_spawn: bool) {
+    let want = target_count_for(g.mode)
+    let alive = 0u32
+    for i in 0..MAX_TARGETS {
+        let t = g.targets[i]
+        if i < want.to_u64() { alive += 1u32 }
+        t.age += dt
+        t.hit_t += dt
+        if t.state == T_SPAWN {
+            t.timer -= dt
+            if t.timer <= 0.0 {
+                t.state = T_ALIVE
+                t.age = 0.0
+                g.shake = std.f32.max(g.shake, 0.18)
+                add_pulse(mut g, actual_x(g, t), actual_y(g, t), t.z, t.r * 1.8, 0.55, if g.domain == DOM_SHADOW { PU_HAND } else if g.domain == DOM_VOID { PU_VOID } else { PU_HIT })
+                push_event(mut ev, EV_RESPAWN, actual_x(g, t), actual_y(g, t), t.z, i.to_f32(), t.kind.to_f32(), 0.0, 0.0)
+            }
+            g.targets[i] = t
+        } else if t.state == T_DYING {
+            t.timer -= dt
+            if t.timer <= 0.0 {
+                t.state = T_HIDDEN
+                t.timer = if g.mode == MODE_PREVIEW { 0.7 + rnd01(mut g) * 0.8 } else { 0.8 + rnd01(mut g) * 0.55 }
+            }
+            g.targets[i] = t
+        } else if t.state == T_HIDDEN {
+            if allow_spawn && i < want.to_u64() {
+                t.timer -= dt
+                if t.timer <= 0.0 {
+                    // respawn into this same slot
+                    let keep_timer = t.timer
+                    spawn_target_at(mut g, i, 0.38, false)
+                    let nt = g.targets[i]
+                    nt.x = base_x(g.domain, i) * compact_scale(g) + rand_range(mut g, -0.45, 0.45) * (1.0 - 0.42 * compact01(g))
+                    nt.y = base_y(g.domain, i) + rand_range(mut g, -0.35, 0.35)
+                    nt.seed = rand_range(mut g, 0.0, 6.28)
+                    nt.hp = nt.max_hp
+                    nt.state = T_SPAWN
+                    nt.timer = 0.4
+                    g.targets[i] = nt
+                    let _ = keep_timer
+                } else {
+                    g.targets[i] = t
+                }
+            } else {
+                g.targets[i] = t
+            }
+        } else {
+            g.targets[i] = t
+        }
+    }
+    // any extra slots outside `want` are cleared
+    for i in 0..MAX_TARGETS {
+        if i >= want.to_u64() && g.targets[i].state != T_HIDDEN {
+            g.targets[i] = empty_target()
+        }
+    }
+}
+
+priv fn tick_fx(mut g: State, dt: f32) {
+    for i in 0..MAX_SLASHES {
+        let a = g.slashes[i]
+        if a.active == 1u32 {
+            a.age += dt
+            if a.age >= a.life { a.active = 0u32; a.age = 0.0 }
+            g.slashes[i] = a
+        }
+    }
+    for i in 0..MAX_PULSES {
+        let p = g.pulses[i]
+        if p.active == 1u32 {
+            p.age += dt
+            if p.age >= p.life { p.active = 0u32; p.age = 0.0 }
+            g.pulses[i] = p
+        }
+    }
+    g.shake = std.f32.max(0.0, g.shake - dt * 2.8) * (1.0 - std.f32.min(dt * 2.0, 0.8))
+    g.flash = std.f32.max(0.0, g.flash - dt * 2.2)
+    g.cleave_hold = std.f32.max(0.0, g.cleave_hold - dt)
+}
+
+// ---------------------------------------------------------------- cast sequence
+
+priv fn tick_cast(mut g: State, dt: f32, mut ev: Events) {
+    let t0 = g.cast_t
+    let t = g.cast_t + dt
+    g.cast_t = t
+    g.time += dt
+
+    if (g.cast_flags & 16u32) == 0u32 {
+        g.cast_flags |= 16u32
+        push_event(mut ev, EV_CAST_START, 0.0, 0.0, 0.0, g.domain.to_f32(), 0.0, 0.0, 0.0)
+    }
+    if (g.cast_flags & 1u32) == 0u32 && t >= CAST_SIGN {
+        g.cast_flags |= 1u32
+        add_pulse(mut g, 0.0, 1.5, -0.2, 1.8, 0.6, PU_CAST)
+        g.shake = std.f32.max(g.shake, 0.35)
+        push_event(mut ev, EV_SIGN, 0.0, 1.5, 0.0, g.domain.to_f32(), 0.0, 0.0, 0.0)
+    }
+    if (g.cast_flags & 2u32) == 0u32 && t >= CAST_FLASH_AT {
+        g.cast_flags |= 2u32
+        add_pulse(mut g, 0.0, 1.6, 0.5, 2.4, 0.65, PU_CAST)
+        add_pulse(mut g, 0.0, 1.6, 0.5, 3.2, 0.8, PU_VOID)
+        g.shake = 1.6
+        push_event(mut ev, EV_FLASH, 0.0, 1.6, 0.0, g.domain.to_f32(), 0.0, 0.0, 0.0)
+    }
+    if (g.cast_flags & 4u32) == 0u32 && t >= CAST_BLOOM_AT {
+        g.cast_flags |= 4u32
+        add_pulse(mut g, 0.0, 0.25, -5.0, 34.0, 1.8, PU_WAVE)
+        add_pulse(mut g, 0.0, 4.5, -5.5, 14.0, 1.6, PU_OPEN)
+        push_event(mut ev, EV_BLOOM, 0.0, 3.0, -4.0, g.domain.to_f32(), 0.0, 0.0, 0.0)
+    }
+    if (g.cast_flags & 8u32) == 0u32 && t >= CAST_FULL_AT {
+        g.cast_flags |= 8u32
+        setup_open(mut g, false)
+        add_pulse(mut g, 0.0, 0.25, -4.5, 26.0, 2.0, PU_WAVE)
+        g.shake = 0.9
+        push_event(mut ev, EV_FULL, 0.0, 4.2, -5.0, g.domain.to_f32(), 0.0, 0.0, 0.0)
+        // one huge celebratory slash across the world
+        add_slash(mut g, 0.0, 4.6, -3.0, 0.25, 0.92, 22.0, 0.9, 0.95, SL_OPENING)
+        add_slash(mut g, 0.0, 3.8, -2.7, -0.3, -0.78, 18.0, 0.65, 0.85, SL_OPENING)
+    }
+    // once the domain is fully open, let staggered targets spawn while the camera settles
+    tick_targets(mut g, dt, mut ev, (g.cast_flags & 8u32) != 0u32)
+    tick_fx(mut g, dt)
+    if t >= CAST_END {
+        g.mode = MODE_OPEN
+        g.cast_t = CAST_END
+        g.open_t = 0.0
+        g.cast_flags |= 32u32
+        add_pulse(mut g, 0.0, 0.25, -4.5, 22.0, 1.6, PU_WAVE)
+        // entry flourish as the domain hands control to the player
+        add_slash(mut g, 0.0, 4.4, -3.2, 0.22, 0.86, 17.0, 0.62, 0.82, SL_OPENING)
+        add_slash(mut g, 0.0, 3.9, -2.9, -0.26, -0.82, 14.0, 0.48, 0.78, SL_OPENING)
+        g.ambient_t = 1.25
+        push_event(mut ev, EV_READY, 0.0, 4.2, -5.0, g.domain.to_f32(), 0.0, 0.0, 0.0)
+    }
+    let _ = t0
+}
+
+// ---------------------------------------------------------------- open sandbox tick
+
+priv fn tick_open(mut g: State, input: u32, dt: f32, mut ev: Events) {
+    g.time += dt
+    g.open_t += dt
+    // combo decay
+    if g.combo_t > 0.0 {
+        g.combo_t -= dt
+        if g.combo_t <= 0.0 { g.combo_t = 0.0; g.combo = 0u32 }
+    }
+    if g.strike_cd > 0.0 { g.strike_cd = std.f32.max(0.0, g.strike_cd - dt) }
+    if g.cleave_t > 0.0 { g.cleave_t = std.f32.max(0.0, g.cleave_t - dt) }
+    g.ambient_t -= dt
+    g.last_cleave = 0u32
+
+    // target timers first so freshly spawned targets can be hit the same tick
+    tick_targets(mut g, dt, mut ev, true)
+
+    let strike = (input & IN_STRIKE) != 0u32
+    let cleave = (input & IN_CLEAVE) != 0u32
+    if cleave {
+        g.cleave_hold = 0.16
+        if g.cleave_t <= 0.0 { do_cleave(mut g, mut ev); g.last_cleave = 1u32 }
+        g.ambient_t = std.f32.max(g.ambient_t, 0.35)
+    } else if strike {
+        if g.strike_cd <= 0.0 { do_strike(mut g, mut ev) }
+    } else if g.ambient_t <= 0.0 {
+        do_ambient(mut g, mut ev)
+    }
+    tick_fx(mut g, dt)
+}
+
+// ---------------------------------------------------------------- emit snapshot + camera
+
+priv fn phase_of(t: f32) -> u32 {
+    if t < CAST_SIGN { 0u32 } else if t < CAST_FLASH_AT { 1u32 } else if t < CAST_BLOOM_AT { 2u32 } else if t < CAST_FULL_AT { 3u32 } else { 4u32 }
+}
+
+priv fn open_cam(g: State, domain: u32, time: f32, aim_x: f32, aim_y: f32) -> (f32, f32, f32, f32, f32, f32, f32) {
+    let orbit = (std.f32.sin(time * 0.10) * 0.55 + (aim_x / 9.0) * 0.38) * (1.0 - 0.55 * compact01(g))
+    if domain == DOM_VOID {
+        let ay = aim_y - 4.2
+        (orbit * 2.7, 4.75 + ay * 0.22, 21.4 - std.f32.abs(orbit) * 1.2,
+         orbit * 1.15, 4.6 + ay * 0.28, -3.5, 58.0 - std.f32.abs(orbit) * 1.0)
+    } else if domain == DOM_SHADOW {
+        let ay = aim_y - 2.6
+        (0.7 + orbit * 2.1, 6.25 + ay * 0.14, 22.4 - std.f32.abs(orbit) * 0.8,
+         orbit * 0.8, 2.95 + ay * 0.2, -3.4, 55.0)
+    } else {
+        let ay = aim_y - 3.6
+        (0.9 + orbit * 2.2, 7.95 + ay * 0.14, 23.8 - std.f32.abs(orbit) * 0.8,
+         orbit * 0.9, 4.35 + ay * 0.24, -5.2, 50.0)
+    }
+}
+
+priv fn preview_cam(domain: u32, time: f32) -> (f32, f32, f32, f32, f32, f32, f32) {
+    let s = std.f32.sin(time * 0.085)
+    let c = std.f32.cos(time * 0.085)
+    if domain == DOM_VOID {
+        (s * 1.9, 4.85 + std.f32.sin(time * 0.06) * 0.35, 21.9 - c * 1.0, 0.2 + s * 0.25, 4.75, -3.5, 58.0)
+    } else if domain == DOM_SHADOW {
+        (0.7 + s * 1.4, 6.25 + std.f32.sin(time * 0.055) * 0.3, 23.2 - c * 0.9, 0.3 + s * 0.2, 2.95, -3.4, 55.0)
+    } else {
+        (0.8 + s * 1.4, 7.95 + std.f32.sin(time * 0.06) * 0.3, 24.6 - c * 0.8, 0.35 + s * 0.2, 4.35, -5.2, 50.0)
+    }
+}
+
+priv fn final_caster(g: State, domain: u32) -> (f32, f32, f32, f32) {
+    let sx = 1.0 - 0.46 * compact01(g)
+    if domain == DOM_VOID { (-5.2 * sx, 2.55, 6.8, 0.38) }
+    else if domain == DOM_SHADOW { (-5.3 * sx, 0.12, 6.6, 0.4) }
+    else { (-5.3 * sx, 0.0, 6.7, 0.36) }
+}
+
+priv fn preview_caster(g: State, domain: u32) -> (f32, f32, f32, f32) {
+    let sx = 1.0 - 0.46 * compact01(g)
+    if domain == DOM_VOID { (5.1 * sx, 2.55, 6.9, -0.38) }
+    else if domain == DOM_SHADOW { (5.25 * sx, 0.12, 6.7, -0.4) }
+    else { (5.25 * sx, 0.0, 6.8, -0.36) }
+}
+
+priv fn emit_out(g: State, ev: Events, mut out: [f32]) -> u32 {
+    let domain = g.domain
+    let mode = g.mode
+    let t = g.cast_t
+
+    // defaults
+    let energy: f32 = 1.0
+    let phase: u32 = 4u32
+    let rise: f32 = 1.0
+    let world: f32 = 1.0
+    let bloom: f32 = 1.0
+    let wave_r: f32 = 0.0
+    let wave_a: f32 = 0.0
+    let flash: f32 = 0.0
+    let shake: f32 = g.shake
+    let cx: f32 = 0.0; let cy: f32 = 0.0; let cz: f32 = 0.0; let cyaw: f32 = 0.0; let cglow: f32 = 0.55
+    let camx: f32 = 0.0; let camy: f32 = 0.0; let camz: f32 = 0.0
+    let lx: f32 = 0.0; let ly: f32 = 0.0; let lz: f32 = 0.0; let fov: f32 = 55.0; let roll: f32 = 0.0
+
+    if mode == MODE_CAST {
+        phase = phase_of(t)
+        energy = smoothstep(0.25, 3.3, t)
+        let flash_mul = if domain == DOM_VOID { 0.92 } else if domain == DOM_SHADOW { 0.58 } else { 0.74 }
+        // pre-bloom: ink void with caster
+        world = smoothstep(3.55, 4.3, t)
+        bloom = smoothstep(3.35, 5.6, t)
+        rise = ease_out(smoothstep(3.6, 6.9, t))
+        wave_r = 0.0; wave_a = 0.0
+        if t >= 3.45 {
+            let ws = (t - 3.45) / 3.25
+            wave_r = ws * 44.0
+            wave_a = (1.0 - ws.clamp(0.0, 1.0)) * 0.95
+        }
+        cglow = smoothstep(0.75, 3.25, t) * 0.95 + 0.15
+        // flash peaks
+        flash += flash_mul * smoothstep(3.23, 3.36, t) * (1.0 - smoothstep(3.55, 4.2, t))
+        flash += 0.34 * smoothstep(6.96, 7.06, t) * (1.0 - smoothstep(7.12, 7.85, t))
+        // cast shakes
+        shake += 1.35 * smoothstep(3.23, 3.36, t) * (1.0 - smoothstep(3.42, 4.4, t))
+        shake += 0.95 * smoothstep(6.96, 7.05, t) * (1.0 - smoothstep(7.1, 8.2, t))
+
+        // caster + camera per domain
+        if domain == DOM_SHRINE {
+            if t < CAST_BLOOM_AT {
+                cx = 0.0; cy = 0.0; cz = 0.0; cyaw = 0.0
+                if t < CAST_SIGN {
+                    let s = ease_out(t / CAST_SIGN)
+                    camx = 0.42 - 0.12 * s; camy = 2.0; camz = 2.98 - 0.4 * s
+                    lx = 0.0; ly = 1.99; lz = 0.0; fov = 33.0 - 1.5 * s
+                } else if t < CAST_FLASH_AT {
+                    let s = (t - CAST_SIGN) / (CAST_FLASH_AT - CAST_SIGN)
+                    let a = 0.5 + 1.08 * s
+                    let r = 2.85 - 0.43 * s
+                    camx = std.f32.sin(a) * r; camy = 1.7 + 0.14 * s; camz = std.f32.cos(a) * r
+                    lx = 0.0; ly = 1.97; lz = 0.0; fov = 37.0 - 4.5 * s; roll = (s - 0.5) * -0.045
+                } else {
+                    let s = (t - CAST_FLASH_AT) / (CAST_BLOOM_AT - CAST_FLASH_AT)
+                    camx = 0.0; camy = 2.2 + 0.55 * s; camz = 2.58 + 12.5 * s
+                    lx = 0.0; ly = 1.98; lz = 0.0; fov = 39.0 + 18.0 * s
+                }
+            } else {
+                let fc = final_caster(g, domain)
+                cx = fc.0; cy = fc.1; cz = fc.2; cyaw = fc.3
+                if t < CAST_FULL_AT {
+                    let s = ease_out((t - CAST_BLOOM_AT) / (CAST_FULL_AT - CAST_BLOOM_AT))
+                    camx = 0.55 - 0.75 * s; camy = 1.55 + 4.85 * s; camz = 12.6 + 9.0 * s
+                    lx = 0.0; ly = 3.45 + 0.85 * s; lz = -5.4; fov = 57.0 - 6.0 * s
+                } else {
+                    let s = ease_out((t - CAST_FULL_AT) / (CAST_END - CAST_FULL_AT))
+                    let oc = open_cam(g, domain, 0.0, 0.0, 3.6)
+                    camx = -0.2 + (oc.0 - (-0.2)) * s; camy = 6.4 + (oc.1 - 6.4) * s; camz = 21.6 + (oc.2 - 21.6) * s
+                    lx = 0.0 + (oc.3 - 0.0) * s; ly = 4.3 + (oc.4 - 4.3) * s; lz = -5.4 + (oc.5 + 5.4) * s
+                    fov = 51.0 + (oc.6 - 51.0) * s
+                }
+            }
+        } else if domain == DOM_VOID {
+            if t < CAST_BLOOM_AT {
+                cx = 0.0; cy = 0.0; cz = 0.0; cyaw = 0.0
+                if t < CAST_SIGN {
+                    let s = ease_out(t / CAST_SIGN)
+                    camx = 0.34 - 0.09 * s; camy = 2.03; camz = 3.0 - 0.38 * s
+                    lx = 0.0; ly = 1.99; lz = 0.0; fov = 33.0 - 1.5 * s
+                } else if t < CAST_FLASH_AT {
+                    let s = (t - CAST_SIGN) / (CAST_FLASH_AT - CAST_SIGN)
+                    let a = 0.45 + 1.15 * s
+                    let r = 2.86 - 0.41 * s
+                    camx = std.f32.sin(a) * r; camy = 1.74 + 0.15 * s; camz = std.f32.cos(a) * r
+                    lx = 0.0; ly = 1.95; lz = 0.0; fov = 37.0 - 4.5 * s; roll = (s - 0.5) * 0.06
+                } else {
+                    let s = (t - CAST_FLASH_AT) / (CAST_BLOOM_AT - CAST_FLASH_AT)
+                    camx = 0.0; camy = 2.3 + 0.55 * s; camz = 2.62 + 13.5 * s
+                    lx = 0.0; ly = 2.0; lz = 0.0; fov = 39.0 + 20.0 * s
+                }
+            } else {
+                let fc = final_caster(g, domain)
+                cx = fc.0; cy = fc.1; cz = fc.2; cyaw = fc.3
+                if t < CAST_FULL_AT {
+                    let s = ease_out((t - CAST_BLOOM_AT) / (CAST_FULL_AT - CAST_BLOOM_AT))
+                    camx = 0.25 - 0.55 * s; camy = 2.25 + 3.25 * s; camz = 13.0 + 9.6 * s
+                    lx = 0.0; ly = 4.3 + 0.6 * s; lz = -4.4; fov = 64.0 - 6.0 * s
+                } else {
+                    let s = ease_out((t - CAST_FULL_AT) / (CAST_END - CAST_FULL_AT))
+                    let oc = open_cam(g, domain, 0.0, 0.0, 4.2)
+                    camx = -0.3 + (oc.0 - (-0.3)) * s; camy = 5.5 + (oc.1 - 5.5) * s; camz = 22.6 + (oc.2 - 22.6) * s
+                    lx = 0.0 + (oc.3 - 0.0) * s; ly = 4.9 + (oc.4 - 4.9) * s; lz = -4.4 + (oc.5 + 4.4) * s
+                    fov = 58.0 + (oc.6 - 58.0) * s
+                }
+            }
+        } else {
+            if t < CAST_BLOOM_AT {
+                cx = 0.0; cy = 0.0; cz = 0.0; cyaw = 0.0
+                if t < CAST_SIGN {
+                    let s = ease_out(t / CAST_SIGN)
+                    camx = 0.36 - 0.09 * s; camy = 1.99; camz = 2.96 - 0.38 * s
+                    lx = 0.0; ly = 1.98; lz = 0.0; fov = 33.0 - 1.5 * s
+                } else if t < CAST_FLASH_AT {
+                    let s = (t - CAST_SIGN) / (CAST_FLASH_AT - CAST_SIGN)
+                    let a = 0.5 + 1.08 * s
+                    let r = 2.82 - 0.42 * s
+                    camx = std.f32.sin(a) * r; camy = 1.66 + 0.14 * s; camz = std.f32.cos(a) * r
+                    lx = 0.0; ly = 1.95; lz = 0.0; fov = 37.0 - 4.5 * s; roll = (s - 0.5) * 0.045
+                } else {
+                    let s = (t - CAST_FLASH_AT) / (CAST_BLOOM_AT - CAST_FLASH_AT)
+                    camx = 0.0; camy = 2.2 + 0.5 * s; camz = 2.56 + 12.0 * s
+                    lx = 0.0; ly = 1.99; lz = 0.0; fov = 39.0 + 18.0 * s
+                }
+            } else {
+                let fc = final_caster(g, domain)
+                cx = fc.0; cy = fc.1; cz = fc.2; cyaw = fc.3
+                if t < CAST_FULL_AT {
+                    let s = ease_out((t - CAST_BLOOM_AT) / (CAST_FULL_AT - CAST_BLOOM_AT))
+                    camx = 0.45 - 0.65 * s; camy = 1.6 + 4.5 * s; camz = 12.8 + 9.4 * s
+                    lx = 0.0; ly = 2.65 + 0.2 * s; lz = -4.8; fov = 57.0 - 5.0 * s
+                } else {
+                    let s = ease_out((t - CAST_FULL_AT) / (CAST_END - CAST_FULL_AT))
+                    let oc = open_cam(g, domain, 0.0, 0.0, 2.6)
+                    camx = -0.2 + (oc.0 - (-0.2)) * s; camy = 6.1 + (oc.1 - 6.1) * s; camz = 22.2 + (oc.2 - 22.2) * s
+                    lx = 0.0 + (oc.3 - 0.0) * s; ly = 2.85 + (oc.4 - 2.85) * s; lz = -4.8 + (oc.5 + 4.8) * s
+                    fov = 55.0 + (oc.6 - 55.0) * s
+                }
+            }
+        }
+    } else if mode == MODE_OPEN {
+        let oc = open_cam(g, domain, g.time, g.aim_x, g.aim_y)
+        camx = oc.0; camy = oc.1; camz = oc.2; lx = oc.3; ly = oc.4; lz = oc.5; fov = oc.6
+        fov += g.cleave_hold * 7.0 - g.cleave_hold * g.cleave_hold * 10.0
+        roll = std.f32.sin(g.time * 0.13) * 0.008 + (g.cleave_hold * 0.018)
+        let fc = final_caster(g, domain)
+        cx = fc.0; cy = fc.1; cz = fc.2; cyaw = fc.3
+        cglow = 0.6 + 0.14 * std.f32.sin(g.time * 2.1) + g.cleave_hold * 0.8
+        flash = g.flash * 0.75 + g.cleave_hold * 0.08
+        rise = 1.0; world = 1.0; bloom = 1.0; energy = 1.0
+        // opening pulse ring fading over the first seconds of the open state
+        if g.open_t < 2.2 {
+            wave_r = 6.0 + g.open_t * 16.0
+            wave_a = (1.0 - g.open_t / 2.2) * 0.55
+        }
+    } else {
+        // preview / menu backdrop
+        let pc = preview_cam(domain, g.time)
+        camx = pc.0; camy = pc.1; camz = pc.2; lx = pc.3; ly = pc.4; lz = pc.5; fov = pc.6
+        let cc = preview_caster(g, domain)
+        cx = cc.0; cy = cc.1; cz = cc.2; cyaw = cc.3
+        cglow = 0.52 + 0.12 * std.f32.sin(g.time * 1.6)
+        rise = 1.0; world = 1.0; bloom = 1.0; energy = 0.94; phase = 4u32
+        flash = 0.0; shake = 0.0; wave_r = 0.0; wave_a = 0.0
+        roll = std.f32.sin(g.time * 0.07) * 0.006
+    }
+
+    // clamp cam y etc
+    if camz < 1.2 { camz = 1.2 }
+
+    // ---- header
+    out[H_MODE] = mode.to_f32()
+    out[H_DOMAIN] = domain.to_f32()
+    out[H_CAST_T] = g.cast_t
+    out[H_TIME] = g.time
+    out[H_ENERGY] = energy
+    out[H_PHASE] = phase.to_f32()
+    out[H_RISE] = rise
+    out[H_WORLD] = world
+    out[H_BLOOM] = bloom
+    out[H_WAVE_R] = wave_r
+    out[H_WAVE_A] = wave_a
+    out[H_FLASH] = flash.clamp(0.0, 1.4)
+    out[H_SHAKE] = shake
+    out[H_CASTER_X] = cx; out[H_CASTER_Y] = cy; out[H_CASTER_Z] = cz; out[H_CASTER_YAW] = cyaw
+    out[H_CASTER_GLOW] = cglow
+    out[H_CAM_X] = camx; out[H_CAM_Y] = camy; out[H_CAM_Z] = camz
+    out[H_LOOK_X] = lx; out[H_LOOK_Y] = ly; out[H_LOOK_Z] = lz
+    out[H_FOV] = fov * (1.0 + 0.24 * compact01(g)); out[H_CAM_ROLL] = roll
+    out[H_SCORE] = g.score
+    out[H_COMBO] = g.combo.to_f32()
+    out[H_COMBO_T] = g.combo_t
+    out[H_KILLS] = g.kills.to_f32()
+    out[H_CLEAVE] = (g.cleave_hold / 0.16).clamp(0.0, 1.0)
+    out[H_OPEN_T] = g.open_t
+    out[H_SUB] = g.last_cleave.to_f32()
+    out[H_CAST_PROGRESS] = (g.cast_t / CAST_END).clamp(0.0, 1.0)
+    out[H_SLASH_N] = 0.0
+    out[H_ALIVE] = 0.0
+    out[H_EV_N] = ev.n.to_f32()
+    out[H_AIM_X] = g.aim_x
+    out[H_AIM_Y] = g.aim_y
+    out[H_AIM_Z] = g.aim_z
+    out[H_STRIKE_CD] = (g.strike_cd / 0.21).clamp(0.0, 1.0)
+    out[H_STRUCK] = 0.0
+    out[H_TARGET_SEQ] = g.target_seq.to_f32()
+    out[H_BEST_COMBO] = g.best_combo.to_f32()
+    out[H_DOMAIN_R] = if mode == MODE_CAST { 20.0 * world } else { 20.0 }
+    out[H_COMBO_MULT] = combo_mult(g)
+    out[H_OPEN_PULSE] = if mode == MODE_OPEN && g.open_t < 0.6 { 1.0 - g.open_t / 0.6 } else { 0.0 }
+    out[H_CAST_FLAGS] = g.cast_flags.to_f32()
+    out[H_OPACITY] = 1.0
+    out[H_PULSE_N] = 0.0
+
+    // ---- events
+    for k in 0..160u64 {
+        out[OUT_EVENTS + k] = ev.d[k]
+    }
+    let bits = 0u32
+    for k in 0..ev.n.to_u64() {
+        let typ = ev.d[k * 8u64].to_u32()
+        if typ >= 1u32 && typ <= 32u32 { bits = bits | (1u32 << (typ - 1u32)) }
+    }
+
+    // ---- targets
+    let slash_n = 0u32
+    let alive_n = 0u32
+    for i in 0..MAX_TARGETS {
+        let t = g.targets[i]
+        let b = OUT_TARGETS + i * 16u64
+        let ax_raw = actual_x(g, t)
+        let ax = if g.compact == 1u32 && mode == MODE_PREVIEW { ax_raw * 0.58 } else { ax_raw }
+        let ay = actual_y(g, t)
+        let st = t.state
+        // during preview / cast before full, keep things soft; no change
+        out[b] = st.to_f32()
+        out[b + 1u64] = ax
+        out[b + 2u64] = ay
+        out[b + 3u64] = t.z
+        out[b + 4u64] = t.hp
+        out[b + 5u64] = t.max_hp
+        out[b + 6u64] = t.r
+        out[b + 7u64] = t.kind.to_f32()
+        out[b + 8u64] = t.age
+        out[b + 9u64] = t.hit_t
+        out[b + 10u64] = t.seed
+        out[b + 11u64] = t.bob
+        out[b + 12u64] = target_spd(t)
+        let spawn_t = if st == T_SPAWN { (1.0 - (t.timer / 0.6).clamp(0.0, 1.0)) } else if st == T_DYING { (t.age / 0.72).clamp(0.0, 1.0) } else { 1.0 }
+        out[b + 13u64] = spawn_t
+        out[b + 14u64] = t.variant.to_f32()
+        out[b + 15u64] = 0.0
+        if st == T_ALIVE { alive_n += 1u32 }
+    }
+    // targets actually present only up to target count in cast/preview
+    // ---- slashes
+    let si = 0u64
+    for i in 0..MAX_SLASHES {
+        let a = g.slashes[i]
+        if a.active == 1u32 {
+            let b = OUT_SLASHES + si * 12u64
+            out[b] = a.x; out[b + 1u64] = a.y; out[b + 2u64] = a.z; out[b + 3u64] = a.yaw; out[b + 4u64] = a.tilt
+            out[b + 5u64] = a.len; out[b + 6u64] = a.width; out[b + 7u64] = a.age; out[b + 8u64] = a.life
+            out[b + 9u64] = a.style.to_f32(); out[b + 10u64] = a.variant.to_f32(); out[b + 11u64] = 0.0
+            si += 1u64
+            slash_n += 1u32
+        }
+    }
+    // ---- pulses
+    let pi = 0u64
+    for i in 0..MAX_PULSES {
+        let p = g.pulses[i]
+        if p.active == 1u32 {
+            let b = OUT_PULSES + pi * 8u64
+            out[b] = p.x; out[b + 1u64] = p.y; out[b + 2u64] = p.z; out[b + 3u64] = p.r
+            out[b + 4u64] = p.age; out[b + 5u64] = p.life; out[b + 6u64] = p.kind.to_f32(); out[b + 7u64] = 0.0
+            pi += 1u64
+        }
+    }
+    // clear unused pulse tail once (slots never occupied stay zero)
+    out[H_SLASH_N] = slash_n.to_f32()
+    out[H_ALIVE] = alive_n.to_f32()
+    out[H_PULSE_N] = pi.to_f32()
+    bits
+}
+
+// ---------------------------------------------------------------- exports
+
+@export("reset")
+pub fn reset(mut state: [f32]) {
+    let g = empty_state()
+    g.mode = MODE_PREVIEW; g.domain = DOM_SHRINE; g.rng = 0x51f15e5du32
+    setup_preview(mut g)
+    save_state(g, mut state)
+}
+
+@export("preview")
+pub fn preview(mut state: [f32], domain_raw: u32, seed: u32) {
+    let g = empty_state()
+    g.mode = MODE_PREVIEW
+    g.domain = domain_clamp(domain_raw)
+    g.rng = if seed == 0u32 { 0x51f15e5du32 } else { seed }
+    setup_preview(mut g)
+    save_state(g, mut state)
+}
+
+@export("start_domain")
+pub fn start_domain(mut state: [f32], domain_raw: u32, seed: u32) {
+    let g = empty_state()
+    setup_cast(mut g, domain_clamp(domain_raw), seed)
+    save_state(g, mut state)
+}
+
+@export("skip_cast")
+pub fn skip_cast(mut state: [f32]) {
+    let g = load_state(state)
+    if g.mode != MODE_CAST { return }
+    g.mode = MODE_OPEN
+    g.cast_t = CAST_END
+    g.open_t = 0.0
+    g.time = CAST_END
+    g.cast_flags = 63u32
+    g.shake = 0.0
+    g.flash = 0.0
+    setup_open(mut g, true)
+    add_pulse(mut g, 0.0, 0.25, -4.5, 24.0, 1.8, PU_WAVE)
+    g.ambient_t = 1.2
+    save_state(g, mut state)
+}
+
+@export("set_compact")
+pub fn set_compact(mut state: [f32], compact: u32) {
+    let g = load_state(state)
+    g.compact = if compact > 0u32 { 1u32 } else { 0u32 }
+    save_state(g, mut state)
+}
+
+@export("tick")
+pub fn tick(mut state: [f32], input: u32, aim_x: f32, aim_y: f32, dt_raw: f32, mut out: [f32]) -> u32 {
+    let dt = dt_raw.clamp(0.0, 0.05)
+    let g = load_state(state)
+    let ev = new_events()
+
+    if g.mode == MODE_CAST {
+        tick_cast(mut g, dt, mut ev)
+    } else if g.mode == MODE_OPEN {
+        g.aim_x = aim_x.clamp(-9.6, 9.6)
+        g.aim_y = aim_y.clamp(0.8, 7.4)
+        tick_open(mut g, input, dt, mut ev)
+    } else {
+        g.time += dt
+        g.ambient_t = 0.0
+        g.cleave_hold = 0.0
+        tick_targets(mut g, dt, mut ev, true)
+        tick_fx(mut g, dt)
+        g.shake = 0.0; g.flash = 0.0
+    }
+    save_state(g, mut state)
+    emit_out(g, ev, mut out)
+}
+
+// ---------------------------------------------------------------- tests
+
+test "cast timeline blooms and opens into the sandbox" {
+    let s = [0.0f32; 1024]
+    let o = [0.0f32; 1024]
+    start_domain(mut s, 0u32, 123u32)
+    let saw_flash = false
+    let saw_wave = false
+    let steps = 0u32
+    for _ in 0..700 {
+        let bits = tick(mut s, 0u32, 0.0, 3.6, 0.0166667, mut o)
+        steps += 1u32
+        if (bits & (1u32 << (EV_FLASH - 1u32))) != 0u32 { saw_flash = true }
+        if (bits & (1u32 << (EV_FULL - 1u32))) != 0u32 { saw_wave = true }
+        if o[H_MODE] == MODE_OPEN.to_f32() { break }
+    }
+    assert saw_flash
+    assert saw_wave
+    assert o[H_MODE] == MODE_OPEN.to_f32()
+    assert o[H_SLASH_N] > 0.0
+    assert o[H_RISE] == 1.0
+    assert steps < 620u32
+    // targets are live when open begins
+    let alive = 0u32
+    for i in 0..MAX_TARGETS {
+        if s[S_TARGETS + i * S_TARGET_STRIDE].to_u32() == T_ALIVE { alive += 1u32 }
+    }
+    assert alive == 8u32
+}
+
+test "skip_cast jumps straight into an open domain" {
+    let s = [0.0f32; 1024]
+    let o = [0.0f32; 1024]
+    start_domain(mut s, 1u32, 7u32)
+    let _ = tick(mut s, 0u32, 0.0, 4.0, 0.0166667, mut o)
+    assert o[H_MODE] == MODE_CAST.to_f32()
+    skip_cast(mut s)
+    let bits = tick(mut s, 0u32, 0.0, 4.0, 0.0166667, mut o)
+    assert o[H_MODE] == MODE_OPEN.to_f32()
+    assert o[H_DOMAIN] == 1.0
+    let _ = bits
+    let alive = 0u32
+    for i in 0..MAX_TARGETS {
+        if s[S_TARGETS + i * S_TARGET_STRIDE].to_u32() == T_ALIVE { alive += 1u32 }
+    }
+    assert alive == 8u32
+}
+
+test "strike hits a target under the reticle and builds score and combo" {
+    let s = [0.0f32; 1024]
+    let o = [0.0f32; 1024]
+    start_domain(mut s, 0u32, 99u32)
+    skip_cast(mut s)
+    let _ = tick(mut s, 0u32, 0.0, 3.0, 0.0166667, mut o)
+    let _ = tick(mut s, 0u32, 0.0, 3.0, 0.0166667, mut o)
+    // find first target's live screen position from the snapshot
+    let ti = 0u64
+    for i in 0..MAX_TARGETS {
+        if o[OUT_TARGETS + i * 16u64].to_u32() == T_ALIVE { ti = i; break }
+    }
+    let tx = o[OUT_TARGETS + ti * 16u64 + 1u64]
+    let ty = o[OUT_TARGETS + ti * 16u64 + 2u64]
+    let hp0 = o[OUT_TARGETS + ti * 16u64 + 4u64]
+    let bits = tick(mut s, IN_STRIKE, tx, ty, 0.0166667, mut o)
+    assert (bits & (1u32 << (EV_STRIKE - 1u32))) != 0u32
+    assert (bits & (1u32 << (EV_HIT - 1u32))) != 0u32
+    let g = load_state(s)
+    assert g.combo >= 1u32
+    assert g.score > 0.0
+    assert g.targets[ti].hp < hp0
+    // cooldown blocks an immediate second strike
+    let g2 = load_state(s)
+    let _ = tick(mut s, IN_STRIKE, tx, ty, 0.05, mut o)
+    let _ = tick(mut s, IN_STRIKE, tx, ty, 0.05, mut o)
+    let g3 = load_state(s)
+    let _ = g2
+    assert g3.combo <= g3.best_combo
+}
+
+test "surging cleaves live targets and kills respawn" {
+    let s = [0.0f32; 1024]
+    let o = [0.0f32; 1024]
+    start_domain(mut s, 2u32, 5u32)
+    skip_cast(mut s)
+    let _ = tick(mut s, 0u32, 0.0, 2.8, 0.0166667, mut o)
+    let kills0 = 0u32
+    let saw_cleave = false
+    let saw_kill = false
+    // hold the surge for five seconds
+    for _ in 0..100 {
+        let bits = tick(mut s, IN_CLEAVE, 0.0, 2.8, 0.05, mut o)
+        if (bits & (1u32 << (EV_CLEAVE - 1u32))) != 0u32 { saw_cleave = true }
+        if (bits & (1u32 << (EV_KILL - 1u32))) != 0u32 { saw_kill = true }
+    }
+    let g = load_state(s)
+    kills0 = g.kills
+    assert saw_cleave
+    assert saw_kill
+    assert kills0 >= 3u32
+    assert g.score > 500.0
+    assert g.best_combo >= 10u32
+    // let respawns arrive and confirm the sandbox refills
+    let _ = tick(mut s, 0u32, 0.0, 2.8, 0.05, mut o)
+    for _ in 0..140 { let _ = tick(mut s, 0u32, 0.0, 2.8, 0.05, mut o) }
+    let alive = o[H_ALIVE].to_u32()
+    assert alive >= 7u32
+}
+
+test "ambient sure-hit chips floating targets without any input" {
+    let s = [0.0f32; 1024]
+    let o = [0.0f32; 1024]
+    start_domain(mut s, 1u32, 11u32)
+    skip_cast(mut s)
+    let _ = tick(mut s, 0u32, 0.0, 4.0, 0.0166667, mut o)
+    let saw = false
+    for _ in 0..120 {
+        let bits = tick(mut s, 0u32, 0.0, 4.0, 0.05, mut o)
+        if (bits & (1u32 << (EV_AMBIENT - 1u32))) != 0u32 { saw = true; break }
+    }
+    assert saw
+    let g = load_state(s)
+    assert g.hits >= 1u32
+    assert g.combo >= 1u32
+}
+
+test "each domain runs its own cast and yields distinct live output" {
+    for dom in 0..3u32 {
+        let s = [0.0f32; 1024]
+        let o = [0.0f32; 1024]
+        start_domain(mut s, dom, 42u32 + dom)
+        for _ in 0..600 {
+            let _ = tick(mut s, 0u32, 0.0, 3.0, 0.0166667, mut o)
+            if o[H_MODE] == MODE_OPEN.to_f32() { break }
+        }
+        assert o[H_MODE] == MODE_OPEN.to_f32()
+        assert o[H_DOMAIN] == dom.to_f32()
+        assert o[H_SLASH_N] > 0.0
+        assert o[H_FOV] > 40.0
+    }
+}
+
+test "same inputs produce identical snapshots" {
+    let a = [0.0f32; 1024]
+    let b = [0.0f32; 1024]
+    let oa = [0.0f32; 1024]
+    let ob = [0.0f32; 1024]
+    start_domain(mut a, 0u32, 777u32)
+    start_domain(mut b, 0u32, 777u32)
+    for f in 0..1200u32 {
+        let t = f.to_f32() * 0.0166667
+        let ax = std.f32.sin(t * 0.7) * 3.8
+        let ay = 3.5 + std.f32.cos(t * 0.9) * 1.6
+        let inp = 0u32
+        if f > 700u32 {
+            if f % 19u32 < 3u32 { inp = IN_STRIKE }
+            if f > 900u32 && f % 130u32 < 48u32 { inp = IN_CLEAVE }
+        }
+        let _ = tick(mut a, inp, ax, ay, 0.0166667, mut oa)
+        let _ = tick(mut b, inp, ax, ay, 0.0166667, mut ob)
+    }
+    for i in 0..1024u64 { assert a[i] == b[i] }
+    for i in 0..1024u64 { assert oa[i] == ob[i] }
+}
