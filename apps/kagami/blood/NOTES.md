@@ -308,4 +308,8 @@ Build output: `apps/kagami/kagami.wasm` (see `build.sh`).
     (speckle removal, hole fill, shared 48-color palette per strip, plum
     outline pass, alpha hardening). Pixelorama 1.2.5 installed at
     `~/tools/Pixelorama.app`; headless CLI export verified. QA 79/79.
+35. **Round 13d (art only)**: yokai/boss custom strips 8->12 frames (third
+    candidate per pose as in-between; windup=6f, strike=3f, recover=3f),
+    Hina run 8->12 frames (fps 27). Hina attack stays 8 distinct poses.
+    Cleanup pass re-run. QA 79/79.
 

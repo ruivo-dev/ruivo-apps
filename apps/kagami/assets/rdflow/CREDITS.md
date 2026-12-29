@@ -43,4 +43,7 @@ MPS) with **RD Flow 64** by Retro Diffusion:
   (speckle/hole cleanup, shared-palette quantization, outline pass).
   Pixelorama 1.2.5 (local install, headless CLI verified) is the intended
   tool for further hand cleanup; no .pxo projects are checked in yet.
+- Round 13d: yokai/boss strips extended 8->12 frames using the remaining
+  candidates from the same batches (3 per pose); Hina run extended to 12
+  frames likewise. Cleanup pass (13c) re-applied after assembly.
 

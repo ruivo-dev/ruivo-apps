@@ -684,9 +684,23 @@ frames in Pixelorama/Aseprite with onion skinning — the headless export
 path for those `.pxo` projects is verified ready.
 
 
+## 2r. Round 13d — 12-frame strips (more frames per sheet)
+
+Follow-up ("add more frames — what does a polished game use, like 20?"):
+polished pixel games typically run 8–12 frames per attack (2–4 anticipation,
+2–4 action/smear, 2–4 recovery) and 6–10 per run cycle; 20+ is hand-drawn
+24 fps territory. Hina's attack stays 8 *distinct* poses (quality over
+count); every yokai/boss strip goes 8 → **12 frames** by promoting the
+remaining generated candidates to true in-betweens (crouch×3, rear×3,
+strike×3, recover×3 — windups now play 6 frames), and the custom run cycle
+goes 8 → **12 frames** (fps retimed 18→27 for the same cadence). Assembly
+keeps round-13b uniform scale + feet anchoring, then the round-13c cleanup
+pass re-runs over the new strips. QA **79/79**, demo re-recorded (50.88 s).
+
+
 ### Demo video
 
-`qa-shots/kagami-9.0-demo.mp4` (49.6 s, 1280×720, H.264/AAC; music-only track
+`qa-shots/kagami-9.0-demo.mp4` (50.88 s, 1280×720, H.264/AAC; music-only track
 muxed from the in-game loops) — recorded live in real-time via
 `apps/kagami/dev/demo-video.mjs` (Playwright WebM capture + ffmpeg): title →
 cold-open dialogue → arena combat (light chain, cast, Petal Storm, dash →
