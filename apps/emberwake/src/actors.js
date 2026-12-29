@@ -581,16 +581,22 @@ export class PlayerRig {
     }
     if (moving > 0.02 && act === 0) {
       // run cycle: two footfalls per stride, bob lowest at contact and highest at passing
-      this.runPhase += dt * (6.6 + this.speed * 0.6);
+      // stride frequency follows the real ground speed so the feet don't skate
+      this.runPhase += dt * clamp(this.speed * 2.35, 4.0, 12.0);
       const s = Math.sin(this.runPhase), c = Math.cos(this.runPhase), mv = moving;
-      bob += ((0.5 - s * s) * 0.055 + 0.015) * mv;
+      const thL = -s * 0.78 * mv, thR = s * 0.78 * mv;
+      const shL = Math.max(0, s) * 1.05 * mv, shR = Math.max(0, -s) * 1.05 * mv;
+      // foot planting: the root drops by the shortest leg's shortening so the stance foot stays on the floor
+      const L1 = 0.45, L2 = 0.42;
+      const shortening = (t, sh) => L1 * (1 - Math.cos(t)) + L2 * (1 - Math.cos(t + sh));
+      bob -= Math.min(shortening(thL, shL), shortening(thR, shR)) + 0.01 * mv;
       rootLean += (0.12 + 0.02 * c) * mv;
       rootRoll += -s * 0.03 * mv;
       add('spine', 'y', -s * 0.06 * mv);
       add('chest', 'y', -s * 0.11 * mv);
       add('head', 'y', s * 0.05 * mv);
-      add('thigh.L', 'x', -s * 0.78 * mv); add('thigh.R', 'x', s * 0.78 * mv);
-      add('shin.L', 'x', Math.max(0, s) * 1.05 * mv); add('shin.R', 'x', Math.max(0, -s) * 1.05 * mv);
+      add('thigh.L', 'x', thL); add('thigh.R', 'x', thR);
+      add('shin.L', 'x', shL); add('shin.R', 'x', shR);
       add('foot.L', 'x', Math.max(0, s) * 0.25 * mv); add('foot.R', 'x', Math.max(0, -s) * 0.25 * mv);
       add('upper_arm.L', 'x', s * 0.50 * mv); add('forearm.L', 'x', (-0.30 - Math.max(0, -s) * 0.25) * mv);
       // tuck the blade close while running instead of carrying it out front
@@ -2125,26 +2131,33 @@ export class EnemyRig {
 const TELE_VERT = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const TELE_FRAG = `precision highp float; varying vec2 vUv; uniform float uProg, uAlpha, uKind, uTime; uniform vec3 uColor;
 void main(){
-  float alpha = 0.0, edge = 0.0, fill = 0.0;
+  float alpha = 0.0, edge = 0.0, fill = 0.0, core = 0.0;
   if (uKind < 0.5) { // cone: uv.x radius, uv.y across
     float r = vUv.x; float across = abs(vUv.y - 0.5) * 2.0; float lead = uProg;
-    edge = smoothstep(0.82, 0.95, r) * (1.0 - smoothstep(0.975, 1.0, r)) + smoothstep(0.86, 0.98, across) * (1.0 - smoothstep(0.975, 1.0, across)) * 0.75;
-    fill = (1.0 - smoothstep(lead - 0.05, lead + 0.015, r)) * 0.36;
-    float front = smoothstep(lead - 0.13, lead - 0.04, r) * (1.0 - smoothstep(lead - 0.02, lead + 0.025, r));
-    alpha = 0.13 + edge * 0.85 + fill + front * 0.95;
+    float rim = smoothstep(0.965, 0.985, r) * (1.0 - smoothstep(0.99, 1.0, r));
+    float side = smoothstep(0.9, 0.99, across) * (1.0 - smoothstep(0.995, 1.0, across));
+    edge = rim + side * 0.8;
+    float hatch = 0.5 + 0.5 * sin((r * 26.0 - uTime * 3.0) * 3.14159);
+    fill = (1.0 - smoothstep(lead - 0.08, lead, r)) * (0.10 + 0.10 * hatch);
+    core = smoothstep(lead - 0.11, lead - 0.03, r) * (1.0 - smoothstep(lead - 0.02, lead + 0.01, r));
+    alpha = 0.05 + edge * 0.9 + fill + core * 1.1;
   } else if (uKind < 1.5) { // circle: radial uv
     float r = length(vUv - 0.5) * 2.0; float lead = uProg;
-    edge = smoothstep(0.91, 0.985, r) * step(r, 1.0);
-    fill = (1.0 - smoothstep(lead - 0.07, lead + 0.02, r)) * 0.42;
-    float front = smoothstep(lead - 0.12, lead - 0.04, r) * (1.0 - smoothstep(lead - 0.02, lead + 0.035, r));
-    alpha = step(r, 1.0) * (0.12 + edge * 0.9 + fill + front * 0.95);
+    float ang = atan(vUv.y - 0.5, vUv.x - 0.5);
+    edge = smoothstep(0.94, 0.985, r) * step(r, 1.0);
+    float spokes = smoothstep(0.55, 0.9, sin(ang * 16.0 + uTime * 1.5) * 0.5 + 0.5) * smoothstep(0.35, 0.9, r) * (1.0 - smoothstep(0.9, 0.99, r));
+    fill = (1.0 - smoothstep(lead - 0.08, lead, r)) * 0.16;
+    core = smoothstep(lead - 0.12, lead - 0.04, r) * (1.0 - smoothstep(lead - 0.02, lead + 0.03, r));
+    alpha = step(r, 1.0) * (0.05 + edge * 0.95 + fill + spokes * 0.18 + core * 1.0);
   } else if (uKind < 2.5) { // line: uv.x across, uv.y along
     float across = abs(vUv.x - 0.5) * 2.0; float r = vUv.y; float lead = uProg;
-    edge = smoothstep(0.7, 0.95, across);
+    float taper = smoothstep(0.0, 0.16, r) * (1.0 - smoothstep(0.86, 1.0, r));
+    edge = smoothstep(0.78, 0.97, across);
+    float spine = (1.0 - smoothstep(0.0, 0.22, across)) * 0.55;
     float chev = pow(max(0.0, sin((r * 13.0 - uTime * 5.5) * 3.14159265)), 6.0);
-    fill = (1.0 - smoothstep(lead - 0.06, lead + 0.015, r)) * (0.15 + chev * 0.4);
-    float front = smoothstep(lead - 0.07, lead - 0.02, r) * (1.0 - smoothstep(lead - 0.005, lead + 0.02, r));
-    alpha = (0.08 + edge * 0.72 + fill + front * 0.9) * smoothstep(0.0, 0.05, r);
+    fill = (1.0 - smoothstep(lead - 0.07, lead, r)) * (0.10 + chev * 0.32);
+    core = smoothstep(lead - 0.07, lead - 0.02, r) * (1.0 - smoothstep(lead - 0.005, lead + 0.02, r));
+    alpha = (0.045 + edge * 0.55 + spine + fill + core * 0.95) * taper;
   } else { // spawn ring
     float r = length(vUv - 0.5) * 2.0;
     float ring = smoothstep(0.6, 0.74, r) * (1.0 - smoothstep(0.88, 0.99, r));
@@ -2152,10 +2165,11 @@ void main(){
     float dashes = step(0.42, fract(ang * 6.0 / 6.2831853 + uTime * 0.6));
     alpha = ring * (0.3 + 0.7 * dashes) * (0.55 + 0.45 * sin(uTime * 8.0)) * 0.9 + smoothstep(0.2, 0.55, r) * 0.07;
   }
-  float pulse = 0.86 + 0.14 * sin(uTime * 15.0);
+  float pulse = 0.88 + 0.12 * sin(uTime * 15.0);
   alpha *= uAlpha * pulse;
   if (alpha < 0.004) discard;
-  gl_FragColor = vec4(uColor * (0.82 + edge * 0.95 + fill * 0.65), alpha);
+  vec3 col = uColor * (0.9 + 0.5 * edge + 0.6 * core);
+  gl_FragColor = vec4(col * alpha, alpha);
 }`;
 
 function makeSectorGeometry(halfAngle, segs = 22) {

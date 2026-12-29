@@ -522,16 +522,26 @@ void main(){
           const r = 11.9 + (i % 3) * 0.5;
           const x = Math.cos(ang) * r, z = Math.sin(ang) * r;
           const rot = ang * 2.3;
+          const big = i % 3 === 0;
           if (a === 0) {
-            const pool = new THREE.Mesh(new THREE.CircleGeometry(0.9 + (i % 3) * 0.28, 18), poolMat);
+            const pool = new THREE.Mesh(new THREE.CircleGeometry((big ? 1.6 : 0.9) + (i % 3) * 0.28, 18), poolMat);
             pool.rotation.x = -Math.PI / 2; pool.position.set(x, 0.036, z); g.add(pool);
             const slab = new THREE.Mesh(new THREE.BoxGeometry(0.9 + (i % 2) * 0.5, 0.28, 0.42), this.stoneDark);
             slab.position.set(x + 0.5, 0.14, z - 0.3); slab.rotation.y = rot; slab.castShadow = true; g.add(slab);
+            if (big) {
+              // drowned ruin: a leaning broken arch fragment rising out of the pool
+              const h1 = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.3, 0.42), this.stoneDark);
+              h1.position.set(x - 0.35, 1.15, z + 0.1); h1.rotation.z = 0.14; h1.rotation.y = rot; h1.castShadow = true; g.add(h1);
+              const h2 = new THREE.Mesh(new THREE.BoxGeometry(0.36, 1.5, 0.36), this.stoneDark);
+              h2.position.set(x + 0.42, 0.75, z - 0.12); h2.rotation.z = -0.2; h2.rotation.y = rot; h2.castShadow = true; g.add(h2);
+              const lintel = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.26, 0.38), this.stoneDark);
+              lintel.position.set(x + 0.02, 2.2, z - 0.02); lintel.rotation.z = 0.1; lintel.rotation.y = rot; lintel.castShadow = true; g.add(lintel);
+            }
           } else if (a === 1) {
-            for (let k = 0; k < 4; k++) {
-              const h = 0.5 + ((i + k) % 4) * 0.35;
-              const shard = new THREE.Mesh(new THREE.ConeGeometry(0.09 + (k % 2) * 0.06, h, 5), iceMat);
-              shard.position.set(x + Math.cos(rot + k * 1.7) * 0.28, h / 2, z + Math.sin(rot + k * 1.7) * 0.28);
+            for (let k = 0; k < (big ? 6 : 4); k++) {
+              const h = (big ? 1.2 : 0.5) + ((i + k) % 4) * (big ? 0.7 : 0.35);
+              const shard = new THREE.Mesh(new THREE.ConeGeometry(0.09 + (k % 2) * 0.06 + (big ? 0.12 : 0), h, 5), iceMat);
+              shard.position.set(x + Math.cos(rot + k * 1.7) * (big ? 0.5 : 0.28), h / 2, z + Math.sin(rot + k * 1.7) * (big ? 0.5 : 0.28));
               shard.rotation.set(Math.sin(i + k) * 0.18, rot, Math.cos(i * 1.3 + k) * 0.18);
               g.add(shard);
             }
@@ -542,6 +552,22 @@ void main(){
             slot.rotation.x = -Math.PI / 2; slot.position.set(x, 0.125, z); g.add(slot);
             const fin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 0.8), ventBody);
             fin.position.set(x, 0.3, z); fin.rotation.y = rot; g.add(fin);
+            if (big) {
+              // foundry chimney with a glowing throat
+              const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.5, 2.1, 8), ventBody);
+              stack.position.set(x, 1.05, z); stack.castShadow = true; g.add(stack);
+              const throat = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.26, 0.16, 10), ventGlow);
+              throat.position.set(x, 2.14, z); g.add(throat);
+              const band = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.035, 6, 14), this.goldMat);
+              band.rotation.x = Math.PI / 2; band.position.set(x, 1.7, z); g.add(band);
+              // glowing vent slots on the stack face so the furnace reads from the camera
+              for (let k = 0; k < 3; k++) {
+                const va = rot + k * Math.PI * 2 / 3;
+                const slotV = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.55), ventGlow);
+                slotV.position.set(x + Math.sin(va) * 0.42, 0.95, z + Math.cos(va) * 0.42);
+                slotV.rotation.y = va; g.add(slotV);
+              }
+            }
           }
         }
       }

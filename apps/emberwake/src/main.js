@@ -991,6 +991,7 @@ function handleEvents(s) {
       case 23: { // EV_VOWBREAK
         fx.vowbreak(ev.x, ev.z, ev.a || 5.6); audio?.play('vowbreak');
         addShake(0.9); flashGrade(1.0, 0.66, 0.3, 0.34); slowmoTimer = Math.max(slowmoTimer, 0.28); slowmoScale = 0.45;
+        feedback.dashKick = Math.max(feedback.dashKick, 1.2);
         break;
       }
       case 24: { // EV_BOSS_PHASE

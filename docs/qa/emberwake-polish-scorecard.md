@@ -44,9 +44,22 @@ identity, combat-text de-clutter, mobile HUD cleanup.
 | 9 Overall polish / first impression | 7.5 → **8** | Hero and boss presentation now match the hub's quality more closely. |
 | **Average** | 7.4 → **7.9** | Unchanged areas held at their round-1 scores. |
 
-Still short of 8+: combat readability and spell identity (flat additive boss beams,
-similar white-blue spell bursts, Vowbreak reads as ordinary sparks), arena structure
-variety (one circular court recoloured per act), and hero foot planting/IK.
+## Round 3 (after foot planting, telegraphs, Vowbreak, bigger act dressing)
+
+| Area | Before → After | What changed |
+|---|---|---|
+| 1 Hero animation & movement | 7.5 → **8.0** | Root height compensated from the leg pose (stance-foot variation 11.4 cm → 2.2 cm, measured), stride frequency follows ground speed, turn-in-place step. |
+| 3 Enemy & boss design | 8 → 8 | Telegraphs now taper, carry a center spine, swept chevrons and circle spokes; boss-scale lanes still dominate the frame. |
+| 4 Visual art direction & readability | 8 → **8.5** | Tall rime spires, furnace chimneys with glowing throats, drowned ruin arches. |
+| 5 HUD / UI / UX | 8.5 → 8.5 | Untouched this round. |
+| 9 Overall polish / first impression | 8 → 8 | Stacked combat text and one-court repetition still hold it back. |
+| **Average** | 7.9 → **8.0** | |
+
+Judge's blunt verdict on what keeps it from 10: hero lacks contact IK with heel/toe
+roll and a hit-flinch; the boss roster is three bosses sharing one court; the arena is
+one court recoloured; braziers clip to white; no adaptive music or barks. Some are
+code-fixable (telegraph opacity at boss scale, HUD nits, more arena geometry); the rest
+needs content and art volume (bosses, arenas, music, hero variants).
 
 ## Evidence
 

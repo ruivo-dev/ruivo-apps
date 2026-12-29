@@ -3,6 +3,14 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Emberwake 0.4.2 — Readable Steel (2026-12-29)
+
+- **Foot planting**: the run root height is compensated analytically from the leg pose (shortest leg's 2-bone shortening), so the stance foot stays on the floor; measured stance-foot variation 11.4 cm → 2.2 cm, matching the idle. Stride frequency now follows ground speed to stop skating.
+- **Telegraphs**: cones, circles and lines gain a tapered far end, a bright center spine, swept hatching behind the lead edge and radial spokes, so enemy and boss attacks read as shaped zones instead of flat additive quads.
+- **Vowbreak**: adds a camera/FOV punch to the existing flash, shake and slow-mo.
+- **Per-act dressing**: larger silhouettes — leaning drowned ruin arches over pools, tall rime ice spires, and foundry chimneys with glowing throats, vent slots and gold bands.
+- QA 46/46; 60 fps at full scale (p50/p95/p99 16.7/16.7/16.8 ms) in all five Metal GPU scenes at 1920×1200.
+
 ## Emberwake 0.4.1 — Living Hero (2026-12-28)
 
 - **Idle & locomotion overhaul**: the hero now idles in a low ready guard with a slow weight shift, breathing, head scan and cape drape; the run has a two-footfall stride with contact-synced bob, knee lift, pelvis/chest counter-rotation, opposite arm swing, a tucked sword arm, turn banking and a start/stop settle. The guard fades out during swings/casts/dash so key-posed actions stay clean.
