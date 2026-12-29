@@ -879,6 +879,10 @@ function addCaster(scene, gltfScene, { scale = 1.08, platform = null, dais = nul
       const k = 2.12 / h;
       model.scale.setScalar(k);
       model.position.set(0.0, 0.157 - box.min.y * k, -0.085);
+      // facial morph targets authored in blender/sukuna_yukio.py: blink / brow_angry / brow_raise / jaw_open
+      const faces = [];
+      model.traverse((o) => { if (o.isMesh && o.morphTargetDictionary && o.morphTargetInfluences && o.morphTargetDictionary.blink !== undefined) faces.push(o); });
+      group.userData.face = { meshes: faces, cur: { blink: 0, brow_angry: 0, brow_raise: 0, jaw_open: 0 } };
     } else {
       model.scale.setScalar(0.6);
       model.position.set(0.0, 0.157, -0.085);
@@ -890,7 +894,8 @@ function addCaster(scene, gltfScene, { scale = 1.08, platform = null, dais = nul
   group.add(model);
   if (platform) group.add(platform);
   if (dais) group.add(dais);
-  group.userData = { model, scale, platform, shadow: null, native, nativeKind };
+  const face = group.userData.face || null;
+  group.userData = { model, scale, platform, shadow: null, native, nativeKind, face };
   scene.add(group);
   return group;
 }
@@ -1288,6 +1293,73 @@ function setupShrineMaterials(scene, gltfShrine) {
   return { root, parts, emissive, jaw, crest, prep };
 }
 
+// Facial expression driver for the rigged Heian Sukuna (morph targets exported from Blender).
+const FACE_KEYS = ['blink', 'brow_angry', 'brow_raise', 'jaw_open'];
+function idleBlink(time, period = 4.9, phase = 1.7) {
+  const u = ((time + phase) % period + period) % period;
+  if (u > 0.17) return 0;
+  const k = Math.sin(Math.PI * u / 0.17);
+  return k * k;
+}
+function driveFace(face, snap, time, dt) {
+  if (!face || !face.meshes.length) return;
+  const goal = { blink: 0, brow_angry: 0.14, brow_raise: 0, jaw_open: 0 };
+  const ct = snap.castT;
+  const isCast = snap.mode === 1;
+  if (isCast) {
+    const ph = snap.phase;
+    if (ph === 0) {
+      // eyes shut through the opening beat, then snap open into the glare as "Domain Expansion." lands
+      goal.blink = ct < 0.93 ? 1 : 0;
+      goal.brow_angry = sstep(0.92, 1.34, ct) * 0.9;
+      goal.brow_raise = sstep(0.9, 1.0, ct) * (1 - sstep(1.08, 1.45, ct)) * 0.45;
+      goal.jaw_open = 0;
+    } else if (ph === 1) {
+      goal.blink = 0;
+      goal.brow_angry = 0.95 + 0.05 * Math.sin(ct * 3.4);
+      const talk = 0.16 + 0.13 * Math.abs(Math.sin((ct - 1.28) * 19.0)) * (1 - sstep(2.4, 2.75, ct));
+      goal.jaw_open = clamp(talk, 0, 0.3);
+    } else if (ph === 3) {
+      // second close-up: eyes closed, then a slow burning glare before the shrine is named
+      goal.blink = ct < 10.62 ? 1 : 0;
+      goal.brow_angry = 0.55 + 0.45 * sstep(10.55, 11.0, ct);
+      goal.brow_raise = sstep(10.58, 10.68, ct) * (1 - sstep(10.78, 11.1, ct)) * 0.35;
+      goal.jaw_open = 0.06;
+    } else if (ph === 4) {
+      goal.blink = 0;
+      goal.brow_angry = 0.9;
+      goal.jaw_open = 0.1 + 0.1 * Math.abs(Math.sin((ct - 11.4) * 17.0));
+    } else if (ph === 5) {
+      goal.blink = (ct > 13.45 && ct < 13.62) ? 1 : 0;
+      goal.brow_angry = 0.72;
+      goal.jaw_open = 0.05;
+    } else {
+      goal.brow_angry = 0.2;
+    }
+  } else if (snap.mode === 0) {
+    // menu preview: calm, with occasional natural blinks
+    goal.blink = idleBlink(time, 4.4, 0.9);
+    goal.brow_angry = 0.16;
+  } else if (snap.mode === 2) {
+    // open arena: alive and watching, blinks every few seconds
+    goal.blink = idleBlink(time, 4.6, 1.4);
+    goal.brow_angry = 0.22 + 0.08 * Math.min(1, snap.energy || 0);
+    if (snap.cleave > 0.2) goal.brow_angry = 0.5;
+  } else {
+    goal.blink = 0; goal.brow_angry = 0.1;
+  }
+  const cur = face.cur;
+  const k = Math.min(1, dt * (goal.blink > cur.blink ? 26 : 15));
+  for (const key of FACE_KEYS) {
+    const rate = key === 'blink' ? k : Math.min(1, dt * 8.5);
+    cur[key] += (goal[key] - cur[key]) * rate;
+  }
+  for (const mesh of face.meshes) {
+    const d = mesh.morphTargetDictionary, inf = mesh.morphTargetInfluences;
+    for (const key of FACE_KEYS) { const idx = d[key]; if (idx !== undefined) inf[idx] = cur[key]; }
+  }
+}
+
 // ---------------------------------------------------------------- Shrine cast set pieces
 // Spectral red eyes / maw / crimson smoke seen during the dark void beat of the cast.
 function makeVoidCurtain() {
@@ -1524,6 +1596,7 @@ function buildShrineDomain(assets) {
       caster.scale.setScalar(envScale * puff);
       caster.visible = !voidBeat;
       poseRig(snap, t, w);
+      driveFace(caster.userData.face, snap, t, dt);
       heroLight.position.set(bx + 1.45, 3.45, bz + 2.55);
       heroLight.intensity = w * (inStage ? 0 : 24) * (0.86 + 0.14 * Math.sin(t * 1.9));
       // rise + mechanisms
@@ -1612,6 +1685,11 @@ function buildShrineDomain(assets) {
       stagePos.set(snap.casterX, snap.casterY, snap.casterZ);
     },
     get casterWorld() { return stagePos; },
+    getFace() {
+      const f = caster.userData.face;
+      if (!f) return null;
+      return { cur: { ...f.cur }, keys: f.meshes[0] ? Object.keys(f.meshes[0].morphTargetDictionary || {}) : [] };
+    },
   };
 }
 
@@ -2133,6 +2211,7 @@ export class DomainStage {
   update(snap, dt) { this.renderFrame(snap, dt); }
 
   renderInfo() { return { ...this.lastInfo, active: this.active, ready: this.ready, cssW: this.cssW, cssH: this.cssH }; }
+  faceInfo() { const d = this.domains[this.active]; return d && d.getFace ? d.getFace() : null; }
 }
 
 // re-export FX helpers used by tests / host

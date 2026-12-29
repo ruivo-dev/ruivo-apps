@@ -174,6 +174,9 @@ async function ensureMenuDom(dom, user = true) {
       await waitFor(() => __domain.audio.voiceLoaded === true, null, 5000);
       const va = await page.evaluate(() => __domain.audio);
       assert('shrine: Enter schedules the bundled Domain Expansion -> Malevolent Shrine voice clip', va.voiceActive === true && va.voiceDuration > 12.5 && va.voiceDuration < 13.5, JSON.stringify(va));
+      const face0 = await page.evaluate(() => __domain.faceInfo());
+      assert('shrine: Heian Sukuna mesh carries blink / brow / jaw facial morph targets', !!face0 && ['blink', 'brow_angry', 'brow_raise', 'jaw_open'].every((k) => face0.keys.includes(k)), JSON.stringify(face0 && face0.keys));
+      assert('shrine: eyes stay closed through the opening seal beat', !!face0 && face0.cur.blink > 0.7 && face0.cur.brow_angry < 0.35, JSON.stringify(face0 && face0.cur));
     } else {
       const va = await page.evaluate(() => __domain.audio);
       assert(`${key}: Sukuna voice clip stays silent over this domain's cast`, va.voiceActive === false && va.voiceLoaded === true, JSON.stringify(va));
@@ -182,6 +185,10 @@ async function ensureMenuDom(dom, user = true) {
     // phase 1 — hand sign
     await waitFor(() => __domain.snap.phase === 1 && __domain.snap.castT > 2.05);
     assert(`${key}: sign phase shows DOMAIN EXPANSION`, (await page.textContent('.cine-sign b')).trim() === 'DOMAIN EXPANSION' && parseFloat(await page.locator('.cine-sign').evaluate((e) => getComputedStyle(e).opacity)) > 0.6 && (await page.textContent('#ct-jp')) === KANJI[dom]);
+    if (dom === 0) {
+      const face1 = await page.evaluate(() => __domain.faceInfo());
+      assert('shrine: eyes snap open into a furrowed glare as "Domain Expansion." lands', !!face1 && face1.cur.blink < 0.15 && face1.cur.brow_angry > 0.7, JSON.stringify(face1 && face1.cur));
+    }
     await shot(`cast-${key}-sign`);
     // phase 2 — cut / white-out flash
     if (dom === 0) {

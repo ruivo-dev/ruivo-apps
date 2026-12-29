@@ -8,7 +8,7 @@ This is an unofficial, **noncommercial fan project**. *Jujutsu Kaisen* and all r
 - **Author:** [Ainef](https://sketchfab.com/ainefbayonet)
 - **Source:** [Ryomen Sukuna from Jujutsu Kaisen on Sketchfab](https://sketchfab.com/3d-models/ryomen-sukuna-from-jujutsu-kaisen-8a08d381bbcf43688641928c31f7a7c9)
 - **Licence:** [CC Attribution 4.0](https://creativecommons.org/licenses/by/4.0/) (CC BY 4.0)
-- **Use here:** the source is an unrigged, static A/T-pose character with 15 mesh parts and 4 embedded textures. For this project it was rigged and posed in Blender (`blender/sukuna_yukio.py`), then re-exported as `assets/sukuna_yukio.glb`: the original geometry, materials and textures are preserved, the arms are posed into a prayer/domain seal, and a compact 5-bone spine rig (Hips/Spine/Chest/Neck/Head) is added so the app can layer breathing and aim-tracking on top. These are the changes indicated under CC BY 4.0. Credit, licence link and the note "rigged & posed in Blender" are shown in the menu whenever Malevolent Shrine is selected.
+- **Use here:** the source is an unrigged, static A/T-pose character with 15 mesh parts and 4 embedded textures. For this project it was rigged, finger-posed and face-rigged in Blender (`blender/sukuna_yukio.py`), then re-exported as `assets/sukuna_yukio.glb`: the original geometry, materials and textures are preserved; articulated finger bones pose the arms into the Enmaten / Malevolent Shrine seal (middle + ring fingers pressed upright to the nose bridge, index and pinky fingers folded with knuckles meeting, thumbs tucked); the pose is baked onto a compact 5-bone spine rig (Hips/Spine/Chest/Neck/Head) so the app can layer breathing and aim-tracking; and four facial morph targets (`blink`, `brow_angry`, `brow_raise`, `jaw_open`) are authored from the separate eyelid, eyebrow and jaw mesh islands so Sukuna can act during the cast. These are the changes indicated under CC BY 4.0. Credit, licence link and the note "rigged & posed in Blender" are shown in the menu whenever Malevolent Shrine is selected.
 - **Downloaded via:** the Sketchfab download flow with the user's own Sketchfab session (GLB).
 
 ### Sukuna Shibuya — automatic fallback cast for Malevolent Shrine
@@ -32,7 +32,7 @@ This is an unofficial, **noncommercial fan project**. *Jujutsu Kaisen* and all r
 ## Code & libraries
 - **Three.js r187** core and modules (`GLTFLoader.js`, `SkeletonUtils.js`, `BufferGeometryUtils.js`) — MIT, vendored in `vendor/`.
 - **Blood 0.0.25** core (`src/main.blood` → `game.wasm`), host, shaders and WebAudio synthesis — written for this project.
-- **Heian Sukuna rig/pose script** (`blender/sukuna_yukio.py`) — written for this project to rig and pose the Ainef CC BY 4.0 model.
+- **Heian Sukuna rig/pose/face-rig script** (`blender/sukuna_yukio.py`) — written for this project to rig, finger-pose and add facial morph targets to the Ainef CC BY 4.0 model.
 
 ## Fonts (SIL Open Font License 1.1, self-hosted subsets in `fonts/`)
 - **Bebas Neue** — Dharma Type.

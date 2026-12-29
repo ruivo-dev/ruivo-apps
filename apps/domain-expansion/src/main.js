@@ -676,6 +676,7 @@ window.__domain = {
     const pr = projectToScreen(t.x, t.y, t.z); return pr.vis ? { x: pr.x, y: pr.y, idx } : null;
   },
   renderInfo() { return { stage: stage.renderInfo(), fps: shownFps, emaMs: +(emaDt * 1000).toFixed(2), frames: totalFrames, wasmBytes: core.bytes, imports: core.imports, reducedMotion, adapt: ADAPT }; },
+  faceInfo() { return stage.faceInfo(); },
   setQuality(q) { stage.setQuality(+q); },
   setMuted(m) { state.muted = !!m; audio.setMuted(state.muted); setSoundVisual(); },
   debugKillAll() {

@@ -182,6 +182,12 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 /* Malevolent Shrine reference-cut phases: 0 opening close-up, 1 sign + "Domain Expansion.",
    2 dark crimson void, 3 second close-up, 4 wide dark + title slam, 5 shrine reveal + settled title. */
 #app[data-domain="0"] .cinema[data-phase="0"] .cine-quote { transition-delay: .08s; }
+#app[data-domain="0"] .cinema[data-phase="1"] .cine-sign { padding-bottom: calc(var(--bar) + 18px); }
+#app[data-domain="0"] .cinema[data-phase="1"] .cine-sign .cs-small { font-size: clamp(15px, 1.55vw, 22px); letter-spacing: .46em; padding-left: .46em; margin-bottom: 4px; }
+#app[data-domain="0"] .cinema[data-phase="1"] .cine-sign b { font-size: clamp(38px, 4.9vw, 74px); letter-spacing: .1em; line-height: .9; }
+#app[data-domain="0"] .cinema[data-phase="1"] .cine-sign .cs-sub { margin-top: 8px; font-size: clamp(8px, .8vw, 10.5px); letter-spacing: .48em; }
+#app[data-domain="0"] .cinema[data-phase="1"] .cine-sign::before { top: auto; bottom: calc(var(--bar) + 146px); left: 18vw; right: 18vw; }
+#app[data-domain="0"] .cinema[data-phase="1"] .cine-sign::after { display: none; }
 #app[data-domain="0"] .cinema[data-phase="2"] .cine-flash { background: radial-gradient(circle at 50% 46%, #ffe0c8 0%, #ff3a1c 24%, #8e0d06 52%, #1c0304 80%, transparent 100%); animation: shrineCut .55s ease-out both; }
 #app[data-domain="0"] .cinema[data-phase="3"] .cine-title, #app[data-domain="0"] .cinema[data-phase="3"] .cine-sign { opacity: 0 !important; }
 #app[data-domain="0"] .cinema[data-phase="4"] .cine-title { bottom: calc(var(--bar) + 6.5vh); }
@@ -461,6 +467,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   .cine-sign .cs-small { font-size: 22px; letter-spacing: .38em; padding-left: .38em; }
   .cine-sign b { font-size: clamp(54px, 17vw, 106px); line-height: .86; }
   .cine-sign .cs-sub { font-size: 8.5px; letter-spacing: .36em; }
+  #app[data-domain="0"] .cinema[data-phase="1"] .cine-sign::before { bottom: calc(var(--bar) + 118px); left: 10vw; right: 10vw; }
   .cine-title { bottom: calc(var(--bar) + 7vh); padding: 0 10px; }
   .ct-kicker { font-size: 8px; letter-spacing: .18em; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
   .ct-jp { font-size: clamp(38px, 11.6vw, 70px); letter-spacing: .08em; padding-left: .08em; white-space: normal; line-height: 1.05; }
