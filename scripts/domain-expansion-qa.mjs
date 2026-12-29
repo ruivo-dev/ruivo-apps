@@ -183,17 +183,38 @@ async function ensureMenuDom(dom, user = true) {
     await waitFor(() => __domain.snap.phase === 1 && __domain.snap.castT > 2.05);
     assert(`${key}: sign phase shows DOMAIN EXPANSION`, (await page.textContent('.cine-sign b')).trim() === 'DOMAIN EXPANSION' && parseFloat(await page.locator('.cine-sign').evaluate((e) => getComputedStyle(e).opacity)) > 0.6 && (await page.textContent('#ct-jp')) === KANJI[dom]);
     await shot(`cast-${key}-sign`);
-    // phase 2 — white-out flash (capture the shrine one if we catch it)
-    await waitFor(() => __domain.snap.phase === 2 && __domain.snap.castT >= 3.3, null, 12000);
-    if (dom === 0) await shot('cast-shrine-flash');
-    // phase 3 — title slam
-    await waitFor(() => __domain.snap.phase === 3 && __domain.snap.castT > 5.0);
-    assert(`${key}: title card shows brush kanji and English name`, (await page.textContent('#ct-jp')) === KANJI[dom] && (await page.textContent('#ct-en')) === TITLES[dom] && parseFloat(await page.locator('.cine-title').evaluate((e) => getComputedStyle(e).opacity)) > 0.7);
-    await shot(`cast-${key}-title`);
-    // phase 4 + natural hand-off to open
-    await waitFor(() => __domain.snap.phase === 4 && __domain.snap.castT > 7.35);
-    assert(`${key}: open-domain subtitle + tagline reveal`, (await page.locator('#ct-sub').evaluate((e) => getComputedStyle(e).opacity)) > 0.2 && (await page.locator('.cine-title').evaluate((e) => getComputedStyle(e).opacity)) > 0.7);
-    if (dom === 1) await shot('cast-void-open-title');
+    // phase 2 — cut / white-out flash
+    if (dom === 0) {
+      await waitFor(() => __domain.snap.phase === 2 && __domain.snap.castT >= 2.82, null, 12000);
+      await shot('cast-shrine-flash');
+      await waitFor(() => __domain.snap.phase === 2 && __domain.snap.castT >= 4.2, null, 12000);
+      await shot('cast-shrine-void');
+      // phase 3 — second Sukuna close-up (no title yet)
+      await waitFor(() => __domain.snap.phase === 3 && __domain.snap.castT > 10.35, null, 12000);
+      const face = await page.evaluate(() => ({ titleOpacity: +getComputedStyle(document.querySelector('.cine-title')).opacity, signOpacity: +getComputedStyle(document.querySelector('.cine-sign')).opacity, voice: __domain.audio.voiceActive }));
+      assert('shrine: second Sukuna close-up plays in the dark before the shrine is named', face.titleOpacity < 0.35 && face.signOpacity < 0.2 && face.voice === true, JSON.stringify(face));
+      await shot('cast-shrine-face');
+      // phase 4 — wide dark shot + title slam as "Malevolent Shrine!" lands
+      await waitFor(() => __domain.snap.phase === 4 && __domain.snap.castT > 11.85, null, 12000);
+      const wide = await page.evaluate(() => ({ titleOpacity: +getComputedStyle(document.querySelector('.cine-title')).opacity, subOpacity: +getComputedStyle(document.getElementById('ct-sub')).opacity, signOpacity: +getComputedStyle(document.querySelector('.cine-sign')).opacity, voice: __domain.audio.voiceActive }));
+      assert('shrine: title slams on the wide dark shot as "Malevolent Shrine!" lands', (await page.textContent('#ct-jp')) === KANJI[0] && (await page.textContent('#ct-en')) === TITLES[0] && wide.titleOpacity > 0.7 && wide.subOpacity < 0.2 && wide.signOpacity < 0.2 && wide.voice === true, JSON.stringify(wide));
+      await shot('cast-shrine-title');
+      // phase 5 — shrine erupts from the void and the settled title + subtitle reveal
+      await waitFor(() => __domain.snap.phase === 5 && __domain.snap.castT > 13.1, null, 12000);
+      const rev = await page.evaluate(() => ({ titleOpacity: +getComputedStyle(document.querySelector('.cine-title')).opacity, subOpacity: +getComputedStyle(document.getElementById('ct-sub')).opacity, tagOpacity: +getComputedStyle(document.getElementById('ct-tag')).opacity, rise: __domain.snap.rise, world: __domain.snap.world, voice: __domain.audio.voiceActive }));
+      assert('shrine: shrine erupts from the void and the settled title + subtitle reveal', rev.titleOpacity > 0.7 && rev.subOpacity > 0.2 && rev.tagOpacity > 0.2 && rev.rise > 0.8 && rev.world > 0.8 && rev.voice === true, JSON.stringify(rev));
+      await shot('cast-shrine-reveal');
+    } else {
+      await waitFor(() => __domain.snap.phase === 2 && __domain.snap.castT >= 3.3, null, 12000);
+      // phase 3 — title slam
+      await waitFor(() => __domain.snap.phase === 3 && __domain.snap.castT > 5.0);
+      assert(`${key}: title card shows brush kanji and English name`, (await page.textContent('#ct-jp')) === KANJI[dom] && (await page.textContent('#ct-en')) === TITLES[dom] && parseFloat(await page.locator('.cine-title').evaluate((e) => getComputedStyle(e).opacity)) > 0.7);
+      await shot(`cast-${key}-title`);
+      // phase 4 + natural hand-off to open
+      await waitFor(() => __domain.snap.phase === 4 && __domain.snap.castT > 7.35);
+      assert(`${key}: open-domain subtitle + tagline reveal`, (await page.locator('#ct-sub').evaluate((e) => getComputedStyle(e).opacity)) > 0.2 && (await page.locator('.cine-title').evaluate((e) => getComputedStyle(e).opacity)) > 0.7);
+      if (dom === 1) await shot('cast-void-open-title');
+    }
     await waitFor(() => __domain.mode === 'open', null, 15000);
     await waitFor(() => __domain.snap.alive === 8, null, 6000);
     await page.waitForTimeout(350);
@@ -203,7 +224,7 @@ async function ensureMenuDom(dom, user = true) {
     assert(`${key}: core stays on the selected domain`, (await page.evaluate(() => __domain.renderInfo().stage.active)) === dom && s.ri.stage.calls > 50);
     if (dom === 0) {
       const va2 = await page.evaluate(() => __domain.audio);
-      assert('shrine: voice clip carries through the cast into the open arena', va2.voiceActive === true && va2.voiceLoaded === true, JSON.stringify(va2));
+      assert('shrine: voice clip ends with the cast hand-off as the spirits arrive', va2.voiceActive === false && va2.voiceLoaded === true, JSON.stringify(va2));
     }
     await page.waitForTimeout(650);
     await shot(`open-${key}`);

@@ -1288,6 +1288,132 @@ function setupShrineMaterials(scene, gltfShrine) {
   return { root, parts, emissive, jaw, crest, prep };
 }
 
+// ---------------------------------------------------------------- Shrine cast set pieces
+// Spectral red eyes / maw / crimson smoke seen during the dark void beat of the cast.
+function makeVoidCurtain() {
+  const group = new THREE.Group(); group.visible = false;
+  const backMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, fog: false, toneMapped: false,
+    uniforms: { uTime: { value: 0 }, uAlpha: { value: 0 }, uPulse: { value: 0 } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `precision highp float; varying vec2 vUv; uniform float uTime, uAlpha, uPulse;
+      ${NOISE_GLSL}
+      void main(){
+        vec2 p = vUv - 0.5; p.x *= 1.78;
+        float r = length(p);
+        vec2 q = vec2(p.x * 1.1 + uTime * 0.018, p.y * 1.55 - uTime * 0.032);
+        float n = fbm(q * 2.4 + 3.1);
+        float n2 = fbm(q * 4.8 - vec2(uTime * 0.045, 0.0) + 7.7);
+        float smoke = smoothstep(0.4, 0.9, n * 0.68 + n2 * 0.45);
+        vec3 col = vec3(0.004, 0.001, 0.0015) + vec3(0.19, 0.011, 0.009) * smoke * (0.2 + 0.5 * uPulse);
+        // rising crimson tendrils
+        float tend = pow(max(0.0, sin(p.x * 8.5 + sin(p.y * 5.0 + uTime * 0.36) * 2.6 + n * 5.0)), 9.0) * smoothstep(0.96, 0.12, r) * (0.16 + 0.55 * uPulse);
+        col += vec3(0.46, 0.035, 0.02) * tend * (0.4 + 0.6 * n2);
+        // smoky claws sweeping upward from the bottom
+        float claw = smoothstep(0.74, 0.92, fbm(vec2(p.x * 3.2 + uTime * 0.04, p.y * 1.4 + uTime * 0.12))) * smoothstep(0.05, 0.75, 0.5 - p.y) * (0.06 + 0.34 * uPulse);
+        col += vec3(0.24, 0.016, 0.012) * claw;
+        col *= 0.6 + 0.4 * smoothstep(1.0, 0.25, r);
+        col += vec3(0.055, 0.006, 0.006) * uPulse * smoothstep(0.55, 0.0, r);
+        gl_FragColor = vec4(col, uAlpha);
+      }`,
+  });
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(96, 56), backMat);
+  back.position.set(0, 7, -30); back.renderOrder = -6; group.add(back);
+
+  const eyeMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending, fog: false, toneMapped: false, side: THREE.DoubleSide,
+    uniforms: { uTime: { value: 0 }, uAlpha: { value: 0 } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `precision highp float; varying vec2 vUv; uniform float uTime, uAlpha;
+      void main(){
+        vec2 p = vUv * 2.0 - 1.0;
+        float ax = abs(p.x);
+        float body = pow(max(0.0, 1.0 - ax), 0.72);
+        float top = 0.55 * body * (0.7 + 0.3 * p.x);
+        float bot = -0.42 * body * (0.78 - 0.22 * p.x);
+        float inside = (1.0 - smoothstep(-0.06, 0.02, p.y - top)) * smoothstep(-0.02, 0.06, p.y - bot);
+        float cy = (top + bot) * 0.5; float hh = max(0.08, (top - bot) * 0.5);
+        float d = abs(p.y - cy) / hh;
+        float core = exp(-p.x * p.x * 3.6) * exp(-d * d * 2.2);
+        float pupil = exp(-p.x * p.x * 26.0) * exp(-d * d * 5.5);
+        vec3 col = mix(vec3(0.8, 0.07, 0.03), vec3(1.0, 0.84, 0.7), clamp(core * 0.95, 0.0, 1.0));
+        col *= 1.0 - 0.85 * pupil;
+        float flick = 0.86 + 0.14 * sin(uTime * 23.0) * sin(uTime * 7.1);
+        gl_FragColor = vec4(col * (1.35 + core * 1.4), inside * (0.34 + core * 1.5) * uAlpha * flick);
+      }`,
+  });
+  const eyeL = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 3.2), eyeMat);
+  eyeL.position.set(4.7, 7.15, -12.5); eyeL.rotation.z = 0.235; eyeL.renderOrder = -3;
+  const eyeR = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 3.2), eyeMat.clone());
+  eyeR.position.set(-4.7, 7.15, -12.5); eyeR.rotation.z = -0.235; eyeR.scale.x = -1; eyeR.renderOrder = -3;
+  group.add(eyeL, eyeR);
+
+  const mawMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending, fog: false, toneMapped: false, side: THREE.DoubleSide,
+    uniforms: { uTime: { value: 0 }, uAlpha: { value: 0 } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `precision highp float; varying vec2 vUv; uniform float uTime, uAlpha;
+      void main(){
+        vec2 p = vUv * 2.0 - 1.0;
+        float tx = fract(p.x * 4.5 + 0.5) - 0.5;
+        float fang = 1.0 - abs(tx) * 2.0;
+        float topY = 0.52 - fang * 0.62;
+        float botY = -0.52 + fang * 0.62;
+        float xmask = 1.0 - smoothstep(0.78, 0.98, abs(p.x));
+        float topRow = smoothstep(topY - 0.02, topY + 0.05, p.y) * (1.0 - smoothstep(0.5, 0.6, p.y));
+        float botRow = (1.0 - smoothstep(botY - 0.05, botY + 0.02, p.y)) * smoothstep(-0.6, -0.5, p.y);
+        float fangs = clamp(topRow + botRow, 0.0, 1.0) * xmask;
+        float glow = exp(-abs(p.y) * 2.4) * exp(-p.x * p.x * 1.4) * 0.45 * xmask;
+        vec3 col = mix(vec3(0.72, 0.05, 0.025), vec3(1.0, 0.7, 0.5), clamp(fangs * 0.85 + glow * 0.6, 0.0, 1.0));
+        float flick = 0.84 + 0.16 * sin(uTime * 19.0);
+        gl_FragColor = vec4(col * 1.45, (fangs * 0.9 + glow) * uAlpha * flick);
+      }`,
+  });
+  const maw = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 2.5), mawMat);
+  maw.position.set(0, 4.15, -12.65); maw.renderOrder = -3; maw.visible = false; // spectral maw is kept dormant: the eyes + smoke carry the void beat
+
+  const motes = makeMotes({ count: 150, box: [30, 18, 22], center: [0, 6, -13], colorA: [1.0, 0.1, 0.035], colorB: [1.0, 0.4, 0.24], size: 0.82, rise: 1.5, swirl: 0.95, seed: 77, opacity: 0.55 });
+  group.add(motes);
+  return { group, backMat, eyes: [eyeL, eyeR], maw, mawMat, motes };
+}
+
+// Spectral teal/blue curse debris flanking the shrine on reveal and in the open domain.
+function makeCurseDebris() {
+  const group = new THREE.Group();
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false, toneMapped: false,
+    uniforms: { uTime: { value: 0 }, uAlpha: { value: 0.6 } },
+    vertexShader: `varying vec3 vN; varying vec3 vView; varying vec3 vP; void main(){ vP = position; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `precision highp float; varying vec3 vN; varying vec3 vView; varying vec3 vP; uniform float uTime, uAlpha;
+      void main(){
+        float f = 1.0 - clamp(dot(normalize(vN), normalize(vView)), 0.0, 1.0);
+        float rim = pow(f, 2.7);
+        float scan = smoothstep(0.72, 1.0, sin(vP.y * 10.0 - uTime * 2.4 + vP.x * 3.0) * 0.5 + 0.5);
+        float noise = smoothstep(0.42, 0.9, sin(vP.x * 7.0 + uTime * 0.8) * sin(vP.z * 6.0 - uTime * 0.6) * 0.5 + 0.5);
+        vec3 col = mix(vec3(0.04, 0.46, 0.92), vec3(0.15, 0.88, 0.82), 0.5 + 0.5 * sin(vP.y * 1.6 + uTime + vP.x * 0.6));
+        col = mix(col, vec3(0.4, 0.28, 0.95), 0.32 * noise);
+        float a = (rim * 0.56 + scan * 0.1 + 0.02) * uAlpha * (0.55 + 0.45 * noise);
+        gl_FragColor = vec4(col * (0.62 + rim * 0.55), a);
+      }`,
+  });
+  const R = rng(0xdecaf1);
+  const slabs = [];
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 10; i++) {
+      const w = 0.6 + R() * 1.25, h = 1.6 + R() * 3.6 + (i % 3) * 0.55, d = 0.9 + R() * 1.2;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      const x = side * (10.6 + i * 1.05 + R() * 0.8), z = -5.6 - R() * 6.0 - (i % 2) * 1.5;
+      m.position.set(x, h * 0.5 - 0.95, z);
+      m.rotation.y = (R() - 0.5) * 0.85; m.rotation.z = (R() - 0.5) * 0.16;
+      m.userData = { baseX: x, baseY: m.position.y, ph: R() * 6.28, amp: 0.08 + R() * 0.11 };
+      group.add(m); slabs.push(m);
+    }
+  }
+  const motes = makeMotes({ count: 150, box: [40, 11, 22], center: [0, 2.0, -7], colorA: [0.1, 0.72, 0.95], colorB: [0.4, 0.36, 1.0], size: 0.74, rise: 2.0, swirl: 1.3, seed: 41, opacity: 0.6 });
+  group.add(motes);
+  return { group, mat, slabs, motes };
+}
+
 function buildShrineDomain(assets) {
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x060102);
   scene.fog = new THREE.FogExp2(0x120306, 0.0082);
@@ -1317,6 +1443,9 @@ function buildShrineDomain(assets) {
 
   // stage halo & energy rings
   const halo = makeHalo(0); stageRoot.add(halo.group);
+  // cast-only dark crimson void with spectral eyes/maw, and spectral teal curse debris around the open arena
+  const voidCurtain = makeVoidCurtain(); scene.add(voidCurtain.group);
+  const curseDebris = makeCurseDebris(); envRoot.add(curseDebris.group);
 
   // lights
   const hemi = new THREE.HemisphereLight(0x5c1512, 0x040101, 0.55); scene.add(hemi);
@@ -1329,6 +1458,8 @@ function buildShrineDomain(assets) {
   const stageRim = new THREE.PointLight(0xff321a, 0, 11, 1.8); stageRim.position.set(0.7, 2.4, -1.0); scene.add(stageRim);
   const camFill = new THREE.PointLight(0xfff8f2, 0, 14, 1.6); scene.add(camFill);
   const heroLight = new THREE.PointLight(0xffdcc4, 0, 15, 1.5); scene.add(heroLight);
+  const tealA = new THREE.PointLight(0x28cfe6, 0, 42, 1.8); tealA.position.set(-10.5, 4.6, -5.2); scene.add(tealA);
+  const tealB = new THREE.PointLight(0x4b7cff, 0, 42, 1.8); tealB.position.set(10.8, 5.0, -4.8); scene.add(tealB);
 
   // caster
   const caster = addCaster(scene, assets.sukuna, { scale: 1.22, dais: makeDais('#ff5a2c'), native: !!assets.sukunaNative, nativeKind: assets.sukunaKind || '' });
@@ -1374,10 +1505,14 @@ function buildShrineDomain(assets) {
     id: 0, scene, sky, envRoot, stageRoot, fx, reticle,
     update(snap, dt, camera, stage) {
       const t = snap.time, w = snap.world, e = snap.energy;
+      const ph = snap.phase; const ct = snap.castT;
+      const isCast = snap.mode === 1;
+      const voidBeat = isCast && ph === 2;   // dark crimson void (cast_t 2.75-10.25)
+      const wideBeat = isCast && ph === 4;   // wide dark shot + title slam (11.40-12.35)
       const su = sky.material.uniforms; su.uTime.value = t; su.uWorld.value = w; su.uEnergy.value = e; su.uFlash.value = snap.flash * 0.7;
       water.material.uniforms.uTime.value = t; water.material.uniforms.uEnergy.value = e; water.material.uniforms.uWaveR.value = snap.waveR; water.material.uniforms.uWaveA.value = snap.waveA; water.material.uniforms.uFlash.value = snap.flash;
       envRoot.visible = w > 0.015;
-      stageRoot.visible = w < 0.99;
+      stageRoot.visible = w < 0.99 && !voidBeat && !wideBeat;
       // caster transform
       const inStage = w < 0.5;
       let bx = snap.casterX, by = snap.casterY, bz = snap.casterZ;
@@ -1387,6 +1522,7 @@ function buildShrineDomain(assets) {
       const puff = 1 + (inStage ? 0.012 * Math.sin(t * 2.0 + 0.4) + 0.02 * e * Math.sin(t * 8.0) * (snap.phase === 1 ? 1 : 0.2) : 0.006 * Math.sin(t * 1.4));
       const envScale = caster.userData.native && !inStage ? 1.14 : 1.0;
       caster.scale.setScalar(envScale * puff);
+      caster.visible = !voidBeat;
       poseRig(snap, t, w);
       heroLight.position.set(bx + 1.45, 3.45, bz + 2.55);
       heroLight.intensity = w * (inStage ? 0 : 24) * (0.86 + 0.14 * Math.sin(t * 1.9));
@@ -1432,6 +1568,40 @@ function buildShrineDomain(assets) {
         const u = c.userData; c.position.x = u.basePos.x + Math.sin(t * u.speed + u.phase) * u.drift; c.position.y = u.basePos.y + Math.sin(t * u.speed * 0.8 + u.phase * 2) * u.drift * 0.7;
         c.material.rotation = u.baseRot + Math.sin(t * u.speed * 0.5 + u.phase) * 0.06; c.material.opacity = (u.opacityBase ?? (u.opacityBase = c.material.opacity)) * (0.7 + 0.3 * e);
       }
+      // ---- cast-only void curtain: crimson smoke, spectral eyes and fanged maw
+      let vcAlpha = 0, eyeA = 0, mawA = 0, vcPulse = 0;
+      if (voidBeat) {
+        vcAlpha = sstep(0.0, 0.4, ct - 2.75) * (1 - sstep(9.9, 10.25, ct));
+        const e1 = sstep(7.55, 7.75, ct) * (1 - sstep(8.02, 8.24, ct));
+        const e2 = sstep(8.3, 8.42, ct) * (1 - sstep(8.82, 9.06, ct));
+        eyeA = Math.max(e1 * 0.85, e2);
+        if (e2 > 0.01) eyeA *= 0.82 + 0.18 * Math.sin(ct * 37.0);
+        mawA = sstep(8.42, 8.56, ct) * (1 - sstep(8.82, 9.0, ct));
+        vcPulse = 0.34 + 0.2 * Math.sin(ct * 1.25) + 0.55 * Math.max(e1, e2, mawA);
+      } else if (wideBeat) {
+        vcAlpha = 0.95; eyeA = 0.055; mawA = 0; vcPulse = 0.3 + 0.12 * Math.sin(ct * 2.2);
+      }
+      voidCurtain.group.visible = vcAlpha > 0.01;
+      if (voidCurtain.group.visible) {
+        voidCurtain.backMat.uniforms.uTime.value = t;
+        voidCurtain.backMat.uniforms.uAlpha.value = vcAlpha;
+        voidCurtain.backMat.uniforms.uPulse.value = vcPulse;
+        for (const eye of voidCurtain.eyes) { eye.visible = eyeA > 0.01; eye.material.uniforms.uTime.value = t; eye.material.uniforms.uAlpha.value = eyeA; }
+        voidCurtain.maw.visible = false;
+        voidCurtain.motes.material.uniforms.uTime.value = t; voidCurtain.motes.material.uniforms.uPx.value = stage.px; voidCurtain.motes.material.uniforms.uOpacity.value = 0.5 * vcAlpha;
+      }
+      // ---- spectral teal curse debris flanking the shrine
+      curseDebris.mat.uniforms.uTime.value = t;
+      curseDebris.mat.uniforms.uAlpha.value = (0.5 + 0.32 * e) * (0.82 + 0.18 * Math.sin(t * 1.3));
+      for (const sl of curseDebris.slabs) {
+        sl.position.x = sl.userData.baseX + Math.sin(t * 0.46 + sl.userData.ph) * sl.userData.amp;
+        sl.position.y = sl.userData.baseY + Math.sin(t * 0.62 + sl.userData.ph * 1.3) * sl.userData.amp * 0.9;
+      }
+      curseDebris.motes.material.uniforms.uTime.value = t; curseDebris.motes.material.uniforms.uPx.value = stage.px;
+      curseDebris.motes.material.uniforms.uOpacity.value = (0.2 + 0.32 * e) * (0.7 + 0.3 * Math.sin(t * 1.1));
+      tealA.intensity = lerp(0, 46 + 28 * e, w) * (0.85 + 0.15 * Math.sin(t * 3.1));
+      tealB.intensity = lerp(0, 38 + 22 * e, w) * (0.85 + 0.15 * Math.sin(t * 2.7 + 1.4));
+
       updateTargets(targets, snap.targets, t, 0);
       updateFX(fx, snap, camera, t, w);
       // reticle

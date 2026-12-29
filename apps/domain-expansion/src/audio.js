@@ -6,7 +6,7 @@
 // skip behave like every other sound. If the clip is missing, the original
 // synth intro plays unchanged.
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const VOICE_DELAY = 0.60; // seconds after Enter so "Domain Expansion" lands on the sign card
+const VOICE_DELAY = 1.20; // seconds after Enter so "Domain Expansion" lands on the sign card
 
 export class DomainAudio {
   constructor() {

@@ -179,6 +179,20 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .cine-progress { position: absolute; z-index: 4; left: 0; right: 0; bottom: var(--bar); height: 2px; background: rgba(255, 255, 255, .1); }
 .cine-progress i { display: block; height: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); box-shadow: 0 0 14px var(--accent); }
 
+/* Malevolent Shrine reference-cut phases: 0 opening close-up, 1 sign + "Domain Expansion.",
+   2 dark crimson void, 3 second close-up, 4 wide dark + title slam, 5 shrine reveal + settled title. */
+#app[data-domain="0"] .cinema[data-phase="0"] .cine-quote { transition-delay: .08s; }
+#app[data-domain="0"] .cinema[data-phase="2"] .cine-flash { background: radial-gradient(circle at 50% 46%, #ffe0c8 0%, #ff3a1c 24%, #8e0d06 52%, #1c0304 80%, transparent 100%); animation: shrineCut .55s ease-out both; }
+#app[data-domain="0"] .cinema[data-phase="3"] .cine-title, #app[data-domain="0"] .cinema[data-phase="3"] .cine-sign { opacity: 0 !important; }
+#app[data-domain="0"] .cinema[data-phase="4"] .cine-title { bottom: calc(var(--bar) + 6.5vh); }
+#app[data-domain="0"] .cinema[data-phase="4"] .ct-kicker { opacity: 0; }
+#app[data-domain="0"] .cinema[data-phase="4"] .ct-jp { animation: titleSlam 1s cubic-bezier(.16, 1.05, .3, 1) both; }
+#app[data-domain="0"] .cinema[data-phase="4"] .ct-sub { opacity: 0; transform: translateY(8px); transition: none; }
+#app[data-domain="0"] .cinema[data-phase="4"] .ct-tag { opacity: 0; transition: none; }
+#app[data-domain="0"] .cinema[data-phase="5"] .cine-title { opacity: 1; transform: none; bottom: calc(var(--bar) + 4.6vh); }
+#app[data-domain="0"] .cinema[data-phase="5"] .ct-sub { opacity: 1; transform: none; transition-delay: .15s; }
+#app[data-domain="0"] .cinema[data-phase="5"] .ct-tag { opacity: 1; }
+
 /* ------------------------------------------------------------------ HUD */
 .hud { position: absolute; inset: 0; z-index: 15; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .4s ease, visibility .4s; }
 [data-mode="open"] .hud { opacity: 1; visibility: visible; }
@@ -325,6 +339,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @keyframes pulseDot { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent); } 70% { box-shadow: 0 0 0 9px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
 @keyframes glyphGlow { 0%, 100% { text-shadow: 0 0 16px color-mix(in srgb, var(--accent) 55%, transparent); } 50% { text-shadow: 0 0 30px var(--accent), 0 0 60px color-mix(in srgb, var(--accent) 55%, transparent); } }
 @keyframes flashPop { 0% { opacity: 0; } 12% { opacity: .85; } 100% { opacity: 0; } }
+@keyframes shrineCut { 0% { opacity: 0; } 9% { opacity: .92; } 100% { opacity: 0; } }
 @keyframes titleSlam {
   0% { opacity: 0; transform: scale(1.55) translateY(-14px); filter: blur(18px); letter-spacing: .38em; }
   42% { opacity: 1; filter: blur(0); }

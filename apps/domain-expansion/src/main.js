@@ -257,7 +257,7 @@ function enterDomain(dom = state.domain, seed = 0) {
   setMode('cast');
   audio.uiConfirm();
   // Malevolent Shrine: layer the bundled "Domain Expansion -> Malevolent Shrine" voice clip over the cast
-  audio.playDomainLine(state.domain, 0.60);
+  audio.playDomainLine(state.domain, 1.20);
 }
 
 function skipCast() {
@@ -316,8 +316,8 @@ function updateCinema(s) {
     lastPhase = ph; el.cinema.dataset.phase = String(ph);
     if (ph === 1) { /* sign appears */ }
     if (ph === 2) { el.cinema.classList.add('flashout'); }
-    if (ph === 3) { el.cinema.classList.remove('flashout'); }
-    if (ph === 4) { el.cinema.classList.add('settled'); }
+    if (ph >= 3) { el.cinema.classList.remove('flashout'); }
+    if (ph >= 4) { el.cinema.classList.add('settled'); }
   }
   el.cineBar.style.transform = `scaleX(${clamp(s.progress, 0, 1).toFixed(4)})`;
 }

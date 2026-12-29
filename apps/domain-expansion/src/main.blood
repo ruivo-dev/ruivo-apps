@@ -94,6 +94,20 @@ const CAST_FLASH_AT: f32 = 3.25
 const CAST_BLOOM_AT: f32 = 3.75
 const CAST_FULL_AT: f32 = 7.0
 const CAST_END: f32 = 9.6
+// Malevolent Shrine reference-cut beats (the 13.05s voice clip starts at cast_t + 1.20):
+//   1.30 "Domain Expansion." lands on the sign card
+//   2.75 cut to the dark crimson void
+//   7.45-8.95 spectral shrine eyes flash in the dark
+//  10.25 second Sukuna close-up
+//  11.40 wide dark shot + title slam as "Malevolent Shrine!" starts
+//  12.35 shrine erupts, 12.55 boom/full reveal, 14.20 hand-off to the open arena
+const SH_SIGN: f32 = 1.30
+const SH_VOID_AT: f32 = 2.75
+const SH_FACE_AT: f32 = 10.25
+const SH_WIDE_AT: f32 = 11.40
+const SH_BLOOM_AT: f32 = 12.35
+const SH_FULL_AT: f32 = 12.55
+const SH_END: f32 = 14.20
 const THIRD_CD: f32 = 7.5
 const THIRD_START: f32 = 3.0
 const BOSS_FIRST: f32 = 14.0
@@ -903,6 +917,12 @@ priv fn tick_fx(mut g: State, dt: f32) {
 
 // ---------------------------------------------------------------- cast sequence
 
+priv fn cast_sign_at(domain: u32) -> f32 { if domain == DOM_SHRINE { SH_SIGN } else { CAST_SIGN } }
+priv fn cast_flash_at(domain: u32) -> f32 { if domain == DOM_SHRINE { SH_VOID_AT } else { CAST_FLASH_AT } }
+priv fn cast_bloom_at(domain: u32) -> f32 { if domain == DOM_SHRINE { SH_BLOOM_AT } else { CAST_BLOOM_AT } }
+priv fn cast_full_at(domain: u32) -> f32 { if domain == DOM_SHRINE { SH_FULL_AT } else { CAST_FULL_AT } }
+priv fn cast_end(domain: u32) -> f32 { if domain == DOM_SHRINE { SH_END } else { CAST_END } }
+
 priv fn tick_cast(mut g: State, dt: f32, mut ev: Events) {
     let t0 = g.cast_t
     let t = g.cast_t + dt
@@ -913,29 +933,56 @@ priv fn tick_cast(mut g: State, dt: f32, mut ev: Events) {
         g.cast_flags |= 16u32
         push_event(mut ev, EV_CAST_START, 0.0, 0.0, 0.0, g.domain.to_f32(), 0.0, 0.0, 0.0)
     }
-    if (g.cast_flags & 1u32) == 0u32 && t >= CAST_SIGN {
+    if (g.cast_flags & 1u32) == 0u32 && t >= cast_sign_at(g.domain) {
         g.cast_flags |= 1u32
         add_pulse(mut g, 0.0, 1.5, -0.2, 1.8, 0.6, PU_CAST)
         g.shake = std.f32.max(g.shake, 0.35)
         push_event(mut ev, EV_SIGN, 0.0, 1.5, 0.0, g.domain.to_f32(), 0.0, 0.0, 0.0)
     }
-    if (g.cast_flags & 2u32) == 0u32 && t >= CAST_FLASH_AT {
+    if (g.cast_flags & 2u32) == 0u32 && t >= cast_flash_at(g.domain) {
         g.cast_flags |= 2u32
-        add_pulse(mut g, 0.0, 1.6, 0.5, 2.4, 0.65, PU_CAST)
-        add_pulse(mut g, 0.0, 1.6, 0.5, 3.2, 0.8, PU_VOID)
-        g.shake = 1.6
+        if g.domain == DOM_SHRINE {
+            // hard cut from the close-up into the dark crimson void
+            add_pulse(mut g, 0.0, 4.2, -10.0, 8.0, 0.9, PU_BREACH)
+            g.shake = std.f32.max(g.shake, 0.8)
+        } else {
+            add_pulse(mut g, 0.0, 1.6, 0.5, 2.4, 0.65, PU_CAST)
+            add_pulse(mut g, 0.0, 1.6, 0.5, 3.2, 0.8, PU_VOID)
+            g.shake = 1.6
+        }
         push_event(mut ev, EV_FLASH, 0.0, 1.6, 0.0, g.domain.to_f32(), 0.0, 0.0, 0.0)
     }
-    if (g.cast_flags & 4u32) == 0u32 && t >= CAST_BLOOM_AT {
+    if (g.cast_flags & 4u32) == 0u32 && t >= cast_bloom_at(g.domain) {
         g.cast_flags |= 4u32
-        add_pulse(mut g, 0.0, 0.25, -5.0, 34.0, 1.8, PU_WAVE)
-        add_pulse(mut g, 0.0, 4.5, -5.5, 14.0, 1.6, PU_OPEN)
+        if g.domain == DOM_SHRINE {
+            // shrine materialises out of the dark behind the "Malevolent Shrine!" line
+            add_pulse(mut g, 0.0, 0.25, -5.0, 38.0, 1.9, PU_WAVE)
+            add_pulse(mut g, 0.0, 4.8, -5.8, 18.0, 1.7, PU_OPEN)
+            add_pulse(mut g, 0.0, 6.6, -9.2, 12.0, 1.5, PU_BREACH)
+            g.shake = std.f32.max(g.shake, 1.25)
+        } else {
+            add_pulse(mut g, 0.0, 0.25, -5.0, 34.0, 1.8, PU_WAVE)
+            add_pulse(mut g, 0.0, 4.5, -5.5, 14.0, 1.6, PU_OPEN)
+        }
         push_event(mut ev, EV_BLOOM, 0.0, 3.0, -4.0, g.domain.to_f32(), 0.0, 0.0, 0.0)
     }
-    if (g.cast_flags & 8u32) == 0u32 && t >= CAST_FULL_AT {
+    if (g.cast_flags & 8u32) == 0u32 && t >= cast_full_at(g.domain) {
         g.cast_flags |= 8u32
         setup_open(mut g, false)
+        if g.domain == DOM_SHRINE {
+            // keep the reveal clean: spirits arrive staggered only after the hand-off into the open arena
+            let rem = cast_end(g.domain) - t
+            for i in 0..8u64 {
+                let gt = g.targets[i]
+                gt.timer += rem
+                g.targets[i] = gt
+            }
+        }
         add_pulse(mut g, 0.0, 0.25, -4.5, 26.0, 2.0, PU_WAVE)
+        if g.domain == DOM_SHRINE {
+            add_pulse(mut g, 0.0, 5.0, -6.5, 22.0, 1.8, PU_OPEN)
+            add_pulse(mut g, 0.0, 0.2, -1.0, 16.0, 1.7, PU_KILL)
+        }
         g.shake = 0.9
         push_event(mut ev, EV_FULL, 0.0, 4.2, -5.0, g.domain.to_f32(), 0.0, 0.0, 0.0)
         // one huge celebratory slash across the world
@@ -945,9 +992,9 @@ priv fn tick_cast(mut g: State, dt: f32, mut ev: Events) {
     // once the domain is fully open, let staggered targets spawn while the camera settles
     tick_targets(mut g, dt, mut ev, (g.cast_flags & 8u32) != 0u32)
     tick_fx(mut g, dt)
-    if t >= CAST_END {
+    if t >= cast_end(g.domain) {
         g.mode = MODE_OPEN
-        g.cast_t = CAST_END
+        g.cast_t = cast_end(g.domain)
         g.open_t = 0.0
         g.cast_flags |= 32u32
         add_pulse(mut g, 0.0, 0.25, -4.5, 22.0, 1.6, PU_WAVE)
@@ -1174,8 +1221,12 @@ priv fn tick_open(mut g: State, input: u32, dt: f32, mut ev: Events) {
 
 // ---------------------------------------------------------------- emit snapshot + camera
 
-priv fn phase_of(t: f32) -> u32 {
-    if t < CAST_SIGN { 0u32 } else if t < CAST_FLASH_AT { 1u32 } else if t < CAST_BLOOM_AT { 2u32 } else if t < CAST_FULL_AT { 3u32 } else { 4u32 }
+priv fn phase_of(t: f32, domain: u32) -> u32 {
+    if domain == DOM_SHRINE {
+        if t < SH_SIGN { 0u32 } else if t < SH_VOID_AT { 1u32 } else if t < SH_FACE_AT { 2u32 } else if t < SH_WIDE_AT { 3u32 } else if t < SH_BLOOM_AT { 4u32 } else { 5u32 }
+    } else {
+        if t < CAST_SIGN { 0u32 } else if t < CAST_FLASH_AT { 1u32 } else if t < CAST_BLOOM_AT { 2u32 } else if t < CAST_FULL_AT { 3u32 } else { 4u32 }
+    }
 }
 
 priv fn open_cam(g: State, domain: u32, time: f32, aim_x: f32, aim_y: f32) -> (f32, f32, f32, f32, f32, f32, f32) {
@@ -1241,9 +1292,102 @@ priv fn emit_out(g: State, ev: Events, mut out: [f32]) -> u32 {
     let lx: f32 = 0.0; let ly: f32 = 0.0; let lz: f32 = 0.0; let fov: f32 = 55.0; let roll: f32 = 0.0
 
     if mode == MODE_CAST {
-        phase = phase_of(t)
+        phase = phase_of(t, domain)
+        if domain == DOM_SHRINE {
+            // ---- Malevolent Shrine: reference cut synced to the 13s voice clip
+            // fast crimson cut -> 7.5s dark void -> second close-up -> wide dark shot + title -> shrine eruption
+            let eye_p = smoothstep(SH_VOID_AT + 4.6, SH_VOID_AT + 5.0, t) * (1.0 - smoothstep(SH_VOID_AT + 6.1, SH_VOID_AT + 6.8, t))
+            world = smoothstep(SH_BLOOM_AT + 0.02, SH_BLOOM_AT + 0.22, t)
+            bloom = smoothstep(SH_BLOOM_AT - 0.05, SH_BLOOM_AT + 0.55, t)
+            rise = ease_out(smoothstep(SH_BLOOM_AT, SH_FULL_AT, t))
+            wave_r = 0.0; wave_a = 0.0
+            if t >= SH_BLOOM_AT {
+                let ws = (t - SH_BLOOM_AT) / 1.85
+                wave_r = ws * 46.0
+                wave_a = (1.0 - ws.clamp(0.0, 1.0)) * 0.95
+            }
+            if t < SH_VOID_AT {
+                energy = smoothstep(0.15, 2.6, t) * 0.85
+                cglow = 0.55 + 0.4 * smoothstep(0.4, SH_SIGN + 0.4, t)
+            } else if t < SH_FACE_AT {
+                energy = 0.18 + 0.1 * std.f32.sin(t * 1.3) + 0.62 * eye_p
+                cglow = 0.3
+            } else if t < SH_WIDE_AT {
+                energy = 0.55 + 0.3 * smoothstep(SH_FACE_AT, SH_WIDE_AT, t)
+                cglow = 0.95
+            } else if t < SH_BLOOM_AT {
+                energy = 0.5 + 0.35 * smoothstep(SH_WIDE_AT, SH_BLOOM_AT, t)
+                cglow = 0.85
+            } else {
+                energy = 1.0
+                cglow = 1.0
+            }
+            // flashes: sign pulse, hard cut flash, reveal flash, boom flash
+            flash = 0.0
+            flash += 0.16 * smoothstep(SH_SIGN - 0.04, SH_SIGN + 0.02, t) * (1.0 - smoothstep(SH_SIGN + 0.06, SH_SIGN + 0.4, t))
+            flash += 0.34 * smoothstep(SH_VOID_AT - 0.03, SH_VOID_AT + 0.02, t) * (1.0 - smoothstep(SH_VOID_AT + 0.06, SH_VOID_AT + 0.36, t))
+            flash += 0.6 * smoothstep(SH_BLOOM_AT + 0.02, SH_BLOOM_AT + 0.12, t) * (1.0 - smoothstep(SH_BLOOM_AT + 0.14, SH_FULL_AT + 0.36, t))
+            flash += 0.24 * smoothstep(SH_FULL_AT - 0.03, SH_FULL_AT + 0.04, t) * (1.0 - smoothstep(SH_FULL_AT + 0.07, SH_FULL_AT + 0.55, t))
+            // shakes: sign hit, cut, low rumble through the void, reveal eruption
+            shake = 0.0
+            shake += 0.32 * smoothstep(SH_SIGN - 0.03, SH_SIGN + 0.02, t) * (1.0 - smoothstep(SH_SIGN + 0.05, SH_SIGN + 0.4, t))
+            shake += 0.8 * smoothstep(SH_VOID_AT - 0.02, SH_VOID_AT + 0.03, t) * (1.0 - smoothstep(SH_VOID_AT + 0.08, SH_VOID_AT + 0.55, t))
+            if t > SH_VOID_AT + 0.55 && t < SH_FACE_AT {
+                shake += 0.045 + 0.035 * std.f32.sin(t * 8.5) + 0.12 * eye_p
+            }
+            if t > SH_FACE_AT && t < SH_WIDE_AT {
+                shake += 0.075 + 0.05 * std.f32.sin(t * 7.0)
+            }
+            if t > SH_WIDE_AT && t < SH_BLOOM_AT {
+                shake += 0.09 + 0.06 * std.f32.sin(t * 11.0)
+            }
+            shake += 1.55 * smoothstep(SH_BLOOM_AT - 0.02, SH_BLOOM_AT + 0.05, t) * (1.0 - smoothstep(SH_BLOOM_AT + 0.1, SH_FULL_AT + 0.5, t))
+            shake += 0.85 * smoothstep(SH_FULL_AT - 0.03, SH_FULL_AT + 0.04, t) * (1.0 - smoothstep(SH_FULL_AT + 0.08, SH_FULL_AT + 0.7, t))
+
+            if t < SH_SIGN {
+                // opening close-up: caster framed for the quote
+                cx = 0.0; cy = 0.0; cz = 0.0; cyaw = 0.0
+                let s = ease_out(t / SH_SIGN)
+                camx = 0.42 - 0.16 * s; camy = 1.88; camz = 3.05 - 0.28 * s
+                lx = 0.0; ly = 1.95; lz = 0.0; fov = 32.0 - 1.0 * s
+            } else if t < SH_VOID_AT {
+                // "Domain Expansion." straight-on push-in on the seal while the sign card lands
+                cx = 0.0; cy = 0.0; cz = 0.0; cyaw = 0.0
+                let s = (t - SH_SIGN) / (SH_VOID_AT - SH_SIGN)
+                camx = 0.26 * (1.0 - ease_out(s)) + std.f32.sin(t * 2.1) * 0.012; camy = 1.9 + 0.02 * s; camz = 2.77 - 0.5 * ease_out(s)
+                lx = 0.0; ly = 1.97; lz = 0.0; fov = 31.0 - 1.3 * s; roll = std.f32.sin(t * 1.7) * 0.005
+            } else if t < SH_FACE_AT {
+                // dark crimson void: drifting camera watching for the spectral shrine eyes
+                cx = 0.0; cy = 0.0; cz = 0.0; cyaw = 0.0
+                let u = t - SH_VOID_AT
+                camx = std.f32.sin(u * 0.21) * 0.85; camy = 4.85 + std.f32.sin(u * 0.33) * 0.4 - 0.35 * eye_p; camz = 18.6 - u * 0.1 - 2.4 * eye_p
+                lx = 0.0; ly = 5.2 + std.f32.sin(u * 0.24) * 0.2; lz = -14.0; fov = 44.0 - 2.2 * eye_p + std.f32.sin(u * 0.4) * 0.6
+                roll = std.f32.sin(u * 0.3) * 0.006
+            } else if t < SH_WIDE_AT {
+                // second Sukuna close-up right before the line is named
+                cx = 0.0; cy = 0.0; cz = 0.0; cyaw = 0.0
+                let s = (t - SH_FACE_AT) / (SH_WIDE_AT - SH_FACE_AT)
+                camx = std.f32.sin(t * 1.9) * 0.008; camy = 1.9; camz = 2.72 - 0.5 * ease_out(s)
+                lx = 0.0; ly = 1.99; lz = 0.0; fov = 30.5 - 1.2 * s; roll = std.f32.sin(t * 1.5) * 0.004
+            } else if t < SH_BLOOM_AT {
+                // wide dark shot: tiny Sukuna facing the void, title slams on "Malevolent Shrine!"
+                cx = 0.0; cy = 0.0; cz = 0.0; cyaw = 0.0
+                let s = (t - SH_WIDE_AT) / (SH_BLOOM_AT - SH_WIDE_AT)
+                camx = 0.12 + 0.16 * s; camy = 3.8 + 0.15 * s; camz = 24.8 - 0.8 * s
+                lx = 0.0; ly = 1.1; lz = -8.5; fov = 42.5; roll = std.f32.sin(t * 1.3) * 0.004
+            } else {
+                // shrine eruption + reveal, easing into the exact open-arena camera for a seamless hand-off
+                let fc = final_caster(g, domain)
+                cx = fc.0; cy = fc.1; cz = fc.2; cyaw = fc.3
+                let s = ease_out((t - SH_BLOOM_AT) / (SH_END - SH_BLOOM_AT))
+                let oc = open_cam(g, domain, g.time, 0.0, 3.6)
+                camx = 0.28 + (oc.0 - 0.28) * s; camy = 3.95 + (oc.1 - 3.95) * s; camz = 24.0 + (oc.2 - 24.0) * s
+                lx = 0.0 + (oc.3 - 0.0) * s; ly = 1.1 + (oc.4 - 1.1) * s; lz = -8.5 + (oc.5 + 8.5) * s
+                fov = 42.5 + (oc.6 - 42.5) * s; roll = std.f32.sin(t * 1.1) * 0.003 * (1.0 - s)
+            }
+        } else {
         energy = smoothstep(0.25, 3.3, t)
-        let flash_mul = if domain == DOM_VOID { 0.92 } else if domain == DOM_SHADOW { 0.58 } else { 0.74 }
+        let flash_mul = if domain == DOM_VOID { 0.92 } else { 0.58 }
         // pre-bloom: ink void with caster
         world = smoothstep(3.55, 4.3, t)
         bloom = smoothstep(3.35, 5.6, t)
@@ -1263,40 +1407,7 @@ priv fn emit_out(g: State, ev: Events, mut out: [f32]) -> u32 {
         shake += 0.95 * smoothstep(6.96, 7.05, t) * (1.0 - smoothstep(7.1, 8.2, t))
 
         // caster + camera per domain
-        if domain == DOM_SHRINE {
-            if t < CAST_BLOOM_AT {
-                cx = 0.0; cy = 0.0; cz = 0.0; cyaw = 0.0
-                if t < CAST_SIGN {
-                    let s = ease_out(t / CAST_SIGN)
-                    camx = 0.40 - 0.11 * s; camy = 2.03; camz = 2.84 - 0.38 * s
-                    lx = 0.0; ly = 2.0; lz = 0.0; fov = 33.0 - 1.3 * s
-                } else if t < CAST_FLASH_AT {
-                    let s = (t - CAST_SIGN) / (CAST_FLASH_AT - CAST_SIGN)
-                    let a = 0.5 + 1.08 * s
-                    let r = 2.66 - 0.38 * s
-                    camx = std.f32.sin(a) * r; camy = 1.73 + 0.12 * s; camz = std.f32.cos(a) * r
-                    lx = 0.0; ly = 1.99; lz = 0.0; fov = 36.5 - 4.2 * s; roll = (s - 0.5) * -0.045
-                } else {
-                    let s = (t - CAST_FLASH_AT) / (CAST_BLOOM_AT - CAST_FLASH_AT)
-                    camx = 0.0; camy = 2.2 + 0.55 * s; camz = 2.58 + 12.5 * s
-                    lx = 0.0; ly = 1.98; lz = 0.0; fov = 39.0 + 18.0 * s
-                }
-            } else {
-                let fc = final_caster(g, domain)
-                cx = fc.0; cy = fc.1; cz = fc.2; cyaw = fc.3
-                if t < CAST_FULL_AT {
-                    let s = ease_out((t - CAST_BLOOM_AT) / (CAST_FULL_AT - CAST_BLOOM_AT))
-                    camx = 0.55 - 0.75 * s; camy = 1.55 + 4.85 * s; camz = 12.6 + 9.0 * s
-                    lx = 0.0; ly = 3.45 + 0.85 * s; lz = -5.4; fov = 57.0 - 6.0 * s
-                } else {
-                    let s = ease_out((t - CAST_FULL_AT) / (CAST_END - CAST_FULL_AT))
-                    let oc = open_cam(g, domain, 0.0, 0.0, 3.6)
-                    camx = -0.2 + (oc.0 - (-0.2)) * s; camy = 6.4 + (oc.1 - 6.4) * s; camz = 21.6 + (oc.2 - 21.6) * s
-                    lx = 0.0 + (oc.3 - 0.0) * s; ly = 4.3 + (oc.4 - 4.3) * s; lz = -5.4 + (oc.5 + 5.4) * s
-                    fov = 51.0 + (oc.6 - 51.0) * s
-                }
-            }
-        } else if domain == DOM_VOID {
+        if domain == DOM_VOID {
             if t < CAST_BLOOM_AT {
                 cx = 0.0; cy = 0.0; cz = 0.0; cyaw = 0.0
                 if t < CAST_SIGN {
@@ -1362,6 +1473,7 @@ priv fn emit_out(g: State, ev: Events, mut out: [f32]) -> u32 {
                     fov = 55.0 + (oc.6 - 55.0) * s
                 }
             }
+        }
         }
     } else if mode == MODE_OPEN {
         let oc = open_cam(g, domain, g.time, g.aim_x, g.aim_y)
@@ -1439,7 +1551,7 @@ priv fn emit_out(g: State, ev: Events, mut out: [f32]) -> u32 {
     out[H_CLEAVE] = (g.cleave_hold / 0.16).clamp(0.0, 1.0)
     out[H_OPEN_T] = g.open_t
     out[H_SUB] = g.last_cleave.to_f32()
-    out[H_CAST_PROGRESS] = (g.cast_t / CAST_END).clamp(0.0, 1.0)
+    out[H_CAST_PROGRESS] = (g.cast_t / cast_end(g.domain)).clamp(0.0, 1.0)
     out[H_SLASH_N] = 0.0
     out[H_ALIVE] = 0.0
     out[H_EV_N] = ev.n.to_f32()
@@ -1572,9 +1684,9 @@ pub fn skip_cast(mut state: [f32]) {
     let g = load_state(state)
     if g.mode != MODE_CAST { return }
     g.mode = MODE_OPEN
-    g.cast_t = CAST_END
+    g.cast_t = cast_end(g.domain)
     g.open_t = 0.0
-    g.time = CAST_END
+    g.time = cast_end(g.domain)
     g.cast_flags = 63u32
     g.shake = 0.0
     g.flash = 0.0
@@ -1631,7 +1743,7 @@ test "cast timeline blooms and opens into the sandbox" {
     let saw_flash = false
     let saw_wave = false
     let steps = 0u32
-    for _ in 0..700 {
+    for _ in 0..1000 {
         let bits = tick(mut s, 0u32, 0.0, 3.6, 0.0166667, mut o)
         steps += 1u32
         if (bits & (1u32 << (EV_FLASH - 1u32))) != 0u32 { saw_flash = true }
@@ -1643,8 +1755,9 @@ test "cast timeline blooms and opens into the sandbox" {
     assert o[H_MODE] == MODE_OPEN.to_f32()
     assert o[H_SLASH_N] > 0.0
     assert o[H_RISE] == 1.0
-    assert steps < 620u32
-    // targets are live when open begins
+    assert steps > 800u32 && steps < 900u32
+    // Shrine keeps its reveal clean and lets the staggered spirits arrive once the arena is open
+    for _ in 0..120 { let _ = tick(mut s, 0u32, 0.0, 3.6, 0.0166667, mut o) }
     let alive = 0u32
     for i in 0..MAX_TARGETS {
         if s[S_TARGETS + i * S_TARGET_STRIDE].to_u32() == T_ALIVE { alive += 1u32 }
@@ -1752,7 +1865,7 @@ test "each domain runs its own cast and yields distinct live output" {
         let s = [0.0f32; 1024]
         let o = [0.0f32; 1024]
         start_domain(mut s, dom, 42u32 + dom)
-        for _ in 0..600 {
+        for _ in 0..1100 {
             let _ = tick(mut s, 0u32, 0.0, 3.0, 0.0166667, mut o)
             if o[H_MODE] == MODE_OPEN.to_f32() { break }
         }
@@ -1864,4 +1977,41 @@ test "special-grade boss wave spawns, tracks health and dies for bonus" {
     for _ in 0..25 { let _ = tick(mut s, 0u32, bx, by, 0.05, mut o) }
     assert load_state(s).boss_active == 0u32
     assert load_state(s).integrity >= 100.0
+}
+
+test "shrine cast follows the reference cut synced to the voice clip" {
+    let s = [0.0f32; 1024]
+    let o = [0.0f32; 1024]
+    start_domain(mut s, 0u32, 123u32)
+    let saw_void = false
+    let saw_face = false
+    let saw_wide = false
+    let saw_reveal = false
+    let sign_at: f32 = 0.0
+    let cut_at: f32 = 0.0
+    let bloom_at: f32 = 0.0
+    let full_at: f32 = 0.0
+    let end_at: f32 = 0.0
+    let void_world: f32 = 0.0
+    for _ in 0..1100 {
+        let bits = tick(mut s, 0u32, 0.0, 3.6, 0.0166667, mut o)
+        let ph = o[H_PHASE].to_u32()
+        let ct = o[H_CAST_T]
+        if ph == 2u32 { saw_void = true; void_world = o[H_WORLD] }
+        if ph == 3u32 { saw_face = true }
+        if ph == 4u32 { saw_wide = true }
+        if ph == 5u32 { saw_reveal = true }
+        if (bits & (1u32 << (EV_SIGN - 1u32))) != 0u32 { sign_at = ct }
+        if (bits & (1u32 << (EV_FLASH - 1u32))) != 0u32 { cut_at = ct }
+        if (bits & (1u32 << (EV_BLOOM - 1u32))) != 0u32 { bloom_at = ct }
+        if (bits & (1u32 << (EV_FULL - 1u32))) != 0u32 { full_at = ct }
+        if o[H_MODE] == MODE_OPEN.to_f32() { end_at = ct; break }
+    }
+    assert saw_void && saw_face && saw_wide && saw_reveal
+    assert void_world == 0.0
+    assert sign_at > 1.25 && sign_at < 1.40
+    assert cut_at > 2.70 && cut_at < 2.85
+    assert bloom_at > 12.30 && bloom_at < 12.45
+    assert full_at > 12.50 && full_at < 12.70
+    assert end_at > 14.10 && end_at < 14.30
 }
