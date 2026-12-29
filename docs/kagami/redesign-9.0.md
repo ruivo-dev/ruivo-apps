@@ -638,9 +638,31 @@ closes the five applicable gaps:
 re-recorded (49.36 s).
 
 
+## 2p. Round 13b — sprite consistency normalization (the "clusterfuck" fix)
+
+Playtest: custom strips had inconsistent character sizes — each generated
+frame had been fit-scaled individually, so poses within one animation were
+different heights, and boss custom poses were up to 40% taller than the pack
+idle frames they cut to.
+
+- **Reassembled every custom strip with one uniform scale per strip**:
+  the tallest frame matches the pack sheet's max character height exactly
+  (measured per pack sheet), all frames share that single scale factor.
+- **Feet-centroid anchoring**: frames align by the centroid of their bottom
+  25% (feet/contact patch) on a shared baseline per cell — no more horizontal
+  popping when a lunge extends the bounding box.
+- Cell sizes recomputed per strip; `sheetrig` registrar updated (anchors
+  ax=cw/2, ay=ch−8). Crane/Thief customs are 2.5–2.7× NN upscales of 64 px
+  generations to reach pack heights (159/157/164 px) — chunkier texels,
+  correct screen size.
+- **Verification**: consistency preview contact sheets (baseline-aligned
+  frames), in-game idle-vs-attack captures (size now matches), QA **79/79**,
+  demo re-recorded (49.74 s). No Blood changes.
+
+
 ### Demo video
 
-`qa-shots/kagami-9.0-demo.mp4` (49.36 s, 1280×720, H.264/AAC; music-only track
+`qa-shots/kagami-9.0-demo.mp4` (49.74 s, 1280×720, H.264/AAC; music-only track
 muxed from the in-game loops) — recorded live in real-time via
 `apps/kagami/dev/demo-video.mjs` (Playwright WebM capture + ffmpeg): title →
 cold-open dialogue → arena combat (light chain, cast, Petal Storm, dash →

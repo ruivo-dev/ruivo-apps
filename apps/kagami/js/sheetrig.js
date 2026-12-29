@@ -54,20 +54,20 @@ function registerCustom(key, file, cw, ch, frames, ax, ay) {
   img.onerror = () => { sh.err = true; };
   img.src = './assets/sengoku/characters/' + file;
 }
-registerCustom('miko_attack2', 'custom_miko_attack.png', 96, 120, 8, 48, 112);
-registerCustom('miko_run2', 'custom_miko_run.png', 96, 104, 8, 48, 96);
+registerCustom('miko_attack2', 'custom_miko_attack.png', 104, 120, 8, 52, 112);
+registerCustom('miko_run2', 'custom_miko_run.png', 80, 104, 8, 40, 96);
 IMGS.miko_run2.fps = 18;
-registerCustom('custom_sumi_attack', 'custom_sumi_attack.png', 128, 96, 8, 64, 88);
-registerCustom('custom_neko_attack', 'custom_neko_attack.png', 128, 96, 8, 64, 88);
-registerCustom('custom_oni_attack', 'custom_oni_attack.png', 128, 96, 8, 64, 88);
-registerCustom('custom_cho_attack', 'custom_cho_attack.png', 128, 96, 8, 64, 88);
-registerCustom('custom_koi_attack', 'custom_koi_attack.png', 128, 96, 8, 64, 88);
-registerCustom('custom_kasa_attack', 'custom_kasa_attack.png', 128, 96, 8, 64, 88);
-registerCustom('custom_tengu_attack', 'custom_tengu_attack.png', 128, 96, 8, 64, 88);
-registerCustom('custom_widow_attack', 'custom_widow_attack.png', 160, 128, 8, 80, 116);
-registerCustom('custom_crane_attack', 'custom_crane_attack.png', 144, 144, 8, 72, 132);
-registerCustom('custom_thiefh_attack', 'custom_thiefh_attack.png', 128, 128, 8, 64, 116);
-registerCustom('custom_thieff_attack', 'custom_thieff_attack.png', 160, 112, 8, 80, 100);
+registerCustom('custom_sumi_attack', 'custom_sumi_attack.png', 96, 104, 8, 48, 96);
+registerCustom('custom_neko_attack', 'custom_neko_attack.png', 112, 112, 8, 56, 104);
+registerCustom('custom_oni_attack', 'custom_oni_attack.png', 96, 112, 8, 48, 104);
+registerCustom('custom_cho_attack', 'custom_cho_attack.png', 88, 104, 8, 44, 96);
+registerCustom('custom_koi_attack', 'custom_koi_attack.png', 104, 112, 8, 52, 104);
+registerCustom('custom_kasa_attack', 'custom_kasa_attack.png', 88, 112, 8, 44, 104);
+registerCustom('custom_tengu_attack', 'custom_tengu_attack.png', 88, 104, 8, 44, 96);
+registerCustom('custom_widow_attack', 'custom_widow_attack.png', 96, 112, 8, 48, 104);
+registerCustom('custom_crane_attack', 'custom_crane_attack.png', 168, 192, 8, 84, 184);
+registerCustom('custom_thiefh_attack', 'custom_thiefh_attack.png', 168, 192, 8, 84, 184);
+registerCustom('custom_thieff_attack', 'custom_thieff_attack.png', 192, 200, 8, 96, 192);
 const CUST_YOKAI = { sumi: 'custom_sumi_attack', nekomata: 'custom_neko_attack', oni: 'custom_oni_attack', chochin: 'custom_cho_attack', koi: 'custom_koi_attack', kasa: 'custom_kasa_attack', tengu: 'custom_tengu_attack' };
 
 export function preloadSprites(timeout = 9000) {

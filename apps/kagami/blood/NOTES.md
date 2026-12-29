@@ -300,4 +300,8 @@ Build output: `apps/kagami/kagami.wasm` (see `build.sh`).
     chamber retry at full HP (pay forfeited), Esc = bank + hall. Boss bar
     ghost drain, velocity camera look-ahead, heavy-hit echo layers (JS).
     Blood 35/35, QA 79/79.
+33. **Round 13b (art only)**: all custom strips reassembled with uniform
+    per-strip scale (target = pack max char height per sheet) and
+    feet-centroid anchoring; registrar cell dims updated in `sheetrig.js`.
+    QA 79/79.
 
