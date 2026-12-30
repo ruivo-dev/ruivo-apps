@@ -98,8 +98,8 @@ export const OWNER_COL = { KIKU: '#7fe0b8', MIRROR: '#b4d3e6', WIDOW: '#f6c453' 
 
 export const WEAPONS = [
   { id: 0, key: 'katana', name: 'KATANA', sub: 'THE KEEPER\'S BLADE', desc: 'BALANCED · 1.0× DMG · 1.0× REACH', detail: 'Steady damage, reach and poise. No weaknesses.' },
-  { id: 1, key: 'fan', name: 'TESSEN FAN', sub: 'DANCING LIGHTS', desc: 'SWIFT · SLOW/CHILL HITS · Ω 360° PETAL SPIN', detail: 'Move +12%, light hits chill non-bosses, light finisher restores a dash charge, Ω cleave spins a full 360° sweep.' },
-  { id: 2, key: 'odachi', name: 'ODACHI', sub: 'MOON CLEAVER', desc: 'HEAVY · +20% DMG · Ω FIRES A CRESCENT WAVE', detail: 'Longer reach and harder hits, +50% heavy/cleave poise, each Ω cleave launches a piercing crescent wave.' },
+  { id: 1, key: 'fan', name: 'TESSEN FAN', sub: 'DANCING LIGHTS', desc: 'SWIFT · CHILL HITS · OMEGA 360 PETAL SPIN', detail: 'Move +12%, light hits chill non-bosses, light finisher restores a dash charge, Omega cleave spins a full 360 sweep.' },
+  { id: 2, key: 'odachi', name: 'ODACHI', sub: 'MOON CLEAVER', desc: 'HEAVY · +20% DMG · OMEGA FIRES A CRESCENT WAVE', detail: 'Longer reach and harder hits, +50% heavy/cleave poise, each Omega cleave launches a piercing crescent wave.' },
 ];
 
 export const MIRROR_UPGRADES = [
@@ -108,6 +108,13 @@ export const MIRROR_UPGRADES = [
   { id: 'hand', name: 'OPENING HAND', desc: 'START EACH RUN WITH A RANDOM ART', max: 1, costs: [90] },
   { id: 'castCd', name: 'CAST FOCUS', desc: '-15% CAST COOLDOWN PER RANK', max: 2, costs: [60, 100] },
   { id: 'revive', name: 'SECOND WIND', desc: 'ONCE PER RUN, RISE WITH 4 PETALS', max: 1, costs: [120] },
+  // Round 19 horizontal unlocks: keepsakes (equipped at RELICS) and weapon aspects
+  { id: 'relicFox', name: 'KEEPSAKE · FOX CHARM', desc: 'EQUIP AT RELICS · BEGIN RUNS WITH PETAL STORM', max: 1, costs: [70] },
+  { id: 'relicLens', name: 'KEEPSAKE · MIRROR LENS', desc: 'EQUIP AT RELICS · BEGIN RUNS WITH MIRROR IMAGE', max: 1, costs: [80] },
+  { id: 'relicBell', name: 'KEEPSAKE · BELL TOKEN', desc: 'EQUIP AT RELICS · BEGIN RUNS WITH GLASS BELL', max: 1, costs: [90] },
+  { id: 'aspectKatana', name: 'ASPECT · SAKURA OATH', desc: 'KATANA · LIGHT FINISHER FIRES A PETAL BLADE WAVE', max: 1, costs: [100] },
+  { id: 'aspectFan', name: 'ASPECT · TEMPEST VOW', desc: 'TESSEN · OMEGA COSTS 3 LESS · CHILL HITS +0.4S', max: 1, costs: [100] },
+  { id: 'aspectOdachi', name: 'ASPECT · ONI VOW', desc: 'ODACHI · HEAVY/CLEAVE POISE +25% · WAVE +25% DMG', max: 1, costs: [100] },
 ];
 
 export const EVENTS = [
@@ -165,6 +172,7 @@ export const EVENTS = [
 export const HUB_STATIONS = [
   { id: 'mirror', x: 126, y: 214, label: 'MIRROR', sub: 'SPEND MOON' },
   { id: 'arsenal', x: 238, y: 204, label: 'ARSENAL', sub: '' },
+  { id: 'relics', x: 150, y: 284, label: 'RELICS', sub: 'KEEPSAKES' },
   { id: 'descent', x: 404, y: 194, label: 'DESCENT', sub: '' },
   { id: 'kiku', x: 518, y: 216, label: 'KIKU', sub: 'TALK' },
   { id: 'moonfall', x: 320, y: 248, label: 'MOONFALL', sub: '' },

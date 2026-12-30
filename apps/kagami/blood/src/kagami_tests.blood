@@ -2100,3 +2100,54 @@ test "round 18: phase-2 boss patterns (Requiem, Crossing Storm, Thousand Cuts)" 
     assert w2.player.hp < 8.0
     let _ = out
 }
+
+test "round 19: keepsakes and weapon aspects (flags bits 4-7)" {
+    let out = [0.0f32; 3584]
+    // Keepsake flags choose the starting rank-1 art.
+    let w1 = World.new()
+    begin_run_setup(mut w1, 5, 0, 8.0, 8.0, 0.0, 1.0, 1 << 4)
+    assert relic_of(w1) == 1
+    assert w1.player.skill_ids[0] == 0 && w1.levels[0] == 1
+    let w2 = World.new()
+    begin_run_setup(mut w2, 5, 0, 8.0, 8.0, 0.0, 1.0, 2 << 4)
+    assert w2.player.skill_ids[0] == 2 && w2.levels[2] == 1
+    let w3 = World.new()
+    begin_run_setup(mut w3, 5, 0, 8.0, 8.0, 0.0, 1.0, 3 << 4)
+    assert w3.player.skill_ids[0] == 3 && w3.levels[3] == 1
+    // Opening Hand (bit 0) does not overwrite a keepsake art.
+    begin_run_setup(mut w1, 5, 0, 8.0, 8.0, 0.0, 1.0, (1 << 4) | 1)
+    assert w1.player.skill_ids[0] == 0 && w1.levels[0] == 1
+    // Tessen aspect (2): Omega costs 3 less, light chill lasts +0.4 s.
+    let wa = World.new()
+    wa.weapon = 1
+    wa.flags = 2 << 6
+    assert aspect_of(wa) == 2
+    assert omega_cost_of(wa) == 12.0
+    assert fan_light_slow(wa) == 1.2
+    // Odachi aspect (3): heavy/cleave poise x1.25 on top of 1.5 = 1.875.
+    let wo = World.new()
+    wo.weapon = 2
+    wo.flags = 3 << 6
+    assert aspect_of(wo) == 3
+    assert weapon_poise_mul(wo, AK_CLEAVE) == 1.875
+    // Katana aspect (1): L3 light finisher fires a blade wave projectile.
+    let wk = test_world_gates()
+    wk.flags = 1 << 6
+    wk.levels[0] = 1
+    wk.player.magick = 60.0
+    // Drive a full light chain until L3 starts, then count team-0 projectiles.
+    let _ = test_step(mut wk, 0, IN_LIGHT, 0.0, 0.0, 1.0 / 60.0, mut out)
+    let saw_blade = false
+    for i: u64 in 0..160 {
+        if i % 10 == 0 {
+            let _ = test_step(mut wk, 0, IN_LIGHT, 0.0, 0.0, 1.0 / 60.0, mut out)
+        } else {
+            let _ = test_step(mut wk, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+        }
+        for p: u64 in 0..MAX_PROJECTILES {
+            if wk.projectiles[p].active != 0 && wk.projectiles[p].kind == PK_BLADE && wk.projectiles[p].team == 0 { saw_blade = true }
+        }
+    }
+    assert saw_blade
+    let _ = out
+}

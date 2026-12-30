@@ -125,8 +125,16 @@ priv fn magick_regen_of(w: World) -> f32 {
     MAGICK_REGEN + 1.5 * clamp_u32(skill_lv(w, SK_DEEP_WELL), 0, 2).to_f32()
 }
 
+// Round 19: keepsakes (flags bits 4-5: 0 none, 1 fox, 2 lens, 3 bell) and
+// weapon aspects (flags bits 6-7: 0 none, 1 katana, 2 tessen, 3 odachi).
+priv fn relic_of(w: World) -> u32 { (w.flags >> 4) & 3 }
+
+priv fn aspect_of(w: World) -> u32 { (w.flags >> 6) & 3 }
+
 priv fn omega_cost_of(w: World) -> f32 {
-    maxf(6.0, OMEGA_COST - 4.0 * clamp_u32(skill_lv(w, SK_OMEGA_EDGE), 0, 2).to_f32())
+    let base = OMEGA_COST - 4.0 * clamp_u32(skill_lv(w, SK_OMEGA_EDGE), 0, 2).to_f32()
+    let asp = if aspect_of(w) == 2 { 3.0 } else { 0.0 }
+    maxf(6.0, base - asp)
 }
 
 priv fn weapon_dmg_mul(w: World) -> f32 {
@@ -152,7 +160,7 @@ priv fn weapon_move_mul(w: World) -> f32 {
 // Heavy/cleave poise identity: katana ×1.15, odachi ×1.5 (fan ×1.0).
 priv fn weapon_poise_mul(w: World, kind: u32) -> f32 {
     if kind == AK_HEAVY || kind == AK_CLEAVE {
-        if w.weapon == 0 { 1.15 } else if w.weapon == 2 { 1.5 } else { 1.0 }
+        if w.weapon == 0 { 1.15 } else if w.weapon == 2 { 1.5 * (if aspect_of(w) == 3 { 1.25 } else { 1.0 }) } else { 1.0 }
     } else {
         1.0
     }
@@ -164,7 +172,7 @@ priv fn cleave_upgrade_threshold(w: World) -> f32 {
 
 // Tessen Fan: light chain slows non-boss enemies 0.8 s.
 priv fn fan_light_slow(w: World) -> f32 {
-    if w.weapon == 1 { 0.8 } else { 0.0 }
+    if w.weapon == 1 { 0.8 + (if aspect_of(w) == 2 { 0.4 } else { 0.0 }) } else { 0.0 }
 }
 
 // Moonfall / Pact tiers (flags bits 2-3, value (pact << 2), pact 0..3):

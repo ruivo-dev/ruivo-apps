@@ -240,7 +240,16 @@ priv fn begin_run_setup(mut w: World, seed: u32, weapon: u32, max_hp: f32, hp: f
     w.cast_cd_mul = cast_cd_mul
     w.player.max_hp = max_hp
     w.player.hp = minf(hp, max_hp)
-    if (flags & 1) != 0 {
+    // Round 19 keepsakes: start the run with a specific rank-1 art.
+    let relic = relic_of(w)
+    if relic == 1 {
+        let _ = grant_skill_up(mut w, 0, 1)
+    } else if relic == 2 {
+        let _ = grant_skill_up(mut w, 2, 1)
+    } else if relic == 3 {
+        let _ = grant_skill_up(mut w, 3, 1)
+    }
+    if (flags & 1) != 0 && w.player.skill_ids[0] < 0 {
         let id = rng_int(mut w, 15).to_u32()
         w.player.skill_ids[0] = id.to_i32()
         w.levels[id] = 1
