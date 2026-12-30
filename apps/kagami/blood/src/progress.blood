@@ -803,7 +803,7 @@ priv fn settle_arena_clear(mut w: World) {
     clear_all_telegraphs(mut w)
     clear_all_zones(mut w)
     clear_all_delayed(mut w)
-    let _ = heal_player(mut w, 1.0)
+    // Round 20: no free heal on room clear — healing is a gate/boon choice.
     w.gilt += 5
     w.room_clear_t = 0.0
     w.events |= EV_ROOM_CLEAR
