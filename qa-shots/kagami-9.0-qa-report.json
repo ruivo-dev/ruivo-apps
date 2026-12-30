@@ -49,7 +49,11 @@
       "ok": true
     },
     {
-      "name": "new run opens cold-open dialogue",
+      "name": "title NEW RUN opens the Mirror Hall hub",
+      "ok": true
+    },
+    {
+      "name": "hub descent opens cold-open dialogue",
       "ok": true
     },
     {
@@ -145,11 +149,23 @@
       "ok": true
     },
     {
+      "name": "all gate rings + labels are inside the viewport on gates entry",
+      "ok": true
+    },
+    {
+      "name": "BOON gate is centre-stage (first draft on walking forward)",
+      "ok": true
+    },
+    {
       "name": "standing in BOON ring opens a 3-card draft",
       "ok": true
     },
     {
       "name": "draft pick advances to stage 1 boss",
+      "ok": true
+    },
+    {
+      "name": "boss stays framed on screen during the fight",
       "ok": true
     },
     {
@@ -173,7 +189,11 @@
       "ok": true
     },
     {
-      "name": "run advances to stage 2 arena",
+      "name": "boss clear chains a second draft from the opposite pool",
+      "ok": true
+    },
+    {
+      "name": "run advances to stage 2 arena after both drafts",
       "ok": true
     },
     {

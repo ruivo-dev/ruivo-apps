@@ -1,10 +1,15 @@
 // Record a real-time gameplay demo video (WebM via Playwright) of KAGAMI 9.0.
+// Round 14/15: the run is played by the shared legal-input bot
+// (apps/kagami/dev/demo-bot.js) from title -> Mirror Hall -> Descent ->
+// cold open -> dojo -> full six-stage run -> ending, with NO debug cheats:
+// no setHp, no killAll, no damageBoss. Same seed as demo-sim.mjs.
 // Usage: node apps/kagami/dev/demo-video.mjs [outDir]
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { demoBotMain } from './demo-bot.js';
 
 const require = createRequire(import.meta.url);
 const { chromium } = (() => {
@@ -18,7 +23,8 @@ const APP = path.join(ROOT, 'apps', 'kagami');
 const OUT = path.resolve(process.argv[2] || '/tmp/opencode/kagami-video');
 fs.mkdirSync(OUT, { recursive: true });
 const PORT = 8941;
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.wasm': 'application/wasm', '.wav': 'audio/wav' };
+const SEED = +(process.env.DEMO_SEED || 424242);
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.wasm': 'application/wasm', '.m4a': 'audio/mp4', '.wav': 'audio/wav' };
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent((req.url || '/').split('?')[0]);
   let file = path.join(APP, url === '/' ? 'index.html' : url);
@@ -31,212 +37,203 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
 
 const CHROME = process.env.CHROME_PATH || path.join(process.env.HOME || '', 'Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell');
-const browser = await chromium.launch({ executablePath: fs.existsSync(CHROME) ? CHROME : undefined, headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
+const browser = await chromium.launch({ executablePath: fs.existsSync(CHROME) ? CHROME : undefined, headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--mute-audio'] });
 const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, recordVideo: { dir: OUT, size: { width: 1280, height: 720 } } });
 const page = await context.newPage();
 page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
-await page.goto(`http://127.0.0.1:${PORT}/index.html?step&seed=424242`, { waitUntil: 'load' });
+await page.goto(`http://127.0.0.1:${PORT}/index.html?step&seed=${SEED}`, { waitUntil: 'load' });
 await page.waitForFunction(() => window.__KAGAMI_READY || window.__KAGAMI_FAILED, null, { timeout: 30000 });
 await page.waitForFunction(() => window.__SPRITES_READY === true, null, { timeout: 8000 }).catch(() => {});
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const mark = (s) => console.log(`[${((Date.now() - T0) / 1000).toFixed(2)}s] ${s}`);
+const mark = (s) => console.log(`[${((Date.now() - T0) / 1000).toFixed(1)}s] ${s}`);
 const T0 = Date.now();
 const ev = (fn, arg) => page.evaluate(fn, arg);
-const tap = (a, wait = 90) => ev((k) => window.__game.press(k), a).then(() => sleep(wait));
+const tap = (a, wait = 120) => ev((k) => window.__game.press(k), a).then(() => sleep(wait));
+const shot = (name) => page.screenshot({ path: path.join(OUT, `frame-${name}.png`) }).catch((e) => console.log('shot failed', name, e.message));
+const state = () => ev(() => {
+  const g = window.__game; const s = g.snap; if (!s || !s.header) {
+    return { scene: g.scene, overlay: g.overlay, dia: g.host.dialogue ? g.host.dialogue.id : null, rs: -1 };
+  }
+  const h = s.header, p = s.player, b = s.boss;
+  return {
+    scene: g.scene, overlay: g.overlay, dia: g.host.dialogue ? g.host.dialogue.id : null,
+    rs: h.runScene, stage: h.stage, roomT: h.roomT, wave: h.wave, kills: h.kills,
+    hp: Math.round(p.hp * 10) / 10, maxHp: p.maxHp, px: Math.round(p.x), py: Math.round(p.y),
+    atkKind: p.atkKind, cleave: p.atkKind === 5,
+    boss: b.present ? { hp: Math.round(b.hp), maxHp: b.maxHp, phase: b.phase, state: b.state } : null,
+    gates: s.choices.gates.map((x) => ({ type: x.type, x: x.x, y: x.y })),
+    draft: h.runScene === 4 ? { choices: s.choices.draft, cursor: g.host.draftCursor } : null,
+    dead: h.runScene === 7,
+  };
+});
 
-// start real-time driver: one game tick + render per animation frame
+// Install the shared bot + a deterministic frame driver (one __step per rAF,
+// bot ticks every 3rd combat frame, gates are walked with held arrow keys).
+await ev(demoBotMain);
 await ev(() => {
-  window.__driveOn = true;
-  const loop = () => { if (!window.__driveOn) return; try { window.__step(1); } catch (e) { /* ignore */ } requestAnimationFrame(loop); };
+  const g = window.__game;
+  window.__botPolicy = 'adaptive';
+  window.__bot.on = true;
+  const drive = window.__drive = { on: true, simMs: 0, frames: 0 };
+  window.__botClock = () => drive.simMs;
+  const stepOnce = () => { drive.simMs += 1000 / 60; drive.frames += 1; window.__step(1); };
+  const loop = () => {
+    if (!drive.on) return;
+    requestAnimationFrame(loop);
+    if (drive.paused) return;
+    if (g.host.dialogue || g.overlay === 'dojo') { stepOnce(); return; }
+    const s = g.snap;
+    if (!s || !s.header) { stepOnce(); return; }
+    const rs = s.header.runScene;
+    if (rs === 1 || rs === 2) {
+      if (drive.frames % 3 === 0) { try { window.__botTick(); } catch (e) { /* keep alive */ } }
+      stepOnce();
+    } else if (rs === 3) {
+      const gates = s.choices.gates;
+      if (gates.length) {
+        const want = gates.find((x) => x.type === 0) || gates.find((x) => x.type === 6) || gates[0];
+        const p = s.player; const dx = want.x - p.x, dy = want.y - p.y, d = Math.hypot(dx, dy);
+        if (d < 18) { g.hold('left', false); g.hold('right', false); g.hold('up', false); g.hold('down', false); }
+        else { g.hold('right', dx > 4); g.hold('left', dx < -4); g.hold('down', dy > 4); g.hold('up', dy < -4); }
+      }
+      stepOnce();
+    } else {
+      stepOnce();
+    }
+  };
   requestAnimationFrame(loop);
 });
 
-// ---------- 1. title (0-3.2s) ----------
+// ---------- 1. title ----------
 mark('title');
-await sleep(2700);
-await page.screenshot({ path: path.join(OUT, 'frame-title.png') });
-await tap('confirm', 120);
-await sleep(450);
+await sleep(2400);
+await shot('title');
+await tap('confirm', 250);
+await sleep(750);
 
-// ---------- 2. cold-open dialogue: Kiku + Hina portraits ----------
-mark('dialogue');
-const dia = await ev(() => Boolean(window.__game.host.dialogue));
-if (dia) {
-  await sleep(1150); await tap('confirm', 120);
-  await sleep(850); await tap('confirm', 120);
-  await sleep(900); await tap('confirm', 120);
-  await sleep(750); await tap('confirm', 120);
-  await sleep(220);
-}
-// dojo pages: dismiss quickly (still shows a flash of the panel)
-for (let i = 0; i < 8; i++) {
-  const ov = await ev(() => window.__game.overlay);
-  if (ov !== 'dojo') break;
-  await sleep(140); await tap('confirm', 80);
-}
-await sleep(250);
-
-// ---------- 3. arena combat (bot fights for real inputs) ----------
-mark('arena combat');
-await ev(() => { try { window.__game.debug.grantSkill(0, 1); window.__game.debug.setHp(8); } catch (e) {} });
-// combat bot: walks toward nearest target, taps light, keeps the keeper alive via hp refresh
-await ev(() => {
-  const held = { left: false, right: false, up: false, down: false };
-  const setDir = (g, k, v) => { if (held[k] !== v) { held[k] = v; g.hold(k, v); } };
-  window.__bot = { on: true, lastLight: 0, heavyUntil: 0, lastCast: 0, lastDash: 0, dashAt: 0 };
-  window.__botTimer = setInterval(() => {
-    const g = window.__game; const b = window.__bot;
-    if (!b || !b.on || !g || !g.snap) return;
-    const rs = g.snap.header ? g.snap.header.runScene : 0;
-    if (rs !== 1 && rs !== 2) { for (const k of Object.keys(held)) setDir(g, k, false); return; }
-    const p = g.snap.player; if (!p) return;
-    g.debug.setHp(8);
-    let tx = null, ty = null, bd = 1e9;
-    for (const e of g.snap.enemies || []) { const d = Math.hypot(e.x - p.x, e.y - p.y); if (d < bd) { bd = d; tx = e.x; ty = e.y; } }
-    const bo = g.snap.boss;
-    if (tx == null && bo && bo.present) { tx = bo.x; ty = bo.y; bd = Math.hypot(tx - p.x, ty - p.y); }
-    const now = performance.now();
-    if (tx != null) {
-      const dx = tx - p.x, dy = ty - p.y;
-      const um = Math.hypot(dx, dy) || 1;
-      const near = bd < 54;
-      setDir(g, 'right', !near && dx > 16);
-      setDir(g, 'left', !near && dx < -16);
-      setDir(g, 'down', !near && dy > 16);
-      setDir(g, 'up', !near && dy < -16);
-      if (now > b.heavyUntil) {
-        // Hades cadence: light chain at swing rhythm, periodic dash through
-        // the target into a dash-strike, cast on cooldown.
-        if (now - b.lastLight > 250) { g.press('light'); b.lastLight = now; }
-      }
-      if (bd < 125 && bd > 34 && now - b.lastDash > 1250) {
-        g.press('dash'); b.lastDash = now; b.dashAt = now;
-      } else if (b.dashAt && now - b.dashAt > 75) {
-        g.press('light'); b.lastLight = now; b.dashAt = 0;
-      }
-      if (bd < 115 && now - b.lastCast > 1400) { g.press('cast'); b.lastCast = now; }
-    } else {
-      for (const k of Object.keys(held)) setDir(g, k, false);
-    }
-  }, 55);
-});
-const combat = async () => {
-  await sleep(1500);
-  await tap('cast', 100);
-  await sleep(700);
-  await tap('skill1', 100);              // Petal Storm nova
-  await sleep(1100);
-  await page.screenshot({ path: path.join(OUT, 'frame-combat.png') });
-  // Hades II movement: dash -> keep holding to Sprint across the arena.
-  await ev(() => { window.__game.hold('right', true); window.__game.hold('dash', true); window.__game.press('dash'); });
-  await sleep(540);
-  await ev(() => { window.__game.hold('right', false); window.__game.hold('dash', false); });
-  await sleep(480);
-  // heavy -> cleave hold
-  await ev(() => { window.__game.hold('heavy', true); window.__bot.heavyUntil = performance.now() + 900; });
-  await sleep(650);
-  await page.screenshot({ path: path.join(OUT, 'frame-cleave.png') });
-  await sleep(260);
-  await ev(() => { window.__game.hold('heavy', false); });
-  await sleep(300);
-};
-await combat();
-await sleep(900);
-// finish the remaining waves quickly so gates open (keep bot fighting until clear)
+// ---------- 2. Mirror Hall: walk to DESERT... Descent ----------
+mark('hub');
+await shot('hub');
+await ev(() => { window.__game.hold('right', true); window.__game.hold('up', true); });
 for (let i = 0; i < 30; i++) {
-  const s = await ev(() => ({ rs: window.__game.snap.header.runScene, stage: window.__game.snap.header.stage }));
-  if (s.rs === 3) break;
-  await ev(() => window.__game.debug.killAll());
-  await sleep(240);
+  await sleep(60);
+  const near = await ev(() => { const h = window.__game.host.hub; return h && h.near ? h.near.id : null; });
+  if (near === 'descent') break;
 }
-await ev(() => { const b = window.__bot; if (b) b.on = false; ['left','right','up','down','heavy'].forEach(k => { try { window.__game.hold(k, false); } catch (e) {} try { window.__game.release(); } catch (e) {} }); });
-mark('gates');
-await sleep(900);
-await page.screenshot({ path: path.join(OUT, 'frame-gates.png') });
+await ev(() => { window.__game.release(); });
+await sleep(120);
+await shot('hub-descent');
+await tap('confirm', 250);
+await sleep(200);
 
-// ---------- 4. boon draft: cycle patron art KIKU -> MIRROR -> WIDOW ----------
-mark('draft');
-await ev(() => { const g = window.__game; const gt = g.snap.choices.gates[0]; g.debug.coreDebug(11, gt.x, gt.y); });
-for (let i = 0; i < 40; i++) { const rs = await ev(() => window.__game.snap.header.runScene); if (rs === 4) break; await sleep(60); }
-await sleep(1300);
-await page.screenshot({ path: path.join(OUT, 'frame-draft-kiku.png') });
-await tap('right', 80); await sleep(1150);
-await page.screenshot({ path: path.join(OUT, 'frame-draft-mirror.png') });
-await tap('right', 80); await sleep(1300);
-await page.screenshot({ path: path.join(OUT, 'frame-draft-widow.png') });
-await tap('left', 60); await tap('left', 80); await sleep(350);
-await tap('confirm', 100);
-mark('boss widow');
-await sleep(900);
-
-// ---------- 5. Bell Widow intro + fight + phase 2 ----------
-// wait for boss intro card moment
-for (let i = 0; i < 60; i++) {
-  const r = await ev(() => ({ rs: window.__game.snap.header.runScene, rt: window.__game.snap.header.roomT || 0, bp: window.__game.snap.boss && window.__game.snap.boss.present }));
-  if (r.rs === 2 && r.bp && r.rt > 0.22) break;
-  await sleep(50);
-}
-await sleep(420);
-await page.screenshot({ path: path.join(OUT, 'frame-boss-intro.png') });
-await sleep(450);
-// resume bot for boss fight
-await ev(() => { if (window.__bot) window.__bot.on = true; });
-await sleep(1400);
-await tap('cast', 80); await sleep(700);
-await tap('skill1', 80); await sleep(1100);
-await page.screenshot({ path: path.join(OUT, 'frame-boss-widow.png') });
-await sleep(500);
-// force phase 2 (wait for invulnerability to clear before the killing blow)
-await ev(() => window.__game.debug.damageBoss(2300, 0));
-await sleep(1700);
-await page.screenshot({ path: path.join(OUT, 'frame-boss-widow-p2.png') });
-await sleep(700);
-for (let i = 0; i < 40; i++) { const r = await ev(() => ({ st: window.__game.snap.boss && window.__game.snap.boss.state, ph: window.__game.snap.boss && window.__game.snap.boss.phase })); if (r.ph === 1 && r.st !== 4 && r.st !== 6) break; await sleep(80); }
-// kill widow -> gates (small debug ticks keep overkill damage numbers tiny)
-await ev(() => { const g = window.__game; for (let i = 0; i < 3000; i++) { const b = g.snap.boss; if (!b || !b.present || b.hp <= 0 || g.snap.header.runScene === 3) break; g.debug.damageBoss(8); } });
-for (let i = 0; i < 60; i++) { const r = await ev(() => ({ rs: window.__game.snap.header.runScene, hp: window.__game.snap.boss && window.__game.snap.boss.hp })); if (r.rs === 3 || (r.hp !== undefined && r.hp <= 0)) break; await sleep(80); }
-await sleep(600);
-
-// ---------- 6. Mirror Thief final boss: dialogue -> intro -> P1 -> fox P2 -> ending ----------
-mark('final boss');
-await ev(() => { const b = window.__bot; if (b) b.on = false; window.__game.release(); window.__game.debug.forceStage(5); });
-await sleep(350);
-// skip thief dialogue quickly (show first line briefly)
-for (let i = 0; i < 6; i++) {
+// ---------- 3. cold open + condensed dojo ----------
+let diaShots = 0;
+for (let i = 0; i < 12; i++) {
   const d = await ev(() => Boolean(window.__game.host.dialogue));
   if (!d) break;
-  await sleep(i === 0 ? 750 : 130);
-  await tap('confirm', 90);
+  if (diaShots === 0) { await sleep(1300); await shot('dialogue'); }
+  diaShots++;
+  await tap('confirm', 520);
 }
-await sleep(450);
-for (let i = 0; i < 80; i++) {
-  const r = await ev(() => ({ rs: window.__game.snap.header.runScene, rt: window.__game.snap.header.roomT || 0, bp: window.__game.snap.boss && window.__game.snap.boss.present }));
-  if (r.rs === 2 && r.bp && r.rt > 0.25) break;
-  await sleep(50);
+mark('dojo');
+let dojoShot = false;
+for (let i = 0; i < 10; i++) {
+  const ov = await ev(() => window.__game.overlay);
+  if (ov !== 'dojo') break;
+  if (!dojoShot) { await sleep(500); await shot('dojo'); dojoShot = true; }
+  await tap('confirm', 260);
 }
-await page.screenshot({ path: path.join(OUT, 'frame-final-intro.png') });
-await sleep(700);
-await ev(() => { if (window.__bot) window.__bot.on = true; });
-await sleep(1600);
-await page.screenshot({ path: path.join(OUT, 'frame-thief-p1.png') });
-await sleep(700);
-await ev(() => window.__game.debug.damageBoss(3600, 0));
-for (let i = 0; i < 60; i++) { const r = await ev(() => ({ st: window.__game.snap.boss && window.__game.snap.boss.state, ph: window.__game.snap.boss && window.__game.snap.boss.phase })); if (r.ph === 1 && r.st !== 4) break; await sleep(80); }
-await sleep(1100);
-await page.screenshot({ path: path.join(OUT, 'frame-thief-p2.png') });
-await sleep(900);
-for (let i = 0; i < 40; i++) { const r = await ev(() => ({ st: window.__game.snap.boss && window.__game.snap.boss.state })); if (r.st !== 4 && r.st !== 6) break; await sleep(80); }
-await ev(() => { const b = window.__bot; if (b) { b.on = false; } const g = window.__game; g.release(); for (let i = 0; i < 4000; i++) { const bo = g.snap.boss; if (!bo || !bo.present || bo.hp <= 0 || g.snap.header.runScene === 3) break; g.debug.damageBoss(8); } });
-// wait for ending
-for (let i = 0; i < 100; i++) { const sc = await ev(() => window.__game.host.scene); if (sc === 'ending') break; await sleep(80); }
-mark('ending');
-await sleep(700);
-await page.screenshot({ path: path.join(OUT, 'frame-ending.png') });
-await sleep(3200);
-mark('done');
-await ev(() => { window.__driveOn = false; });
-await sleep(120);
+await sleep(350);
+const started = await state();
+console.log('run started:', JSON.stringify({ rs: started.rs, stage: started.stage, hp: started.hp }));
+
+// ---------- 4. full run (real play, no cheats) ----------
+const flags = new Set();
+let draftN = 0, gatesShotStage = -1, lastStage = -1;
+let ending = false, dead = false;
+const runT0 = Date.now();
+while (!ending && !dead && Date.now() - runT0 < 8 * 60 * 1000) {
+  const st = await state();
+  if (st.scene === 'ending') { ending = true; break; }
+  if (st.dia) {
+    if (!flags.has('dia:' + st.dia)) {
+      flags.add('dia:' + st.dia);
+      await sleep(1000);
+      await shot('dialogue-' + st.dia);
+      await tap('confirm', 600);
+    } else await tap('confirm', 500);
+    continue;
+  }
+  if (st.overlay === 'dojo') { await tap('confirm', 250); continue; }
+  if (st.rs === 7 || st.dead) { dead = true; mark('DEAD at stage ' + st.stage); await shot('dead'); break; }
+  if (st.rs === 1 || st.rs === 2) {
+    if (st.stage !== lastStage) { lastStage = st.stage; mark((st.rs === 2 ? 'boss' : 'arena') + ' stage ' + st.stage); }
+    if (st.rs === 1 && st.stage === 0 && !flags.has('combat') && st.roomT > 5) {
+      flags.add('combat'); await shot('combat'); mark('combat shot');
+    }
+    if (st.cleave && !flags.has('cleave')) { flags.add('cleave'); await shot('cleave'); }
+    if (st.rs === 2 && st.boss && st.boss.state !== 4 && st.boss.state !== 6) {
+      const key = 'bintro:' + st.stage;
+      if (!flags.has(key) && st.roomT > 0.24 && st.roomT < 1.6) { flags.add(key); await shot('boss-intro-stage' + st.stage); mark('boss intro ' + st.stage); }
+      const pk = 'bp2:' + st.stage;
+      if (!flags.has(pk) && st.boss.phase === 1) { flags.add(pk); await sleep(450); await shot('boss-p2-stage' + st.stage); mark('boss p2 ' + st.stage); }
+    }
+    await sleep(90);
+    continue;
+  }
+  if (st.rs === 3) {
+    if (gatesShotStage !== st.stage) {
+      gatesShotStage = st.stage;
+      await sleep(520);
+      await shot('gates-stage' + st.stage);
+      mark('gates stage ' + st.stage);
+      continue;
+    }
+    await sleep(120);
+    continue;
+  }
+  if (st.rs === 4) {
+    draftN++;
+    if (!flags.has('draft' + draftN)) {
+      flags.add('draft' + draftN);
+      mark('draft #' + draftN + ' stage ' + st.stage + ' cards ' + (st.draft ? st.draft.choices.map((c) => c.id).join(',') : '-'));
+      await sleep(950);
+      await shot('draft-' + draftN);
+      if (draftN === 1) {
+        await tap('right', 90); await sleep(750); await shot('draft-1b');
+        await tap('right', 90); await sleep(750); await shot('draft-1c');
+        await tap('left', 60); await tap('left', 90); await sleep(250);
+      }
+      await tap('confirm', 220);
+    }
+    await sleep(140);
+    continue;
+  }
+  if (st.rs === 5) { await sleep(600); await shot('shop'); await tap('pause', 250); await sleep(200); continue; }
+  if (st.rs === 6) { await sleep(650); await shot('event'); await tap('confirm', 250); await sleep(200); continue; }
+  await sleep(100);
+}
+
+// ---------- 5. ending ----------
+if (ending) {
+  mark('ending');
+  await sleep(700);
+  await shot('ending');
+  await sleep(3600);
+}
+await ev(() => { window.__drive.on = false; window.__game.release(); });
+const finalState = await ev(() => {
+  const g = window.__game; const s = g.snap;
+  return {
+    outcome: g.scene === 'ending' ? 'clear' : (s && s.header && s.header.runScene === 7 ? 'death' : 'timeout'),
+    scene: g.scene, stage: s && s.header ? s.header.stage : -1, kills: s && s.header ? s.header.kills : 0,
+    gil: s && s.header ? s.header.gilt : 0, hp: s && s.player ? s.player.hp : 0,
+    ending: g.host.endingInfo || null,
+  };
+});
+console.log('FINAL', JSON.stringify(finalState));
+await sleep(150);
 const video = page.video();
 await context.close();
 await browser.close();

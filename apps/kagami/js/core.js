@@ -496,7 +496,8 @@ export class Audio {
     this.musicBuffers = this.musicBuffers || {};
     if (this.musicBuffers[name]) return this.musicBuffers[name];
     if (this.musicLoading && this.musicLoading[name]) return this.musicLoading[name];
-    const p = fetch(`./assets/music/${name}.wav`)
+    // Round 16: music ships as AAC (.m4a) — ~50 MB of WAV masters cut to ~5 MB.
+    const p = fetch(`./assets/music/${name}.m4a`)
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('music ' + r.status))))
       .then((ab) => new Promise((res, rej) => this.ctx.decodeAudioData(ab, res, rej)))
       .then((buf) => { this.musicBuffers[name] = buf; return buf; })

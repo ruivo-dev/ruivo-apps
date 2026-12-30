@@ -202,6 +202,14 @@ priv fn start_flip(mut w: World) -> bool {
     let col = if form == 1 { 3.0 } else { 0.0 }
     spawn_fx(mut w, FX_CAST_RING, px, py, 0.0, 0.0, 0.26, 48.0, 0.0, col, 0.0)
     fx_ring(mut w, FX_SHOCK_RING, px, py, 40.0, col, 0.24)
+    // Round 15b: Flip Burst boon — the form swap itself is a petal nova.
+    if skill_has(w, SK_FLIP_BURST) {
+        let fl = clamp_u32(skill_lv(w, SK_FLIP_BURST), 0, 2).to_f32()
+        spawn_fx(mut w, FX_PETAL_NOVA, px, py, 0.0, 0.0, 0.34, 58.0, 0.0, 0.0, 0.0)
+        fx_ring(mut w, FX_SHOCK_RING, px, py, 56.0, 0.0, 0.24)
+        area_hit_targets(mut w, px, py, 58.0, 14.0 + 6.0 * (fl - 1.0), 1.5, 150.0, DF_SKILL, 3.0)
+        add_bloom(mut w, 8.0)
+    }
     w.zoom = maxf(w.zoom, 0.06)
     true
 }
@@ -442,7 +450,9 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
     p.perfect_dodge_t = maxf(0.0, p.perfect_dodge_t - dt)
     p.post_dash_t = maxf(0.0, p.post_dash_t - dt)
     p.cleave_repeat_t = maxf(0.0, p.cleave_repeat_t - dt)
-    if p.magick < p.magick_max { p.magick = minf(p.magick_max, p.magick + MAGICK_REGEN * dt) }
+    p.magick_max = magick_max_of(w)
+    if p.magick > p.magick_max { p.magick = p.magick_max }
+    if p.magick < p.magick_max { p.magick = minf(p.magick_max, p.magick + magick_regen_of(w) * dt) }
     p.sprinting = 0
     if p.cast_skill_t > 0.0 {
         p.cast_skill_t -= dt
@@ -651,10 +661,15 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
                 q.charge_t = minf(1.0, q.charge_t + dt)
                 q.charge_held = 1
                 q.attack_held_heavy = 1
-                if q.charge_t >= cleave_upgrade_threshold(w) && q.atk_t < 0.21 && q.magick >= OMEGA_COST {
+                if q.charge_t >= cleave_upgrade_threshold(w) && q.atk_t < 0.21 && q.magick >= omega_cost_of(w) {
                     // Hades II Omega Special: hold Special (heavy) to convert
                     // the swing into a spinning cleave, spending Magick.
-                    q.magick -= OMEGA_COST
+                    q.magick -= omega_cost_of(w)
+                    if skill_has(w, SK_OMEGA_WARD) {
+                        let wl = clamp_u32(skill_lv(w, SK_OMEGA_WARD), 0, 2).to_f32()
+                        if q.shield < 1 { q.shield = 1 }
+                        q.shield_t = maxf(q.shield_t, 2.5 + 0.8 * (wl - 1.0))
+                    }
                     let carried = minf(0.14, q.atk_t + 0.02)
                     q.atk_kind = AK_CLEAVE
                     q.atk_t = carried
@@ -701,8 +716,13 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
         }
         // Cleave repeat while holding heavy: cadence 0.36 s, ×0.80 damage,
         // re-aimed at nearest target in the normal ±66° / 195 px cone.
-        if kind == AK_CLEAVE && (held & IN_HEAVY) != 0 && q.atk_t >= 0.30 && q.cleave_repeat_t <= 0.0 && q.magick >= OMEGA_COST {
-            q.magick -= OMEGA_COST
+        if kind == AK_CLEAVE && (held & IN_HEAVY) != 0 && q.atk_t >= 0.30 && q.cleave_repeat_t <= 0.0 && q.magick >= omega_cost_of(w) {
+            q.magick -= omega_cost_of(w)
+            if skill_has(w, SK_OMEGA_WARD) {
+                let wl = clamp_u32(skill_lv(w, SK_OMEGA_WARD), 0, 2).to_f32()
+                if q.shield < 1 { q.shield = 1 }
+                q.shield_t = maxf(q.shield_t, 2.5 + 0.8 * (wl - 1.0))
+            }
             q.atk_kind = AK_CLEAVE
             q.atk_t = 0.0
             q.state_t = 0.0

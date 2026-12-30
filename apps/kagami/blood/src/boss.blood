@@ -181,7 +181,7 @@ priv fn boss_setup_tell(mut w: World, stage: u32) {
         } else if mv == 2 {
             let (ux, uy) = boss_aim_dir(w)
             let b2 = w.boss
-            let len = line_to_wall(b2.x, b2.y, ux, uy, 560.0, b2.r)
+            let len = line_to_wall(b2.x, b2.y, ux, uy, 320.0, b2.r)
             let b3 = w.boss
             b3.aim_x = ux
             b3.aim_y = uy
@@ -287,7 +287,7 @@ priv fn boss_setup_tell(mut w: World, stage: u32) {
         } else if mv == 3 {
             let (ux, uy) = boss_aim_dir(w)
             let b2 = w.boss
-            let len = line_to_wall(b2.x, b2.y, ux, uy, 620.0, b2.r)
+            let len = line_to_wall(b2.x, b2.y, ux, uy, 320.0, b2.r)
             let b3 = w.boss
             b3.aim_x = ux
             b3.aim_y = uy
@@ -328,7 +328,7 @@ priv fn boss_setup_tell(mut w: World, stage: u32) {
             if mv == 0 {
                 let (ux, uy) = boss_aim_dir(w)
                 let b2 = w.boss
-                let len = line_to_wall(b2.x, b2.y, ux, uy, 460.0, b2.r)
+                let len = line_to_wall(b2.x, b2.y, ux, uy, 320.0, b2.r)
                 let b3 = w.boss
                 b3.aim_x = ux
                 b3.aim_y = uy
@@ -437,6 +437,21 @@ priv fn boss_begin_move(mut w: World, mv: u32) {
     }
     let dur = boss_tell_dur(kind, mv, 0)
     boss_enter_tell(mut w, 0, dur)
+}
+
+// Round 14: soft arena leash keeps the boss (and its tells) inside the
+// camera field around the Keeper so it never attacks from off-screen.
+priv fn leash_boss(mut w: World) {
+    let b = w.boss
+    if b.present == 0 || b.state == BS_DEAD { return }
+    let p = w.player
+    let nx = clamp_floor_x(clampf(b.x, p.x - 280.0, p.x + 280.0), b.r)
+    let ny = clamp_floor_y(clampf(b.y, p.y - 160.0, p.y + 160.0), b.r)
+    if nx != b.x || ny != b.y {
+        b.x = nx
+        b.y = ny
+        w.boss = b
+    }
 }
 
 priv fn boss_wave_schedule(mut w: World, mv: u32, base: f32, ux: f32, uy: f32, pxp: f32, pyp: f32, count: u64, step: f32) {

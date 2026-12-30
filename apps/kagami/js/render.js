@@ -40,6 +40,8 @@ const BOON_UI_ICON = {
   'petal-edge': 'skill_slash', 'petal-step': 'skill_dash', 'petal-cast': 'skill_cast',
   'mirror-edge': 'skill_thrust', 'mirror-step': 'skill_dash', 'twin-cast': 'skill_cast',
   'bell-edge': 'skill_block', 'bell-step': 'skill_dash', 'bell-cast': 'skill_talisman',
+  'deep-well': 'skill_cast', 'omega-edge': 'skill_slash', 'rite-return': 'skill_talisman',
+  'omega-ward': 'skill_block', 'tempo-step': 'skill_dash', 'flip-burst': 'skill_whirlwind', 'parry-aegis': 'skill_block',
 };
 function drawBoonIcon(ctx, key, x, y, size, alpha = 1) {
   const ui = BOON_UI_ICON[key];
@@ -490,8 +492,8 @@ function drawEnding(ctx, host, art, time) {
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   const bob = Math.sin(time * 1.4) * 2;
   drawDisplay(ctx, 'THE MOON REMEMBERS', 36, 24 + bob, { scale: 2, color: '#fff3d6', outline: '#3f101c' });
-  drawText(ctx, 'THE MIRROR IS WHOLE. THE SKY IS QUIET. FOR NOW.', 38, 56 + bob, { size: 1, color: UI.goldHi, outline: '#3f101c' });
   const e = host.endingInfo || {};
+  drawText(ctx, e.epilogue || 'THE MIRROR IS WHOLE. THE SKY IS QUIET. FOR NOW.', 38, 56 + bob, { size: 1, color: UI.goldHi, outline: '#3f101c' });
   // stats panel (left, clear of Hina on the right)
   const pw = 380, px = 40, py = 202;
   panel(ctx, px, py, pw, 108, { fill: 'rgba(7,11,24,0.88)' });
@@ -595,32 +597,48 @@ function drawRun(ctx, host, art, time, dt) {
   if (vfx && vfx.ambient) { try { vfx.ambient(ctx, clamp(h.region | 0, 0, 2), time, dt); } catch { drawAmbient(ctx, ambientId, time, false); } }
   else drawAmbient(ctx, ambientId, time, false);
 
-  // World transform: shake + zoom kick + Hades-style scrolling follow camera.
-  // Round 12: the floor (x -240..880, y 70..570) is ~2.4 screens wide; the
-  // camera pans with the Keeper (16 px aim look-ahead, centre clamped to
-  // [-70..710] x [190..450] so the painted plate always covers the view).
+  // World transform: shake + zoom kick + director camera (round 14).
+  // - Gates room: fixed framing at (320,340) so every ring + label is in view.
+  // - Arena: scroll with the Keeper (+ aim/velocity look-ahead).
+  // - Boss: frame the midpoint of Keeper and boss, zooming out just enough
+  //   to keep both on screen (boss is also leashed within ±280/±160 px).
+  // Reduced motion keeps the follow camera (needed to see the game) but
+  // drops look-ahead, shake and zoom kicks.
   const reduced = host.settings.reduced || !host.settings.shake;
   const sh = reduced ? 0 : Math.min(1, h.shake || 0);
   const sx = sh > 0 ? Math.sin(time * 83.1) * 5 * sh + Math.sin(time * 37.3) * 2 * sh : 0;
   const sy = sh > 0 ? Math.cos(time * 71.7) * 4 * sh : 0;
-  const camOn = !host.settings.reduced && !host.cleanShot && p;
-  const zoom = 1 + (reduced ? 0 : clamp(h.zoom || 0, -0.05, 0.12) * 0.7);
-  let camX = 0, camY = 140;
-  if (camOn) {
-    // Round 13 (Camera Look-Ahead trick): blend aim intent with sustained
-    // velocity direction so the view leads where the Keeper is heading.
+  const gateScene = h.runScene === RUN_SCENE.GATES && snap.choices.gateCount > 0;
+  const bossLive = h.kind === 1 && b && b.present && (b.state | 0) !== 6;
+  const camOn = !host.cleanShot && !!p;
+  let zoomBase = 1, tcx = 320, tcy = 320;
+  if (gateScene) { tcx = 320; tcy = 340; zoomBase = 1; }
+  else if (camOn) {
     const tsp = Math.hypot(p.vx || 0, p.vy || 0);
-    const vdx = tsp > 40 ? (p.vx || 0) / tsp : 0, vdy = tsp > 40 ? (p.vy || 0) / tsp : 0;
-    const lookX = clamp((p.aimX || 0) * 8 + vdx * 16, -22, 22);
-    const lookY = clamp((p.aimY || 0) * 5 + vdy * 10, -14, 14);
-    const tcx = clamp(p.x + lookX, -70, 710);
-    const tcy = clamp(p.y + lookY, 190, 450);
+    const vdx = (!reduced && tsp > 40) ? (p.vx || 0) / tsp : 0, vdy = (!reduced && tsp > 40) ? (p.vy || 0) / tsp : 0;
+    const lookX = reduced ? 0 : clamp((p.aimX || 0) * 8 + vdx * 16, -22, 22);
+    const lookY = reduced ? 0 : clamp((p.aimY || 0) * 5 + vdy * 10, -14, 14);
+    tcx = p.x + lookX; tcy = p.y + lookY;
+    if (bossLive) {
+      tcx = (tcx + b.x) * 0.5; tcy = (tcy + b.y) * 0.5;
+      const needX = W / (Math.abs(b.x - p.x) + 270);
+      const needY = H / (Math.abs(b.y - p.y) + 310);
+      zoomBase = clamp(Math.min(needX, needY, 1), 0.68, 1);
+    }
+  }
+  host.camZoom = host.camZoom == null ? zoomBase : host.camZoom + (zoomBase - host.camZoom) * Math.min(1, dt * (reduced ? 9 : 3.5));
+  const camZ = gateScene ? 1 : (host.camZoom || 1);
+  const zoom = camZ + (reduced ? 0 : clamp(h.zoom || 0, -0.05, 0.12) * 0.7);
+  if (gateScene) { host.camCx = 320; host.camCy = 340; }
+  else if (camOn) {
+    const hw = W / (2 * camZ), hh = H / (2 * camZ);
+    tcx = clamp(tcx, -520 + hw, 1160 - hw);
+    tcy = clamp(tcy, -120 + hh, 760 - hh);
     host.camCx = host.camCx == null ? tcx : host.camCx + (tcx - host.camCx) * Math.min(1, dt * 5.5);
     host.camCy = host.camCy == null ? tcy : host.camCy + (tcy - host.camCy) * Math.min(1, dt * 5.5);
-    camX = host.camCx - W / 2; camY = host.camCy - H / 2;
-  } else {
-    host.camCx = 320; host.camCy = 320;
-  }
+  } else { host.camCx = 320; host.camCy = 320; }
+  const camX = (host.camCx == null ? 320 : host.camCx) - W / 2;
+  const camY = (host.camCy == null ? 320 : host.camCy) - H / 2;
   ctx.save();
   ctx.translate(Math.round(W / 2 + sx), Math.round(H / 2 + sy));
   ctx.scale(zoom, zoom);
@@ -896,9 +914,75 @@ function bossPose(b, h, time) {
   return {
     clip, t, dur, dirX: dx, dirY: dy, phase: b.phase | 0, enraged: (b.phase | 0) >= 1, face,
     hitFlash, moveId: b.moveId | 0, state: st, stateT: b.stateT, stateDur: b.stateDur,
-    seed: 7, time, alpha: 1, scale: h.region === 2 ? 1.12 : 1, counter: b.counterStance, safeTop: 56,
+    seed: 7, time, alpha: 1, scale: h.region === 2 ? 1.12 : 1, counter: b.counterStance,
     offX, offY, rot, sx, sy,
   };
+}
+
+// Round 15: visible weapon identity. Katana (pale steel), tessen (pink fan
+// wedge) and odachi (long gold cleaver) are drawn in-hand and swing with the
+// real attack window, so the HUD weapon name matches what the Keeper is doing.
+function drawWeapon(lctx, p, time) {
+  const w = p.weapon | 0;
+  const face = (p.face || 1) >= 0 ? 1 : -1;
+  const st = p.state | 0;
+  const kind = p.atkKind | 0;
+  let swing = 0.85;
+  let active = 0;
+  if (st === 1 && kind >= 1 && kind <= 6) {
+    const dur = p.atkDur || 0.3;
+    const a0 = p.atkAct0 > 0 ? p.atkAct0 : 0.08;
+    const a1 = p.atkAct1 > a0 ? p.atkAct1 : 0.15;
+    const t = p.atkT || 0;
+    if (t < a0) swing = -1.15 + 0.22 * (t / Math.max(0.001, a0));
+    else if (t <= a1) { const u = (t - a0) / Math.max(0.001, a1 - a0); swing = -0.93 + 2.0 * (1 - Math.pow(1 - u, 3)); active = 1; }
+    else swing = 1.07 - 0.3 * Math.min(1, (t - a1) / Math.max(0.001, dur - a1));
+    if (kind === 5) swing = -1.1 + 2.2 * Math.min(1, t / Math.max(0.001, a1)); // Ω cleave spins wider
+  } else if (st === 2) swing = 1.25;
+  else if (st === 3) swing = -0.45;
+  else if (st === 4) swing = -0.15;
+  else if (st === 5) swing = 0.4;
+  else if (p.moving) swing = p.sprinting ? 1.18 : 0.92 + Math.sin((p.runT || 0) * 13) * 0.16;
+  const ang = face > 0 ? swing : Math.PI - swing;
+  const bobY = p.moving && st === 0 ? -Math.abs(Math.sin((p.runT || 0) * 13)) * 0.9 : 0;
+  const hx = p.x + face * 4.5, hy = p.y - 19 + bobY;
+  const cos = Math.cos(ang), sin = Math.sin(ang);
+  const dark = '#121628';
+  const put = (x, y, ww, hh, col) => { lctx.fillStyle = col; lctx.fillRect(Math.round(x), Math.round(y), ww, hh); };
+  if (w === 1) {
+    // Tessen fan: a 3-rib wedge of pale pink/white blades.
+    const L = 12;
+    for (let i = -2; i <= 2; i++) {
+      const a = ang + i * 0.17;
+      for (let s2 = 2; s2 <= 5; s2++) {
+        const u = s2 / 5;
+        put(hx + Math.cos(a) * L * u - 1, hy + Math.sin(a) * L * u - 1, 2, 2, i === 0 ? '#fff3f8' : (i % 2 === 0 ? '#ffd0de' : '#f5b0c3'));
+      }
+    }
+    put(hx - 1, hy - 1, 3, 3, dark);
+    put(hx - 1, hy - 1, 2, 2, '#ffe9a8');
+  } else {
+    const L = w === 2 ? 27 : 18;
+    const col = w === 2 ? '#ffd98a' : '#dfeefc';
+    const hot = w === 2 ? '#fff6dc' : '#ffffff';
+    // ink outline first
+    for (let s2 = 2; s2 <= L; s2++) put(hx + cos * s2 - 1, hy + sin * s2 - 1, 3, 3, dark);
+    // blade body (thicker for odachi)
+    const bw = w === 2 ? 2 : 1;
+    for (let s2 = 2; s2 <= L; s2++) {
+      const tip = s2 > L * 0.62;
+      put(hx + cos * s2 - 1 + (tip ? 1 : 0), hy + sin * s2 - 1 + (tip ? 1 : 0), tip ? bw : bw + 1, tip ? bw : bw + 1, tip ? hot : col);
+    }
+    // guard
+    put(hx + cos * 2 - 2, hy + sin * 2 - 2, 4, 4, w === 2 ? '#f6c453' : '#b9a6ff');
+    if (active && w === 2) {
+      lctx.save();
+      lctx.globalAlpha = 0.5; lctx.strokeStyle = '#ffe9a8'; lctx.lineWidth = 1.5;
+      lctx.beginPath();
+      if (face > 0) lctx.arc(hx, hy, L, -1.0, 1.05); else lctx.arc(hx, hy, L, Math.PI - 1.05, Math.PI + 1.0);
+      lctx.stroke(); lctx.restore();
+    }
+  }
 }
 
 // Player sprite + Hades-style dash / dash-strike afterimage trail (tinted
@@ -979,6 +1063,7 @@ function drawPlayerActor(lctx, p, time) {
     }
   }
   drawActor(lctx, 'hina', p.x, p.y, playerPose(p, time));
+  drawWeapon(lctx, p, time);
 }
 
 // ---------------------------------------------------------------------------
@@ -1025,7 +1110,7 @@ function drawGates(ctx, snap, host, time, part = 'all') {
     }
     if (part !== 'rings') {
       // floating glyph
-      const gy = g.y - 56 + Math.sin(time * 2 + i) * 3;
+      const gy = g.y - 46 + Math.sin(time * 2 + i) * 3;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       const gg = ctx.createRadialGradient(g.x, gy, 2, g.x, gy, 28);
@@ -1035,7 +1120,7 @@ function drawGates(ctx, snap, host, time, part = 'all') {
       drawGlyph(ctx, info.glyph, g.x, gy, 26, col, time);
       // label plate (near-opaque, drawn above all VFX)
       const lw = Math.max(textWidth(info.label, 2) + 26, textWidth(info.sub || '', 1) + 22);
-      const ly = g.y - 112;
+      const ly = g.y - 82;
       panel(ctx, g.x - lw / 2, ly, lw, 34, { fill: 'rgba(7,11,24,0.96)', border: near ? '#ffe9a8' : 'rgba(246,196,83,0.7)', accent: near ? '#ffe9a8' : null, inner: 'rgba(180,211,230,0.10)' });
       drawText(ctx, info.label, g.x, ly + 7, { size: 2, color: near ? '#fff3d6' : UI.paper, align: 'center' });
       drawText(ctx, info.sub || '', g.x, ly + 22, { size: 1, color: near ? UI.goldHi : UI.steel2, align: 'center' });
@@ -1296,7 +1381,17 @@ function drawHud(ctx, host, snap, time) {
     if (id >= 0 && id < 32) slots.push({ key: String(i + 1), kind: 'art', id, lv, cd: p.skillCd[i], cdMax: skillCd(id, Math.max(1, lv)), color: SKILLS[id].color });
   }
   const sw = 32, gap = 5, totalW = slots.length * sw + (slots.length - 1) * gap;
-  panel(ctx, 8, H - 51, totalW + 14 + 66, 45, { fill: 'rgba(7,11,24,0.84)', inner: 'rgba(180,211,230,0.08)' });
+  // Round 15: own-build strip — every owned passive / verb / duo / omega boon
+  // as a small icon beside the art slots (rank shown as a pips/L badge).
+  const lvAll = snap.choices.lv || [];
+  const owned = [];
+  for (let id = 15; id < SKILLS.length; id++) {
+    if (id < 15 || id >= lvAll.length) continue;
+    if ((lvAll[id] | 0) > 0 && SKILLS[id]) owned.push([id, lvAll[id] | 0]);
+  }
+  const shown = owned.slice(0, 9);
+  const stripW = shown.length ? shown.length * 19 + 6 : 0;
+  panel(ctx, 8, H - 51, totalW + 14 + 66 + stripW, 45, { fill: 'rgba(7,11,24,0.84)', inner: 'rgba(180,211,230,0.08)' });
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i], x = 15 + i * (sw + gap), y = H - 39;
     const ready = s.cd <= 0.001;
@@ -1324,6 +1419,20 @@ function drawHud(ctx, host, snap, time) {
   drawText(ctx, p.form ? 'INK' : 'SAKURA', fx + 29, fy + 5, { size: 1, color: '#fff8ec', align: 'center' });
   drawText(ctx, `F`, fx + 6, fy + 17, { size: 1, color: UI.goldHi });
   drawText(ctx, p.form ? 'PIERCE' : 'SWIFT', fx + 16, fy + 17, { size: 1, color: p.form ? '#d8ccff' : '#ffd9df' });
+
+  // own-build strip icons
+  for (let i = 0; i < shown.length; i++) {
+    const [id, lv] = shown[i];
+    const ix = fx + 66 + i * 19, iy = fy - 1;
+    const isDuo = id >= 29 && id <= 31;
+    ctx.fillStyle = isDuo ? 'rgba(246,196,83,0.22)' : 'rgba(30,46,74,0.85)';
+    ctx.fillRect(ix, iy, 18, 31);
+    ctx.fillStyle = isDuo ? '#f6c453' : (id >= 41 ? '#6fd0ff' : (SKILLS[id].color || '#b4d3e6'));
+    ctx.fillRect(ix, iy, 18, 1); ctx.fillRect(ix, iy + 30, 18, 1); ctx.fillRect(ix, iy, 1, 31); ctx.fillRect(ix + 17, iy, 1, 31);
+    drawBoonIcon(ctx, SKILLS[id].key, ix + 1, iy + 3, 16, 1);
+    if (lv > 1) drawText(ctx, `L${lv}`, ix + 17, iy + 21, { size: 1, color: UI.goldHi, align: 'right', outline: '#070a14' });
+  }
+  if (owned.length > shown.length) drawText(ctx, `+${owned.length - shown.length}`, fx + 66 + shown.length * 19, fy + 10, { size: 1, color: UI.steel2 });
 
   // --- bottom-right: weapon + dash charges
   panel(ctx, W - 128, H - 34, 120, 28, { fill: 'rgba(7,11,24,0.84)', inner: null });
@@ -1400,7 +1509,7 @@ function drawDraft(ctx, host, snap, time) {
     ctx.fillStyle = mixHex(oc, '#0b1020', 0.55); ctx.fillRect(x + 1, y + 1, cw - 2, 20);
     ctx.fillStyle = oc; ctx.fillRect(x + 1, y + 21, cw - 2, 1);
     drawText(ctx, s.owner, x + 8, y + 6, { size: 1, color: mixHex(oc, '#ffffff', 0.35) });
-    drawText(ctx, rarityName(s.rarity), x + cw - 8, y + 6, { size: 1, color: rc, align: 'right' });
+    drawText(ctx, s.kind === 'active' ? 'ART' : s.verb ? 'VERB' : s.rarity === 'duo' ? 'DUO' : 'PASSIVE', x + cw - 8, y + 6, { size: 1, color: sel ? UI.goldHi : oc, align: 'right' });
     // icon medallion: 64x64 pack icon in a 68px tile with patron glow
     const ix = x + cw / 2 - 34, iy = y + 28;
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
@@ -1645,7 +1754,7 @@ function drawPause(ctx, host, snap, time) {
     const flow = 1 - 0.08 * Math.min(3, lv[25] || 0);
     const effCd = s.cd * (1 - 0.12 * (lv[id] - 1)) * flow;
     drawText(ctx, `${i + 1}  ${s.name}  LV${lv[id]}  ${effCd.toFixed(1)}S`, bx + 16, y, { size: 1, color: '#fff3d6' });
-    drawText(ctx, `[${s.cd.toFixed(0)}S BASE · ${s.rarity.toUpperCase()}]`, bx + bw - 14, y, { size: 1, color: UI.steel1, align: 'right' });
+    drawText(ctx, `[${s.cd.toFixed(0)}S BASE]`, bx + bw - 14, y, { size: 1, color: UI.steel1, align: 'right' });
     y += 9;
     const dl = wrapText(ctx, s.desc, bw - 36, 1);
     for (const ln of dl.slice(0, 2)) { drawText(ctx, ln, bx + 22, y, { size: 1, color: UI.steel2 }); y += 8; }
@@ -1660,7 +1769,7 @@ function drawPause(ctx, host, snap, time) {
   for (let id = 0; id < SKILLS.length; id++) if (SKILLS[id].kind === 'passive' && lv[id] > 0) pass.push(id);
   const cols = pass.length > 8 ? 3 : 2;
   const colW = Math.floor((bw - 24 - (cols - 1) * 8) / cols);
-  const bottom = by + bh - 28;
+  const bottom = by + bh - 46;
   for (let c = 0; c < cols; c++) {
     let cy = y;
     for (const id of pass.filter((_, idx) => idx % cols === c)) {
@@ -1673,10 +1782,12 @@ function drawPause(ctx, host, snap, time) {
       cy += 2;
     }
   }
-  // bottom stats + controls
-  ctx.fillStyle = 'rgba(180,211,230,0.2)'; ctx.fillRect(bx + 12, by + bh - 25, bw - 24, 1);
-  drawText(ctx, `HP ${Math.ceil(p.hp)}/${Math.round(p.maxHp)} · MAGICK ${Math.floor(p.magick)}/${Math.round(p.magickMax)} · GILT ${snap.header.gilt} · MOONRISE ${p.bloomT > 0 ? p.bloomT.toFixed(1) + 'S' : '0%'} · DASH ${p.dashCharges}/${p.dashMax}`, bx + 14, by + bh - 19, { size: 1, color: UI.steel2 });
-  drawText(ctx, 'J LIGHT · K HEAVY/OMEGA · SPACE DASH/SPRINT · L PARRY · Q CAST · F FORM', bx + 14, by + bh - 10, { size: 1, color: UI.steel1 });
+  // bottom stats + controls (wrapped so nothing clips off the panel)
+  ctx.fillStyle = 'rgba(180,211,230,0.2)'; ctx.fillRect(bx + 12, by + bh - 42, bw - 24, 1);
+  const statTxt = `HP ${Math.ceil(p.hp)}/${Math.round(p.maxHp)} · MAGICK ${Math.floor(p.magick)}/${Math.round(p.magickMax)} · GILT ${snap.header.gilt} · MOONRISE ${p.bloomT > 0 ? p.bloomT.toFixed(1) + 'S' : '0%'} · DASH ${p.dashCharges}/${p.dashMax} · BLOOM ${Math.round(p.bloom)}%`;
+  const statLines = wrapText(ctx, statTxt, bw - 28, 1);
+  for (let i = 0; i < Math.min(2, statLines.length); i++) drawText(ctx, statLines[i], bx + 14, by + bh - 36 + i * 9, { size: 1, color: UI.steel2 });
+  drawText(ctx, 'J LIGHT · K HEAVY/OMEGA · SPACE DASH/SPRINT · L PARRY · Q CAST · F FORM', bx + 14, by + bh - 12, { size: 1, color: UI.steel1 });
 }
 
 function drawMap(ctx, host, snap, time) {

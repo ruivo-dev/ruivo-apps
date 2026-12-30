@@ -698,15 +698,103 @@ keeps round-13b uniform scale + feet anchoring, then the round-13c cleanup
 pass re-runs over the new strips. QA **79/79**, demo re-recorded (50.88 s).
 
 
+## 2s. Round 14 — "Eyes on the fight" (trust, framing, first-run flow)
+
+Response to the game-design critique (`docs/kagami/game-design-critique.md`,
+4.8/10): every choice, threat and reward must be visible and the first run
+must reach the real game through the hub.
+
+- **Gates rebuilt in-frame.** Gate rings moved to x 320/160/480 (boss gates
+  220/420) at y 326 with r 44; gates rooms use a fixed camera at (320,340) so
+  every ring + label plate is on screen and clear of the HUD. BOON is always
+  the centre gate; the player resets 76 px south of it, so walking forward
+  takes the draft (no zero-boon path). Labels sit at g.y-82 with the glyph at
+  g.y-46.
+- **Boss director.** Director camera blends the Keeper/boss midpoint and zooms
+  out (0.68..1) to keep the boss framed; bosses are soft-leashed ±280/±160 px
+  and charges capped at 320 px. World-space `safeTop` removed from the boss
+  sprite pose (it was desyncing sprite vs hitbox near the top lane).
+- **Spawn staging.** Wave spawns use an in-view ellipse around the Keeper
+  (rx 145..235, ry 58..100) with 34 px separation, so no yokai starts cropped
+  or under the HUD.
+- **First-run flow.** Title NEW RUN → Mirror Hall hub (with a MIRROR HALL item
+  before MIRROR/SETTINGS); the hub's Descent gate starts the cold open
+  (condensed to 2 lines) → 3-page dojo that now teaches Magick/Ω, Bloom/
+  Moonrise, arts, gates/shop and the telegraph grammar → run. First control is
+  reached in ≤4 confirms once the cold open/dojo are dismissed.
+- **Honest UI.** Draft card rarity labels replaced by ART / VERB / DUO /
+  PASSIVE until real rarity exists; BUILD footer wraps inside the panel; BUILD
+  arts line drops the rarity word.
+- **QA + demo.** QA grew from 79 to 83 checks: gate rings + labels inside the
+  viewport, BOON centre-stage, boss on screen for ≥97% of sampled ticks, hub
+  flow (title → hub → descent → cold open → dojo). New dev tools:
+  `apps/kagami/dev/demo-bot.js` (legal-input gameplay bot, no debug hooks) and
+  `apps/kagami/dev/demo-sim.mjs` (seeded offline runner on the ?step harness).
+
+## 2t. Round 15 — "Builds that change the buttons" + combat tuning
+
+- **Combat tuning from bot baseline** (adaptive bot vs `--policy=basic` bot
+  that only uses light/cast/dash, no heavy/Ω/arts):
+  - dash recharge .42 → **0.62 s** (Wind Step still shaves 12%/rank);
+  - post-hit invulnerability 1.0 → **0.55 s**;
+  - melee token limit **2** even in small rooms;
+  - boss HP 4400/5600/7200 → **3300/4400/4600** (tuned to a 60–90 s median
+    boss fight with a drafted build; basic bot dies at the Ink Tengu, the
+    adaptive bot clears the full run with 7 drafts / 6 hits — see sim log).
+- **Boon 2.0 (ids 41..47, rank cap 2, all in the passive/verb draft pool):**
+  - 41 DEEP WELL — Magick max +18 and regen +1.5/s per rank.
+  - 42 OMEGA EDGE — Ω cleave +35% dmg and −4 Magick cost per rank (min 6).
+  - 43 RITE OF RETURN — kills +5 Magick, parries +4 per rank.
+  - 44 OMEGA WARD — Ω cleave grants a 1-hit ward for 2.5 s (+0.8 s/rank).
+  - 45 TEMPO STEP (Dash) — dash-strike hits shave 0.8 s (+0.4 s/rank) off all
+    art cooldowns and restore 2 Magick.
+  - 46 FLIP BURST (Form) — form flip releases a petal nova (r 58, 14 dmg,
+    +6/rank) and +8 Bloom.
+  - 47 PARRY AEGIS (Parry) — parry grants a 1-hit ward for 2.5 s; rank 2 adds
+    +0.3 s riposte.
+- **Seven drafts per run.** Picking a BOON gate on boss stages (1 and 3) sets
+  `draft_chain=1`: the chosen draft is followed by a second draft from the
+  opposite pool (active-biased ↔ passive-biased) before advancing. With a
+  BOON pick on every stage a run gets 5 + 2 = **7 drafts**.
+- **Visible weapon identity.** New in-hand weapon overlay (`drawWeapon`):
+  katana pale steel blade, tessen pink 5-rib fan wedge, odachi long gold
+  cleaver with swing arc; angles follow live `atkAct0/atkAct1` frame data so
+  the weapon matches the HUD name.
+- **Own-build HUD strip.** Passives, verbs, duos and Ω boons (ids 15..47) show
+  as small icons beside the art slots with rank badges (`L2`, `+N` overflow),
+  so the build is visible without opening the pause sheet.
+- **Blood tests** 37/37 (new `round 15b verb boons` test + Magick boon test);
+  core-check 31/31; QA 84 checks.
+
+## 2u. Round 16-lite — more reasons to return (landed with R14/R15 ship)
+
+- **Boss phase-2 adds.** `boss_phase_shift` now calls two region-flavoured
+  yokai into the duel (Widow: lantern + rat; Tengu: koi + lantern; Thief:
+  nekomata + rat) at x±96/y±44 from the boss, so the second phase changes the
+  arena instead of only the boss speed.
+- **Reactive hub + epilogue.** Kiku picks from a context pool (first death,
+  clear, Tengu reached, Thief reached, open descent, Moonfall) and the ending
+  epilogue varies with clears and deaths (`host.js` `kikuLineFor`, `epilogue`).
+- **Compressed audio.** Seven 40–45 s WAV masters (50 MB) encoded to AAC
+  `.m4a` at 112 kbps → **4.1 MB total**; `core.js` loads `assets/music/*.m4a`.
+- **Demo re-recorded, no cheats.** `qa-shots/kagami-9.0-demo.mp4` is now a
+  **complete unassisted run** played by the legal-input bot
+  (`dev/demo-bot.js`): title → Mirror Hall → walk to Descent → 2-line cold open
+  → 3-page dojo → Shrine arena → gates → draft → Bell Widow (with phase-2
+  adds) → double boss draft → Bamboo arena → Tengu → double draft → Sanctum
+  arena → draft → Mirror Thief (nine-tailed P2) → ending. 6:20, 1280×720
+  H.264/AAC, no `setHp`/`killAll`/`damageBoss`; ending ledger: 60 kills,
+  7 drafts, 114 gilt, 2 HP left, Moon +80. Poster: `qa-shots/kagami-9.0-demo-poster.png`.
+
 ### Demo video
 
-`qa-shots/kagami-9.0-demo.mp4` (50.88 s, 1280×720, H.264/AAC; music-only track
-muxed from the in-game loops) — recorded live in real-time via
-`apps/kagami/dev/demo-video.mjs` (Playwright WebM capture + ffmpeg): title →
-cold-open dialogue → arena combat (light chain, cast, Petal Storm, dash →
-dash-strike, heavy → cleave, wired bot dashes and dash-strikes through the
-boss fights) → gates → boon draft cycling patrons → Bell Widow intro/P1/P2 →
-Mirror Thief P1 → nine-tailed fox P2 → ending. Poster: `qa-shots/kagami-9.0-demo-poster.png`.
+`qa-shots/kagami-9.0-demo.mp4` (6:20, 1280×720, H.264/AAC; AAC loop bed from
+the in-game music) — recorded live in real-time via
+`apps/kagami/dev/demo-video.mjs` (Playwright video capture + ffmpeg) using
+`apps/kagami/dev/demo-bot.js` only (read public snapshot, send legal inputs).
+Verify parity with `node apps/kagami/dev/demo-sim.mjs` (seeded adaptive bot
+clears the full run; `--policy=basic`, which only uses light/cast/dash and no
+heavy/Ω/arts, dies at the Ink Tengu).
 
 ## 3. Judge loop
 

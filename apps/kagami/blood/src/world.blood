@@ -570,6 +570,7 @@ priv fn tick_world(mut w: World, held: u32, pressed: u32, ax: f32, ay: f32, dt_i
     if w.scene == SCENE_ARENA || w.scene == SCENE_BOSS {
         update_enemies(mut w, dt)
         update_boss(mut w, dt)
+        leash_boss(mut w)
         if w.scene == SCENE_ARENA || w.scene == SCENE_BOSS {
             update_projectiles(mut w, dt)
             update_zones(mut w, dt)

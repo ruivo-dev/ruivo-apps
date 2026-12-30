@@ -47,19 +47,21 @@ priv fn spawn_wave(mut w: World, wave_idx: u32) {
         let kind = entry_kind(entry)
         let elite = is_elite_entry(entry)
         let r0 = enemy_base_r(kind) + (if elite { 2.0 } else { 0.0 })
-        // Round 11: ring spawn — even angular spread with random rotation,
-        // 112-148 px out, pushed to >=84 px if a corner clamp pulled it in,
-        // then relaxed away from already-placed wave-mates.
+        // Round 14: spawn on an ellipse inside the readable 640x360 field
+        // (x +-145..235, y +-58..100 around the Keeper) so no yokai starts
+        // cropped at the frame edge or hidden under the HUD; relaxed 34 px
+        // away from already-placed wave-mates.
         let ang = rng_range(mut w, 0.0, TAU) + i.to_f32() * TAU / len.to_f32()
-        let rad = rng_range(mut w, 150.0, 210.0)
-        let sx = px + std.f32.cos(ang) * rad
-        let sy = py + std.f32.sin(ang) * rad
+        let rx = rng_range(mut w, 145.0, 235.0)
+        let ry = rng_range(mut w, 58.0, 100.0)
+        let sx = px + std.f32.cos(ang) * rx
+        let sy = py + std.f32.sin(ang) * ry
         let ddx = sx - px
         let ddy = sy - py
         let dd = std.f32.sqrt(ddx * ddx + ddy * ddy)
-        if dd < 120.0 && dd > 0.01 {
-            sx = px + ddx / dd * 120.0
-            sy = py + ddy / dd * 120.0
+        if dd < 70.0 && dd > 0.01 {
+            sx = px + ddx / dd * 70.0
+            sy = py + ddy / dd * 70.0
         }
         sx = clamp_floor_x(sx, r0)
         sy = clamp_floor_y(sy, r0)
@@ -102,7 +104,7 @@ priv fn enemy_token_ok(w: World, idx: u64) -> bool {
     // Hades attack windows: at most one melee attacker at a time early in a
     // room (duel-like), two only once the room is a crowded brawl; at most
     // one ranged attacker. Everything else circles and waits its turn.
-    let melee_lim: u32 = if count_alive_enemies(w) >= 6 { 2 } else { 1 }
+    let melee_lim: u32 = 2
     if me { n < melee_lim } else { n < 1 }
 }
 

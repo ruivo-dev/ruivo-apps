@@ -1,8 +1,10 @@
 # KAGAMI 9.0 — Soundtrack loops
 
 Seven seamless, fully synthesised loops replace the old 16 kHz / 20–24 s placeholder
-tracks in `apps/kagami/assets/music/`. They are consumed unchanged by
-`apps/kagami/js/core.js` (`Audio.loadMusicBuffer` → `fetch('./assets/music/<name>.wav')`
+tracks in `apps/kagami/assets/music/`. The generator writes WAV masters; the
+shipped files are AAC `.m4a` copies (ffmpeg `-c:a aac -b:a 112k`, 4.1 MB total
+instead of 50 MB) consumed by `apps/kagami/js/core.js`
+(`Audio.loadMusicBuffer` → `fetch('./assets/music/<name>.m4a')`
 → `decodeAudioData` → looping `AudioBufferSourceNode`); filenames and the track list
 (`title`, `shrine`, `bamboo`, `sanctum`, `boss`, `boss_p2`, `ending`) are identical.
 
