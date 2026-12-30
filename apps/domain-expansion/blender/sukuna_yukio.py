@@ -342,18 +342,18 @@ def finger_points(s, fname):
 
 # per-finger joint flexions (degrees) at MCP, PIP, DIP
 FINGER_FLEX = {
-    'Index': (68.0, 88.0, 28.0),
-    'Middle': (2.0, 5.0, 4.0),
-    'Ring': (2.0, 5.0, 4.0),
-    'Pinky': (50.0, 100.0, 25.0),
+    'Index': (62.0, 92.0, 30.0),
+    'Middle': (1.0, 3.0, 2.0),
+    'Ring': (1.0, 3.0, 2.0),
+    'Pinky': (76.0, 95.0, 40.0),
 }
 
 for s, n in ((1, 'L'), (-1, 'R')):
     HH, F0h, D0h, A0h = rest_hand_frame(s, n)
     # target hand frame: fingers up & converging on the centreline, leaning back against the face
-    R, F, D = hand_rot((-s * 0.04, 0.30, 0.953), (s * 0.93, -0.28, 0.17), A0h)
+    R, F, D = hand_rot((-s * 0.25, 0.24, 0.94), (s * 0.95, -0.22, 0.22), A0h)
     mid = finger_points(s, 'Middle')
-    tip_target = Vector((s * 1.55, -9.8, 159.5))
+    tip_target = Vector((s * 1.00, -9.2, 159.8))
     W = tip_target - R @ (mid[-1] - HH)
 
     # two-bone IK for the arm, elbows down & forward
@@ -365,7 +365,7 @@ for s, n in ((1, 'L'), (-1, 'R')):
     x = (a * a - b * b + d * d) / (2.0 * d)
     r = math.sqrt(max(0.0, a * a - x * x))
     C = S + dir_n * x
-    pole = Vector((s * 1.0, -0.30, -0.90))
+    pole = Vector((s * 1.0, -0.15, -0.90))
     u = (pole - dir_n * pole.dot(dir_n))
     u.normalize()
     E = C + u * r
