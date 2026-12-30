@@ -3410,6 +3410,40 @@ try {
     );
   });
 
+  // ---- 14e. CC0 normalized props + Blender pilot detail meshes
+  await group("CC0 normalized assets + pilot detail kit", async () => {
+    const detailStart = await startRunViaUi(page, "peak", "descent");
+    await waitOut(page, (o) => o.mode === 1 && o.time > 0.05, 2500);
+    await sleep(160);
+    const rep = await page.evaluate(() => {
+      const sc = globalThis.__qaThree?.scene;
+      if (!sc) return null;
+      const pilot = {}, cc0 = {};
+      let snowNormal = 0;
+      sc.traverse((o) => {
+        const u = o.userData || {};
+        if (u.model && ["helmet_detail", "visor_detail", "pack_detail", "harness_detail", "boot_detail", "glove_detail"].includes(u.model)) {
+          pilot[u.model] = (pilot[u.model] || 0) + 1;
+        }
+        if (u.asset === "cc0") cc0[u.modelName] = (cc0[u.modelName] || 0) + 1;
+        if (o.name === "terrain" && o.material?.userData?.shader?.uniforms?.uSnowNOn) {
+          snowNormal = o.material.userData.shader.uniforms.uSnowNOn.value;
+        }
+      });
+      return { pilot, cc0, snowNormal };
+    });
+    const pilotKeys = Object.keys(rep?.pilot || {});
+    const cc0Keys = Object.keys(rep?.cc0 || {});
+    const ok = !!detailStart.out && !!rep && pilotKeys.length === 6 && cc0Keys.length >= 5;
+    check(
+      "CC0 + Blender: modelled pilot detail kit and normalized Poly Haven/ambientCG props render",
+      ok,
+      rep ? `pilot ${pilotKeys.join(",")}; cc0 ${cc0Keys.join(",")} (${cc0Keys.length} models); snowNormalUniform ${rep.snowNormal}` : "0 scene report",
+    );
+    await page.evaluate(() => window.__qa.ensureMenu());
+    await sleep(60);
+  });
+
   // ---- 15. mobile 390x844 layout + touch controls
   await group("mobile 390x844", async () => {
     mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });

@@ -23,21 +23,21 @@ TEXTURES (512x512 CC0)
   total 113147 bytes (110.5 KB) / budget 310 KB
 
 PREVIEWS
-  rock_07.png                    570498 bytes
-  rock_09.png                    571512 bytes
-  rock_face_01.png               600754 bytes
-  rock_face_02.png               595084 bytes
-  moon_rock_02.png               553092 bytes
-  moon_rock_04.png               565723 bytes
-  tree_stump_01.png              593025 bytes
-  dry_branches_medium_01.png     580153 bytes
-  street_lamp_01.png             539040 bytes
-  stone_fire_pit.png             605207 bytes
-  rock_face_01_angle.png         614140 bytes
-  rock_face_02_angle.png         594388 bytes
-  street_lamp_01_closeup.png     494725 bytes
-  stone_fire_pit_top.png         605542 bytes
-  lineup_all.png                 1765458 bytes
-  lineup_scale.png               1390575 bytes
+  rock_07.png                    570496 bytes
+  rock_09.png                    571231 bytes
+  rock_face_01.png               601158 bytes
+  rock_face_02.png               596195 bytes
+  moon_rock_02.png               553091 bytes
+  moon_rock_04.png               565727 bytes
+  tree_stump_01.png              594441 bytes
+  dry_branches_medium_01.png     580167 bytes
+  street_lamp_01.png             539039 bytes
+  stone_fire_pit.png             605403 bytes
+  rock_face_01_angle.png         614111 bytes
+  rock_face_02_angle.png         594223 bytes
+  street_lamp_01_closeup.png     494723 bytes
+  stone_fire_pit_top.png         606083 bytes
+  lineup_all.png                 1766292 bytes
+  lineup_scale.png               1391519 bytes
 
 RESULT: PASS — 10 models, 8229 tris, 5200 verts, 146.6KB base64, textures 110.5KB

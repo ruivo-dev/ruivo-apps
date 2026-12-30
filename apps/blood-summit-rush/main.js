@@ -1546,6 +1546,12 @@ function syncRendererMap() {
 }
 
 function hexCss(hex) { return "#" + ((hex >>> 0) & 0xffffff).toString(16).padStart(6, "0"); }
+function mixHex(a, b, t) {
+  const ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+  const br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+  const r = Math.round(ar + (br - ar) * t), g = Math.round(ag + (bg - ag) * t), bl = Math.round(ab + (bb - ab) * t);
+  return (r << 16) | (g << 8) | bl;
+}
 function resolveCharacter(id) { return CHARACTERS.find((c) => c.id === id) || CHARACTERS[0]; }
 function resolveLivery(id) { return LIVERIES.find((l) => l.id === id) || LIVERIES[0]; }
 function playerLook() {
@@ -1570,8 +1576,8 @@ function buildViewState(s, now, dt, events) {
     return {
       index: i, id: r.name.toLowerCase(), name: r.name,
       color: rr, colors: rr, colorCss: `rgb(${Math.round(rr[0] * 255)},${Math.round(rr[1] * 255)},${Math.round(rr[2] * 255)})`,
-      hex, suit: hex, accent: 0x101722, helmet: 0xf4e9d8, membrane: hex,
-      palette: { suit: hex, accent: 0x101722, helmet: 0xf4e9d8, membrane: hex },
+      hex, suit: hex, accent: mixHex(0x101722, hex, 0.28), helmet: mixHex(0xf4e9d8, hex, 0.42), membrane: hex,
+      palette: { suit: hex, accent: mixHex(0x101722, hex, 0.28), helmet: mixHex(0xf4e9d8, hex, 0.42), membrane: hex },
       x: o[off], y: o[off + 1], z: o[off + 2], baseSpeed: o[off + 3], currentSpeed: o[off + 4],
       rubber: o[off + 5], finishedAt: o[off + 6], phase: o[off + 7],
     };
