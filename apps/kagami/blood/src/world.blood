@@ -18,9 +18,9 @@ priv fn update_gates(mut w: World, press: u32, dt: f32) {
     if near >= 0 {
         if w.gate_armed != 0 {
             w.gate_dwell_t += dt
-            w.gate_dwell = clampf(w.gate_dwell_t / 0.8, 0.0, 1.0)
+            w.gate_dwell = clampf(w.gate_dwell_t / 0.25, 0.0, 1.0)
         }
-        if (w.gate_armed != 0 && w.gate_dwell_t >= 0.8) || (press & IN_INTERACT) != 0 {
+        if (w.gate_armed != 0 && w.gate_dwell_t >= 0.25) || (press & IN_INTERACT) != 0 {
             let idx = near.to_u32()
             let _ = gate_pick(mut w, idx)
         }
@@ -29,6 +29,25 @@ priv fn update_gates(mut w: World, press: u32, dt: f32) {
         w.gate_dwell_t = 0.0
         w.gate_dwell = 0.0
     }
+}
+
+// Round 17: arena pressure. Every few seconds a red-hatched ground burst
+// is telegraphed under the Keeper (shrine 3.2 s / bamboo 2.95 s / sanctum
+// 2.7 s cadence, radius 36/40/44, 0.72 s windup, dmg 1) so arenas demand
+// movement instead of being free DPS windows.
+priv fn arena_hazard_tick(mut w: World, dt: f32) {
+    if w.scene != SCENE_ARENA || w.cleared != 0 { return }
+    w.hazard_t += dt
+    let interval = 3.2 - 0.25 * w.region_idx.to_f32()
+    if w.hazard_t < interval { return }
+    w.hazard_t = 0.0
+    let p = w.player
+    let rad = 36.0 + 4.0 * w.region_idx.to_f32()
+    let hx = clamp_floor_x(p.x, rad + 2.0)
+    let hy = clamp_floor_y(p.y, rad + 2.0)
+    let windup = 0.72
+    let _ = spawn_telegraph(mut w, TS_CIRCLE, hx, hy, 0.0, 0.0, rad, 0.0, ST_RED, windup, 1, 1, 0, 0.0)
+    add_delayed(mut w, DK_ENEMY_CIRCLE, hx, hy, rad, 0.0, windup, 1.0, 0.0, 0.0, 0.0, 0.0, 0)
 }
 
 priv fn update_arena_flow(mut w: World, dt: f32) {
@@ -577,6 +596,7 @@ priv fn tick_world(mut w: World, held: u32, pressed: u32, ax: f32, ay: f32, dt_i
             update_delayed(mut w, dt)
         }
         if w.scene == SCENE_ARENA {
+            arena_hazard_tick(mut w, dt)
             update_arena_flow(mut w, dt)
         }
         update_telegraphs(mut w, dt)

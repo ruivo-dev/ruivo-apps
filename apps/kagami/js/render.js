@@ -1769,7 +1769,7 @@ function drawPause(ctx, host, snap, time) {
   for (let id = 0; id < SKILLS.length; id++) if (SKILLS[id].kind === 'passive' && lv[id] > 0) pass.push(id);
   const cols = pass.length > 8 ? 3 : 2;
   const colW = Math.floor((bw - 24 - (cols - 1) * 8) / cols);
-  const bottom = by + bh - 46;
+  const bottom = by + bh - 54;
   for (let c = 0; c < cols; c++) {
     let cy = y;
     for (const id of pass.filter((_, idx) => idx % cols === c)) {
@@ -1782,12 +1782,13 @@ function drawPause(ctx, host, snap, time) {
       cy += 2;
     }
   }
-  // bottom stats + controls (wrapped so nothing clips off the panel)
-  ctx.fillStyle = 'rgba(180,211,230,0.2)'; ctx.fillRect(bx + 12, by + bh - 42, bw - 24, 1);
+  // bottom stats + controls (both wrapped so nothing clips off the panel)
+  ctx.fillStyle = 'rgba(180,211,230,0.2)'; ctx.fillRect(bx + 12, by + bh - 50, bw - 24, 1);
   const statTxt = `HP ${Math.ceil(p.hp)}/${Math.round(p.maxHp)} · MAGICK ${Math.floor(p.magick)}/${Math.round(p.magickMax)} · GILT ${snap.header.gilt} · MOONRISE ${p.bloomT > 0 ? p.bloomT.toFixed(1) + 'S' : '0%'} · DASH ${p.dashCharges}/${p.dashMax} · BLOOM ${Math.round(p.bloom)}%`;
   const statLines = wrapText(ctx, statTxt, bw - 28, 1);
-  for (let i = 0; i < Math.min(2, statLines.length); i++) drawText(ctx, statLines[i], bx + 14, by + bh - 36 + i * 9, { size: 1, color: UI.steel2 });
-  drawText(ctx, 'J LIGHT · K HEAVY/OMEGA · SPACE DASH/SPRINT · L PARRY · Q CAST · F FORM', bx + 14, by + bh - 12, { size: 1, color: UI.steel1 });
+  for (let i = 0; i < Math.min(2, statLines.length); i++) drawText(ctx, statLines[i], bx + 14, by + bh - 44 + i * 9, { size: 1, color: UI.steel2 });
+  const ctrlLines = wrapText(ctx, 'J LIGHT · K HEAVY/OMEGA · SPACE DASH/SPRINT · L PARRY · Q CAST · F FORM', bw - 28, 1);
+  for (let i = 0; i < Math.min(2, ctrlLines.length); i++) drawText(ctx, ctrlLines[i], bx + 14, by + bh - 25 + i * 9, { size: 1, color: UI.steel1 });
 }
 
 function drawMap(ctx, host, snap, time) {

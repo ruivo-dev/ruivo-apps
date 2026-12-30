@@ -80,6 +80,13 @@ priv fn skill_lv(w: World, id: u32) -> u32 {
     if id < SK_MAX { w.levels[id] } else { 0 }
 }
 
+// Round 17: single rank-cap rule shared by drafts, shop, spirit, events and
+// debug grants (0..28 rank 3, duos 29..31 and verb boons 32..40 rank 1,
+// magick/verb boons 41..47 rank 2).
+priv fn skill_cap(id: u32) -> u32 {
+    if id >= 41 && id < SK_MAX { 2 } else if id >= 29 { 1 } else { 3 }
+}
+
 priv fn skill_has(w: World, id: u32) -> bool {
     skill_lv(w, id) > 0
 }
@@ -506,8 +513,8 @@ priv fn wave_entry(region_idx: u32, wave: u32, i: u64) -> u32 {
 
 // Boss stats
 priv fn boss_max_hp(kind: u32) -> f32 {
-    // Round 15: tuned to a 60-90s median with a real build (was 4400/5600/7200).
-    if kind == 0 { 3300.0 } else if kind == 1 { 4400.0 } else { 4600.0 }
+    // Round 17: retuned to land adaptive boss fights in the 60-90s band.
+    if kind == 0 { 3000.0 } else if kind == 1 { 3800.0 } else { 3900.0 }
 }
 
 priv fn boss_radius(kind: u32) -> f32 {

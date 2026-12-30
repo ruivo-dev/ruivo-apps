@@ -187,6 +187,7 @@ priv fn start_stage(mut w: World, stage: u32) {
     w.room_clear_t = 0.0
     w.wave_delay = 0.55
     w.wave_started = 0
+    w.hazard_t = 0.0
     w.cleared = 0
     w.clear_settled = 0
     w.stage_done = 0
@@ -268,7 +269,7 @@ priv fn resume_run_setup(mut w: World, seed: u32, weapon: u32, stage: u32, max_h
 priv fn grant_skill_up(mut w: World, id: u32, new_rank: u32) -> bool {
     if id >= SK_MAX { return false }
     let old = w.levels[id]
-    let cap = if id >= 41 { 2 } else if id >= 29 { 1 } else { 3 }
+    let cap = skill_cap(id)
     let nr = clamp_u32(new_rank, 1, cap)
     if old > 0 && nr <= old { return false }
     if skill_is_active(id) && old == 0 {
@@ -300,7 +301,7 @@ priv fn grant_skill_up(mut w: World, id: u32, new_rank: u32) -> bool {
 priv fn grant_skill_force(mut w: World, id: u32, rank: u32) -> bool {
     if id >= SK_MAX { return false }
     let old = w.levels[id]
-    let cap = if id >= 29 { 1 } else { 3 }
+    let cap = skill_cap(id)
     let nr = clamp_u32(rank, 1, cap)
     if skill_is_active(id) && old == 0 {
         let slot_i: i32 = -1
@@ -378,9 +379,10 @@ priv fn build_draft_choices(mut w: World, pref: u32) {
             pc += 1
         }
     }
-    // Patron verb boons (Attack / Dash / Cast rewrites, rank 1 only)
+    // Patron verb boons + magick/omega boons (rank-cap aware: 32..40 max 1,
+    // 41..47 max 2 so owned rank-1 omega boons can be offered for rank 2).
     for id: u32 in 32..48 {
-        if w.levels[id] == 0 {
+        if w.levels[id] < skill_cap(id) {
             pas[pc.to_u64()] = id
             pc += 1
         }
@@ -452,7 +454,8 @@ priv fn build_draft_choices(mut w: World, pref: u32) {
         if i < w.draft_count.to_u64() {
             let id = w.draft_ids[i]
             let lv = w.levels[id]
-            w.draft_rank[i] = if lv >= 3 { 3 } else { lv + 1 }
+            let cap = skill_cap(id)
+            w.draft_rank[i] = if lv >= cap { cap } else { lv + 1 }
         }
     }
 }
@@ -489,7 +492,7 @@ priv fn mystery_available(w: World) -> bool {
         if w.levels[id] == 0 { return true }
     }
     for id: u32 in 32..48 {
-        if w.levels[id] == 0 { return true }
+        if w.levels[id] < skill_cap(id) { return true }
     }
     if w.levels[29] == 0 && w.levels[0] > 0 && w.levels[19] > 0 { return true }
     if w.levels[30] == 0 && w.levels[2] > 0 && w.levels[10] > 0 { return true }
@@ -514,15 +517,16 @@ priv fn grant_mystery_boon(mut w: World) -> bool {
             return grant_skill_up(mut w, id, 1)
         }
     }
-    // Else unowned passives + verb boons, plus duos only when their prereqs are owned.
+    // Else upgradeable passives + verb/omega boons (unowned or below rank cap),
+    // plus duos only when their prereqs are owned.
     for id: u32 in 15..29 {
-        if w.levels[id] == 0 {
+        if w.levels[id] < skill_cap(id) {
             pool[n.to_u64()] = id
             n += 1
         }
     }
     for id: u32 in 32..48 {
-        if w.levels[id] == 0 {
+        if w.levels[id] < skill_cap(id) {
             pool[n.to_u64()] = id
             n += 1
         }
@@ -542,7 +546,8 @@ priv fn grant_mystery_boon(mut w: World) -> bool {
     if n == 0 { return false }
     let pick = rng_int(mut w, n.to_u64()).to_u32()
     let id = pool[pick.to_u64()]
-    grant_skill_up(mut w, id, 1)
+    let lv = w.levels[id]
+    grant_skill_up(mut w, id, if lv > 0 { lv + 1 } else { 1 })
 }
 
 priv fn build_shop_offers(mut w: World) {
@@ -550,7 +555,14 @@ priv fn build_shop_offers(mut w: World) {
     let n: u32 = 0
     for id: u32 in 0..29 {
         let lv = w.levels[id]
-        if lv > 0 && lv < 3 {
+        if lv > 0 && lv < skill_cap(id) {
+            pool[n.to_u64()] = id
+            n += 1
+        }
+    }
+    for id: u32 in 32..48 {
+        let lv = w.levels[id]
+        if lv > 0 && lv < skill_cap(id) {
             pool[n.to_u64()] = id
             n += 1
         }
@@ -796,7 +808,14 @@ priv fn gate_pick(mut w: World, idx: u32) -> bool {
         let n: u32 = 0
         for id: u32 in 0..29 {
             let lv = w.levels[id]
-            if lv > 0 && lv < 3 {
+            if lv > 0 && lv < skill_cap(id) {
+                pool[n.to_u64()] = id
+                n += 1
+            }
+        }
+        for id: u32 in 32..48 {
+            let lv = w.levels[id]
+            if lv > 0 && lv < skill_cap(id) {
                 pool[n.to_u64()] = id
                 n += 1
             }
@@ -820,17 +839,20 @@ priv fn event_choose(mut w: World, opt: u32) {
     let ev = w.event_id
     if ev == 0 {
         if opt == 0 {
-            // Mirror Bargain: upgrade random owned skill below 3 (prefer highest below 3), hp -1
+            // Mirror Bargain: upgrade random owned skill below its rank cap
+            // (prefer highest rank), hp -1.
             let best: u32 = 0
-            for id: u32 in 0..29 {
+            for id: u32 in 0..48 {
+                if id >= 29 && id <= 31 { continue }
                 let lv = w.levels[id]
-                if lv > 0 && lv < 3 && lv > best { best = lv }
+                if lv > 0 && lv < skill_cap(id) && lv > best { best = lv }
             }
             if best > 0 {
                 let pool: [u32; 48] = [0; 48]
                 let n: u32 = 0
-                for id: u32 in 0..29 {
-                    if w.levels[id] == best {
+                for id: u32 in 0..48 {
+                    if id >= 29 && id <= 31 { continue }
+                    if w.levels[id] == best && best < skill_cap(id) {
                         pool[n.to_u64()] = id
                         n += 1
                     }
@@ -867,7 +889,7 @@ priv fn event_choose(mut w: World, opt: u32) {
                 }
             }
             for id: u32 in 32..48 {
-                if w.levels[id] == 0 {
+                if w.levels[id] < skill_cap(id) {
                     pool[n.to_u64()] = id
                     n += 1
                 }
@@ -875,7 +897,7 @@ priv fn event_choose(mut w: World, opt: u32) {
             if n > 0 {
                 let pick = rng_int(mut w, n.to_u64()).to_u32()
                 let id = pool[pick.to_u64()]
-                let _ = grant_skill_up(mut w, id, 1)
+                let _ = grant_skill_up(mut w, id, w.levels[id] + 1)
             } else {
                 w.gilt += 12
             }
@@ -883,12 +905,19 @@ priv fn event_choose(mut w: World, opt: u32) {
     } else {
         // id 2 moon_forge
         if opt == 0 {
-            // TEMPER: upgrade a random owned skill below rank 3, else +16 moonBonus.
+            // TEMPER: upgrade a random owned skill below its rank cap, else +16 moonBonus.
             let pool: [u32; 48] = [0; 48]
             let n: u32 = 0
             for id: u32 in 0..29 {
                 let lv = w.levels[id]
-                if lv > 0 && lv < 3 {
+                if lv > 0 && lv < skill_cap(id) {
+                    pool[n.to_u64()] = id
+                    n += 1
+                }
+            }
+            for id: u32 in 32..48 {
+                let lv = w.levels[id]
+                if lv > 0 && lv < skill_cap(id) {
                     pool[n.to_u64()] = id
                     n += 1
                 }

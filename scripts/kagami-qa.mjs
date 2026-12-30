@@ -182,9 +182,19 @@ try {
       if (i % 30 === 29) g.debug.setHp(8);
       if (sawTell && sawSwing && moon && i > 50) break;
     }
+    // Round 17: sample a few more frames for a chasing yokai facing the Keeper
+    // (the added arena ground bursts / token changes can catch the first
+    // break mid-windup, when velocity is intentionally frozen).
+    let facing = false;
+    for (let j = 0; j < 180 && !facing; j++) {
+      window.__step(1);
+      const p = g.snap.player;
+      const e = (g.snap.enemies || []).find((x) => Math.hypot(x.vx, x.vy) > 5 && Math.abs(x.x - p.x) > 10 && Math.sign(x.face) === -Math.sign(x.x - p.x));
+      if (e) facing = true;
+      if (j % 30 === 29) g.debug.setHp(8);
+    }
     const p = g.snap.player;
-    const e = (g.snap.enemies || []).find((x) => Math.hypot(x.vx, x.vy) > 5 && Math.abs(x.x - p.x) > 10 && Math.sign(x.face) === -Math.sign(x.x - p.x));
-    return { sawTell, sawSwing, moon, facing: Boolean(e), hp: p.hp };
+    return { sawTell, sawSwing, moon, facing, hp: p.hp };
   });
   ok('yokai enemies chase with true velocity and face the keeper', hunt.facing, JSON.stringify(hunt));
   ok('yokai wind-up plays a per-kind tell voice', hunt.sawTell, JSON.stringify(hunt));
@@ -379,7 +389,7 @@ try {
     for (let i = 0; i < 420; i++) { window.__step(1); if (g.snap.boss && g.snap.boss.state === 1 && g.snap.boss.stateT > 0.28) break; }
     return window.__snap();
   });
-  ok('draft pick advances to stage 1 boss', toBoss.runScene === 2 && toBoss.stage === 1 && toBoss.boss && toBoss.boss.hp === 3300, JSON.stringify(toBoss.boss));
+  ok('draft pick advances to stage 1 boss', toBoss.runScene === 2 && toBoss.stage === 1 && toBoss.boss && toBoss.boss.hp === 3000, JSON.stringify(toBoss.boss));
   await shot('boss-widow');
   const bossFrame = await page.evaluate(() => {
     const g = window.__game; let off = 0, n = 0, minZ = 9;

@@ -104,8 +104,10 @@ priv fn enemy_token_ok(w: World, idx: u64) -> bool {
     // Hades attack windows: at most one melee attacker at a time early in a
     // room (duel-like), two only once the room is a crowded brawl; at most
     // one ranged attacker. Everything else circles and waits its turn.
-    let melee_lim: u32 = 2
-    if me { n < melee_lim } else { n < 1 }
+    let alive = count_alive_enemies(w)
+    let melee_lim: u32 = if alive >= 5 { 3 } else { 2 }
+    let ranged_lim: u32 = if alive >= 4 { 2 } else { 1 }
+    if me { n < melee_lim } else { n < ranged_lim }
 }
 
 priv fn start_enemy_windup(mut w: World, idx: u64) {
