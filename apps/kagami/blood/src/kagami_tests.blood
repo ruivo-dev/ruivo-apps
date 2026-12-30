@@ -458,7 +458,7 @@ test "gates, draft, shop, and events progress the run" {
     let r = action_impl(mut w, 1, 0)
     assert r == 1
     assert w.levels[pick_id] == pick_rank
-    assert w.scene == SCENE_BOSS
+    assert w.scene == SCENE_ARENA
     assert w.stage == 1
     // Full active slots: unowned actives excluded from draft.
     let wf = test_world_gates()
@@ -513,7 +513,7 @@ test "gates, draft, shop, and events progress the run" {
     assert ws.levels[ws.player.skill_ids[1].to_u64()] == 1
     assert action_impl(mut ws, 2, 2) == 0
     assert action_impl(mut ws, 3, 0) == 1
-    assert ws.scene == SCENE_BOSS
+    assert ws.scene == SCENE_ARENA
     assert ws.stage == 3
     // Shop with 1 rank-up: rank-up, Mystery Boon, Petal Tonic (cost 6, heal 3).
     let wt = test_world_gates()
@@ -590,7 +590,7 @@ test "full simulated run reaches ENDING" {
     assert w.scene == SCENE_ARENA
     let ev0 = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
     assert (ev0 & EV_STAGE_START) != 0
-    for stage: u32 in 0..6 {
+    for stage: u32 in 0..9 {
         assert w.stage == stage
         if w.kind == 0 {
             // Arena: spawn each of 3 waves, debug kill-all, wait for next/gates.
@@ -613,10 +613,12 @@ test "full simulated run reaches ENDING" {
                 let _ = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
             }
             assert w.scene == SCENE_GATES
-            let expect_gates = if stage == 0 || stage == 2 || stage == 4 { 3 } else { 2 }
+            let expect_gates = if w.kind == 0 { 3 } else { 2 }
             assert w.gate_count == expect_gates
         } else {
             // Boss: damage to 52% (triggers phase shift), wait, then kill.
+            // Keep the scripted test player topped up (it never dodges).
+            w.player.hp = w.player.max_hp
             assert w.boss.present == 1
             let big = w.boss.max_hp * 0.52
             let d1 = debug_impl(mut w, 3, big, 0.0)
@@ -628,19 +630,24 @@ test "full simulated run reaches ENDING" {
             }
             assert w.boss.phase == 1
             // Skip the boss with debug to verify phase skip + death.
+            w.player.hp = w.player.max_hp
+            w.player.state = PS_IDLE
+            w.player.state_t = 0.0
+            w.player.state_dur = 0.0
+            w.player.atk_kind = AK_NONE
             let d2 = debug_impl(mut w, 3, 999999.0, 0.0)
             assert d2 == 1
             assert w.boss.hp == 0.0
             for _t in 0..110 {
                 let _ = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
             }
-            if stage < 5 {
+            if stage < 8 {
                 assert w.scene == SCENE_GATES
             } else {
                 assert w.scene == SCENE_ENDING
             }
         }
-        if stage < 5 {
+        if stage < 8 {
             assert w.scene == SCENE_GATES
             let gtype = w.gate_types[0]
             let acted = action_impl(mut w, 5, 0)
@@ -651,8 +658,8 @@ test "full simulated run reaches ENDING" {
                 assert w.draft_count > 0
                 let picked = action_impl(mut w, 1, 0)
                 assert picked == 1
-                // Round 15: boss stages chain a second draft from the other pool.
-                if stage == 1 || stage == 3 {
+                // Round 15/18: boss stages (2 and 5) chain a second draft.
+                if stage == 2 || stage == 5 {
                     assert w.scene == SCENE_DRAFT
                     assert w.draft_count > 0
                     assert action_impl(mut w, 1, 0) == 1
@@ -668,7 +675,7 @@ test "full simulated run reaches ENDING" {
         }
     }
     assert w.scene == SCENE_ENDING
-    assert w.stage == 5
+    assert w.stage == 8
     // ENDING is a quiet scene.
     let eve = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
     assert eve == 0
@@ -696,11 +703,14 @@ test "death, revive, and ending via debug stage advance" {
     assert w.scene == SCENE_DEAD
     let evd = test_step(mut w, 0, IN_LIGHT, 0.0, 0.0, 1.0 / 60.0, mut out)
     assert evd == 0
-    // Debug stage advance from stage 0 goes to stage 1 (boss).
+    // Debug stage advance: stage 0 -> 1 is the second arena of biome 1,
+    // stage 1 -> 2 is the biome boss.
     let w2 = World.new()
     begin_run_setup(mut w2, 5, 0, 8.0, 8.0, 0.0, 1.0, 0)
     assert debug_impl(mut w2, 10, 0.0, 0.0) == 1
-    assert w2.stage == 1
+    assert w2.stage == 1 && w2.scene == SCENE_ARENA
+    assert debug_impl(mut w2, 10, 0.0, 0.0) == 1
+    assert w2.stage == 2
     assert w2.scene == SCENE_BOSS
     assert w2.boss.present == 1
     // debug skip boss to phase 1 and bloom fill
@@ -935,32 +945,44 @@ test "three-option arena gates and moon_forge event" {
     assert w0.gate_x[0] == 320.0 && w0.gate_x[1] == 160.0 && w0.gate_x[2] == 480.0
     assert w0.gate_y[0] == 326.0 && w0.gate_y[1] == 326.0 && w0.gate_y[2] == 326.0
     assert w0.gate_r == 44.0
+    let w1 = World.new()
+    w1.stage = 1
+    enter_gates(mut w1)
+    assert w1.gate_count == 3
+    assert w1.gate_types[0] == GATE_BOON_PASSIVE && w1.gate_types[1] == GATE_SHOP && w1.gate_types[2] == GATE_MOON
     let w2 = World.new()
     w2.stage = 2
     enter_gates(mut w2)
-    assert w2.gate_count == 3
-    assert w2.gate_types[0] == GATE_BOON_ACTIVE && w2.gate_types[1] == GATE_SHOP && w2.gate_types[2] == GATE_MOON
+    assert w2.gate_count == 2
+    assert w2.gate_types[0] == GATE_BOON_ACTIVE && w2.gate_types[1] == GATE_BOON_PASSIVE
+    assert w2.gate_x[0] == 220.0 && w2.gate_x[1] == 420.0
+    let w3 = World.new()
+    w3.stage = 3
+    enter_gates(mut w3)
+    assert w3.gate_count == 3
+    assert w3.gate_types[0] == GATE_BOON_ACTIVE && w3.gate_types[1] == GATE_REST && w3.gate_types[2] == GATE_EVENT
     let w4 = World.new()
     w4.stage = 4
     enter_gates(mut w4)
     assert w4.gate_count == 3
-    assert w4.gate_types[0] == GATE_BOON_PASSIVE && w4.gate_types[1] == GATE_EVENT && w4.gate_types[2] == GATE_SPIRIT
-    let w1 = World.new()
-    w1.stage = 1
-    enter_gates(mut w1)
-    assert w1.gate_count == 2
-    assert w1.gate_types[0] == GATE_BOON_ACTIVE && w1.gate_types[1] == GATE_BOON_PASSIVE
-    assert w1.gate_x[0] == 220.0 && w1.gate_x[1] == 420.0
-    let w3 = World.new()
-    w3.stage = 3
-    enter_gates(mut w3)
-    assert w3.gate_count == 2
-    assert w3.gate_types[0] == GATE_BOON_ACTIVE && w3.gate_types[1] == GATE_BOON_PASSIVE
+    assert w4.gate_types[0] == GATE_BOON_PASSIVE && w4.gate_types[1] == GATE_SHOP && w4.gate_types[2] == GATE_SPIRIT
     let w5 = World.new()
     w5.stage = 5
     enter_gates(mut w5)
-    assert w5.scene == SCENE_ENDING && w5.gate_count == 0
-    // Third gate dwell + auto-pick works (stage 0 gate 2 = SPIRIT -> stage 1).
+    assert w5.gate_count == 2 && w5.gate_types[0] == GATE_BOON_ACTIVE && w5.gate_types[1] == GATE_BOON_PASSIVE
+    let w6 = World.new()
+    w6.stage = 6
+    enter_gates(mut w6)
+    assert w6.gate_types[0] == GATE_BOON_ACTIVE && w6.gate_types[1] == GATE_EVENT && w6.gate_types[2] == GATE_REST
+    let w7 = World.new()
+    w7.stage = 7
+    enter_gates(mut w7)
+    assert w7.gate_types[0] == GATE_BOON_PASSIVE && w7.gate_types[1] == GATE_SHOP && w7.gate_types[2] == GATE_MOON
+    let w8 = World.new()
+    w8.stage = 8
+    enter_gates(mut w8)
+    assert w8.scene == SCENE_ENDING && w8.gate_count == 0
+    // Third gate dwell + auto-pick works (stage 0 gate 2 = SPIRIT -> stage 1 arena).
     let wg = World.new()
     enter_gates(mut wg)
     assert debug_impl(mut wg, 6, 2.0, 0.0) == 1
@@ -971,7 +993,7 @@ test "three-option arena gates and moon_forge event" {
         let _ = test_step(mut wg, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
     }
     assert wg.stage == 1
-    assert wg.scene == SCENE_BOSS
+    assert wg.scene == SCENE_ARENA
     // Moon Forge event: TEMPER upgrades an owned skill, QUENCH +16 gilt.
     let we = test_world_gates()
     we.stage = 4
@@ -997,13 +1019,13 @@ test "three-option arena gates and moon_forge event" {
     we3.moon_bonus = 0.0
     event_choose(mut we3, 0)
     assert we3.moon_bonus == 16.0
-    // Event selection covers ids 0..2 and avoids immediate repeats.
+    // Event selection covers ids 0..5 and avoids immediate repeats.
     let wo = test_world_gates()
     let prev: i32 = -1
     for _i in 0..12 {
         open_event(mut wo)
         let id = wo.event_id
-        assert id >= 0 && id <= 2
+        assert id >= 0 && id <= 5
         if prev >= 0 { assert id != prev }
         prev = id
         assert wo.event_opt_count == 2
@@ -1044,24 +1066,32 @@ test "Moonfall flags, resume scaling, shop edge cases and lighter FX" {
     assert kill_ring == 1
     // Resume with Moonfall: boss HP ×1.25 on top of base 3000/3800/3900.
     let wb0 = World.new()
-    resume_run_setup(mut wb0, 9, 0, 1, 8.0, 8.0, 0.0, 1.0, 4, 0, 0.0, 0.0)
-    assert wb0.scene == SCENE_BOSS && wb0.stage == 1
+    resume_run_setup(mut wb0, 9, 0, 2, 8.0, 8.0, 0.0, 1.0, 4, 0, 0.0, 0.0)
+    assert wb0.scene == SCENE_BOSS && wb0.stage == 2
     assert wb0.boss.max_hp == 3750.0
     let wb1 = World.new()
-    resume_run_setup(mut wb1, 9, 0, 3, 8.0, 8.0, 0.0, 1.0, 4, 0, 0.0, 0.0)
+    resume_run_setup(mut wb1, 9, 0, 5, 8.0, 8.0, 0.0, 1.0, 4, 0, 0.0, 0.0)
     assert wb1.boss.max_hp == 4750.0
     let wb2 = World.new()
-    resume_run_setup(mut wb2, 9, 0, 5, 8.0, 8.0, 0.0, 1.0, 4, 0, 0.0, 0.0)
+    resume_run_setup(mut wb2, 9, 0, 8, 8.0, 8.0, 0.0, 1.0, 4, 0, 0.0, 0.0)
     assert wb2.boss.max_hp == 4875.0
+    // Round 18: Moonfall tiers pack into flags bits 2-3 (pact 2 = x1.5).
+    let wb3 = World.new()
+    resume_run_setup(mut wb3, 9, 0, 2, 8.0, 8.0, 0.0, 1.0, 8, 0, 0.0, 0.0)
+    assert wb3.boss.max_hp == 4500.0
+    assert enemy_speed_mul(wb3) > 1.09
+    let wb4 = World.new()
+    resume_run_setup(mut wb4, 9, 0, 2, 8.0, 8.0, 0.0, 1.0, 12, 0, 0.0, 0.0)
+    assert wb4.boss.max_hp == 5250.0
     // Resume without Moonfall keeps base HP and restores run fields.
     let wr = World.new()
-    resume_run_setup(mut wr, 9, 0, 5, 12.0, 7.0, 0.0, 1.0, 0, 33, 4.5, 12.0)
-    assert wr.stage == 5 && wr.scene == SCENE_BOSS
+    resume_run_setup(mut wr, 9, 0, 8, 12.0, 7.0, 0.0, 1.0, 0, 33, 4.5, 12.0)
+    assert wr.stage == 8 && wr.scene == SCENE_BOSS
     assert wr.boss.max_hp == 3900.0 && wr.boss.poise_max == 220.0
     assert wr.player.max_hp == 12.0 && wr.player.hp == 7.0
     assert wr.gilt == 33 && wr.moon_bonus == 4.5
     let wr3 = World.new()
-    resume_run_setup(mut wr3, 9, 0, 3, 8.0, 8.0, 0.0, 1.0, 0, 0, 0.0, 0.0)
+    resume_run_setup(mut wr3, 9, 0, 5, 8.0, 8.0, 0.0, 1.0, 0, 0, 0.0, 0.0)
     assert wr3.boss.max_hp == 3800.0
     // Shop with zero rank-ups and full active slots: Mystery Boon + tonic only.
     let wsf = test_world_gates()
@@ -1207,31 +1237,39 @@ test "center gate reset keeps player outside rings and no auto-pick" {
 }
 
 test "shrine waves avoid koi and tengu" {
-    // Round 11 tables: 5/6/6 per chamber, shrine still free of koi(3)/tengu(6).
-    assert wave_len(0, 0) == 5 && wave_len(0, 1) == 6 && wave_len(0, 2) == 6
-    assert wave_len(1, 0) == 5 && wave_len(2, 2) == 6
-    for wv: u32 in 0..3 {
-        let len = wave_len(0, wv)
-        for i: u64 in 0..len {
-            let k = entry_kind(wave_entry(0, wv, i))
-            assert k != 3 && k != 6
+    // Round 11/18 tables: variant 0 is 5/6/6 and shrine is free of koi/tengu;
+    // variants 1-2 are 6/7/7 and also avoid koi(3)/tengu(6) in shrine.
+    assert wave_len(0, 0, 0) == 5 && wave_len(0, 1, 0) == 6 && wave_len(0, 2, 0) == 6
+    assert wave_len(1, 0, 0) == 5 && wave_len(2, 2, 0) == 6
+    for v: u32 in 0..3 {
+        for wv: u32 in 0..3 {
+            let len = wave_len(0, wv, v)
+            if v > 0 && wv == 0 { assert len == 6 }
+            if v > 0 && wv > 0 { assert len == 7 }
+            for i: u64 in 0..len {
+                let k = entry_kind(wave_entry(0, wv, v, i))
+                assert k != 3 && k != 6
+            }
         }
     }
-    assert entry_kind(wave_entry(0, 0, 0)) == 1
-    assert entry_kind(wave_entry(0, 1, 0)) == 2 && is_elite_entry(wave_entry(0, 1, 0))
-    assert entry_kind(wave_entry(0, 1, 4)) == 5
-    assert entry_kind(wave_entry(0, 1, 5)) == 5 && is_elite_entry(wave_entry(0, 1, 5))
-    assert entry_kind(wave_entry(0, 2, 0)) == 4
-    assert entry_kind(wave_entry(0, 2, 1)) == 2 && is_elite_entry(wave_entry(0, 2, 1))
-    assert entry_kind(wave_entry(0, 2, 2)) == 4 && is_elite_entry(wave_entry(0, 2, 2))
-    assert entry_kind(wave_entry(0, 2, 3)) == 5
-    assert entry_kind(wave_entry(0, 2, 4)) == 0
-    assert entry_kind(wave_entry(0, 2, 5)) == 1
+    assert entry_kind(wave_entry(0, 0, 0, 0)) == 1
+    assert entry_kind(wave_entry(0, 1, 0, 0)) == 2 && is_elite_entry(wave_entry(0, 1, 0, 0))
+    assert entry_kind(wave_entry(0, 1, 0, 4)) == 5
+    assert entry_kind(wave_entry(0, 1, 0, 5)) == 5 && is_elite_entry(wave_entry(0, 1, 0, 5))
+    assert entry_kind(wave_entry(0, 2, 0, 0)) == 4
+    assert entry_kind(wave_entry(0, 2, 0, 1)) == 2 && is_elite_entry(wave_entry(0, 2, 0, 1))
+    assert entry_kind(wave_entry(0, 2, 0, 2)) == 4 && is_elite_entry(wave_entry(0, 2, 0, 2))
+    assert entry_kind(wave_entry(0, 2, 0, 3)) == 5
+    assert entry_kind(wave_entry(0, 2, 0, 4)) == 0
+    assert entry_kind(wave_entry(0, 2, 0, 5)) == 1
+    // Variant tables differ from variant 0.
+    assert wave_entry(0, 0, 1, 0) != wave_entry(0, 0, 0, 0)
+    assert wave_entry(1, 1, 2, 0) != wave_entry(1, 1, 0, 0)
     // Bamboo and sanctum keep koi/tengu variety.
-    assert entry_kind(wave_entry(1, 0, 0)) == 3
-    assert entry_kind(wave_entry(1, 0, 4)) == 6
-    assert entry_kind(wave_entry(2, 0, 0)) == 3
-    assert entry_kind(wave_entry(2, 1, 5)) == 6
+    assert entry_kind(wave_entry(1, 0, 0, 0)) == 3
+    assert entry_kind(wave_entry(1, 0, 0, 4)) == 6
+    assert entry_kind(wave_entry(2, 0, 0, 0)) == 3
+    assert entry_kind(wave_entry(2, 1, 0, 5)) == 6
 }
 
 test "patron verb boons rewrite attack, dash and cast" {
@@ -1907,4 +1945,158 @@ test "round 17: omega boons 41..47 can reach rank 2 through normal play" {
     let g0 = wq.gilt
     event_choose(mut wq, 1)
     assert wq.gilt == g0 + 16
+}
+
+test "round 18: statuses (mark amp + burn dot) and duo pairing bias" {
+    let out = [0.0f32; 3584]
+    // MARK: marked yokai take +25% damage; the flag clears when mark expires.
+    let w = test_world_gates()
+    spawn_enemy(mut w, 0, 360.0, 320.0, false)
+    w.enemies[0].hp = 500.0
+    w.enemies[0].max_hp = 500.0
+    let hp0 = w.enemies[0].hp
+    let _ = damage_enemy(mut w, 0, 10.0, 0.0, 0.0, 1.0, 0.0, DF_LIGHT, 0.0)
+    let dmg_plain = hp0 - w.enemies[0].hp
+    apply_mark(mut w, 0, 4.0)
+    assert (w.enemies[0].flags & 4u32) != 0 && w.enemies[0].mark_t > 3.5
+    let hp1 = w.enemies[0].hp
+    let _ = damage_enemy(mut w, 0, 10.0, 0.0, 0.0, 1.0, 0.0, DF_LIGHT, 0.0)
+    let dmg_marked = hp1 - w.enemies[0].hp
+    assert dmg_marked > dmg_plain
+    // BURN: ticks damage over time and clears its flag.
+    let w2 = World.new()
+    w2.scene = SCENE_ARENA
+    w2.cleared = 1
+    w2.wave_started = 1
+    spawn_enemy(mut w2, 4, 380.0, 320.0, false)
+    w2.enemies[0].hp = 120.0
+    w2.enemies[0].max_hp = 120.0
+    w2.enemies[0].state = ES_CHASE
+    apply_burn(mut w2, 0, 3.5, 6.0)
+    assert (w2.enemies[0].flags & 8u32) != 0
+    let b0 = w2.enemies[0].hp
+    for _t in 0..120 {
+        let _ = test_step(mut w2, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+    }
+    assert w2.enemies[0].hp < b0 - 8.0 && w2.enemies[0].hp > 0.0
+    // DUO PAIR BIAS: owning Mirror Image (2) offers Twin Cast or Blade Flurry
+    // (10) as one of the next draft's cards.
+    let w3 = test_world_gates()
+    w3.levels[2] = 1
+    w3.player.skill_ids[0] = 2
+    w3.levels[0] = 3
+    let saw_partner = false
+    for _r in 0..6 {
+        build_draft_choices(mut w3, 0)
+        for i: u64 in 0..w3.draft_count.to_u64() {
+            if w3.draft_ids[i] == 10 || w3.draft_ids[i] == 29 || w3.draft_ids[i] == 30 { saw_partner = true }
+        }
+    }
+    assert saw_partner
+    // New events 3..5 resolve and advance.
+    // Weapon Ω identities: tessen cleave is a 360° sweep, odachi cleave
+    // launches a crescent wave projectile.
+    let wtf = World.new()
+    wtf.weapon = 1
+    assert atk_def_w(wtf, AK_CLEAVE).arc > 6.0
+    assert atk_def_w(wtf, AK_CLEAVE).dmg < atk_def(AK_CLEAVE).dmg
+    let wto = test_world_gates()
+    wto.weapon = 2
+    wto.player.weapon = 2
+    wto.levels[1] = 1
+    wto.player.skill_ids = [1, -1, -1]
+    wto.player.magick = 60.0
+    let _ = test_step(mut wto, IN_HEAVY, IN_HEAVY, 0.0, 0.0, 1.0 / 60.0, mut out)
+    for _t in 0..34 {
+        let _ = test_step(mut wto, IN_HEAVY, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+        if wto.player.atk_kind == AK_CLEAVE { break }
+    }
+    assert wto.player.atk_kind == AK_CLEAVE
+    let saw_wave = false
+    for i: u64 in 0..MAX_PROJECTILES {
+        if wto.projectiles[i].active != 0 && wto.projectiles[i].kind == PK_WAVE && wto.projectiles[i].team == 0 { saw_wave = true }
+    }
+    assert saw_wave
+    let we = test_world_gates()
+    we.stage = 4
+    we.event_id = 3
+    we.event_opt_count = 2
+    we.player.hp = 6.0
+    we.levels[0] = 1
+    we.player.skill_ids[0] = 0
+    event_choose(mut we, 0)
+    assert we.levels[0] == 2 && we.player.hp == 4.0 && we.stage == 5
+    let wr = test_world_gates()
+    wr.stage = 4
+    wr.event_id = 4
+    wr.event_opt_count = 2
+    wr.player.hp = 4.0
+    event_choose(mut wr, 0)
+    assert wr.player.hp == 5.0 && wr.moon_bonus == 15.0 && wr.stage == 5
+    let wt = test_world_gates()
+    wt.stage = 4
+    wt.event_id = 5
+    wt.event_opt_count = 2
+    wt.player.hp = 5.0
+    wt.levels[15] = 1
+    event_choose(mut wt, 0)
+    assert wt.player.hp == 7.0 && wt.levels[15] == 2 && wt.stage == 5
+}
+
+test "round 18: phase-2 boss patterns (Requiem, Crossing Storm, Thousand Cuts)" {
+    let out = [0.0f32; 3584]
+    // Widow REQUIEM: two ring telegraphs, then 8 radial embers.
+    let w0 = World.new()
+    spawn_boss(mut w0, 0)
+    w0.boss.phase = 1
+    w0.boss.move_id = 6
+    w0.boss.state = BS_IDLE
+    boss_enter_tell(mut w0, 0, boss_tell_dur(0, 6, 0))
+    let rings: u32 = 0
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        if w0.telegraphs[i].active != 0 && w0.telegraphs[i].shape == TS_RING { rings += 1 }
+    }
+    assert rings == 2
+    boss_end_tell(mut w0)
+    let embers: u32 = 0
+    for i: u64 in 0..MAX_PROJECTILES {
+        if w0.projectiles[i].active != 0 && w0.projectiles[i].team == 1 { embers += 1 }
+    }
+    assert embers == 8
+    // Tengu CROSSING STORM: 4 line tells -> 4 waves.
+    let w1 = World.new()
+    spawn_boss(mut w1, 1)
+    w1.boss.phase = 1
+    w1.boss.move_id = 5
+    w1.boss.state = BS_IDLE
+    boss_enter_tell(mut w1, 0, boss_tell_dur(1, 5, 0))
+    let lines: u32 = 0
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        if w1.telegraphs[i].active != 0 && w1.telegraphs[i].shape == TS_LINE { lines += 1 }
+    }
+    assert lines == 4
+    boss_end_tell(mut w1)
+    let waves: u32 = 0
+    for i: u64 in 0..MAX_PROJECTILES {
+        if w1.projectiles[i].active != 0 && w1.projectiles[i].kind == PK_WAVE { waves += 1 }
+    }
+    assert waves == 4
+    // Thief THOUSAND CUTS: 3 gold line tells; resolving in the fan hits.
+    let w2 = World.new()
+    w2.scene = SCENE_BOSS
+    spawn_boss(mut w2, 2)
+    w2.boss.phase = 1
+    w2.boss.move_id = 6
+    w2.boss.state = BS_IDLE
+    w2.player.x = w2.boss.x + 90.0
+    w2.player.y = w2.boss.y
+    boss_enter_tell(mut w2, 0, boss_tell_dur(2, 6, 0))
+    let fan: u32 = 0
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        if w2.telegraphs[i].active != 0 && w2.telegraphs[i].shape == TS_LINE && w2.telegraphs[i].style == ST_GOLD { fan += 1 }
+    }
+    assert fan == 3
+    boss_end_tell(mut w2)
+    assert w2.player.hp < 8.0
+    let _ = out
 }

@@ -18,7 +18,7 @@ export { SETTINGS_KEY };
 function defaultMeta() {
   return {
     v: 9, moon: 0, vit: 0, parry: 0, hand: 0, castCd: 0, revive: 0, weapon: 0,
-    clears: 0, deaths: 0, totalTime: 0, bestStage: 0, bestMoon: 0, moonfall: false,
+    clears: 0, deaths: 0, totalTime: 0, bestStage: 0, bestMoon: 0, pact: 0, moonfall: false,
     tutorialSeen: false, seen: { cold_open: false, thief: false },
   };
 }
@@ -42,7 +42,8 @@ export function loadMeta() {
         m.totalTime = Math.max(0, Number(d.totalTime) || 0);
         m.bestStage = Math.max(0, Math.round(Number(d.bestStage) || 0));
         m.bestMoon = Math.max(0, Math.round(Number(d.bestMoon) || 0));
-        m.moonfall = Boolean(d.moonfall) && m.clears >= 1;
+        m.pact = m.clears >= 1 ? clamp(Math.round(Number(d.pact != null ? d.pact : (d.moonfall ? 1 : 0)) || 0), 0, 3) : 0;
+        m.moonfall = m.pact > 0;
         m.tutorialSeen = Boolean(d.tutorialSeen);
         m.seen = { cold_open: Boolean(d.seen && d.seen.cold_open), thief: Boolean(d.seen && d.seen.thief) };
       }
@@ -61,7 +62,7 @@ export function loadRun() {
     if (!raw) return null;
     const r = JSON.parse(raw);
     if (!r || typeof r !== 'object') return null;
-    if (!Number.isFinite(Number(r.stage)) || Number(r.stage) < 0 || Number(r.stage) > 5) return null;
+    if (!Number.isFinite(Number(r.stage)) || Number(r.stage) < 0 || Number(r.stage) > 8) return null;
     return r;
   } catch { return null; }
 }
@@ -101,9 +102,10 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
   }
   function curMaxHp() { return Math.min(15, 8 + (host.meta.vit || 0)); }
   function runFlags() {
-    return (host.meta.hand ? 1 : 0) | (host.meta.revive ? 2 : 0) | ((host.meta.moonfall && host.meta.clears >= 1) ? 4 : 0);
+    return (host.meta.hand ? 1 : 0) | (host.meta.revive ? 2 : 0) | (pactLevel() << 2);
   }
-  function moonfallOn() { return Boolean(host.meta.moonfall && host.meta.clears >= 1); }
+  function pactLevel() { return host.meta.clears >= 1 ? clamp(host.meta.pact | 0, 0, 3) : 0; }
+  function moonfallOn() { return pactLevel() > 0; }
   function parryBonus() { return 0.02 * (host.meta.parry || 0); }
   function castCdMul() { return 1 - 0.15 * (host.meta.castCd || 0); }
   function activeSkillIds() { return SKILLS.filter((s) => s.kind === 'active'); }
@@ -115,7 +117,7 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
       const reg = REGIONS[Math.min(2, Math.floor(st / 2))];
       items.push({
         id: 'continue', label: 'CONTINUE',
-        sub: `STAGE ${st + 1} · ${reg.act}${st % 2 === 1 ? ' · BOSS' : ' · ARENA'}`,
+        sub: `STAGE ${st + 1} · ${reg.act}${st % 3 === 2 ? ' · BOSS' : ' · ARENA'}`,
       });
     }
     items.push({
@@ -211,11 +213,11 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     const pool = KIKU_LINES.slice();
     if (meta.deaths > 0) pool.push(KIKU_REACTIVE.firstDeath);
     if (meta.clears > 0) pool.push(KIKU_REACTIVE.clear);
-    if (meta.bestStage >= 3) pool.push(KIKU_REACTIVE.tengu);
-    if (meta.bestStage >= 5) pool.push(KIKU_REACTIVE.thief);
+    if (meta.bestStage >= 5) pool.push(KIKU_REACTIVE.tengu);
+    if (meta.bestStage >= 8) pool.push(KIKU_REACTIVE.thief);
     if (host.runSave) pool.push(KIKU_REACTIVE.save);
-    if (meta.moonfall) pool.push(KIKU_REACTIVE.moonfall);
-    const idx = (meta.clears * 3 + meta.deaths * 7 + meta.bestStage * 5 + (host.runSave ? 2 : 0) + (meta.moonfall ? 1 : 0)) % pool.length;
+    if ((meta.pact | 0) > 0) pool.push(KIKU_REACTIVE.moonfall);
+    const idx = (meta.clears * 3 + meta.deaths * 7 + meta.bestStage * 5 + (host.runSave ? 2 : 0) + (meta.pact | 0)) % pool.length;
     return pool[idx];
   }
 
@@ -265,9 +267,11 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
         if (host.meta.clears < 1) {
           audio.sfx('deny'); setToast('MOONFALL LOCKED · CLEAR THE MOON TO UNLOCK', '#ff8a86');
         } else {
-          host.meta.moonfall = !host.meta.moonfall; saveMeta(host.meta);
-          audio.sfx(host.meta.moonfall ? 'pick' : 'ui');
-          setToast(host.meta.moonfall ? 'MOONFALL ON · FOES +25% HP · +25% MOON' : 'MOONFALL OFF · STANDARD DESCENT', host.meta.moonfall ? '#ffe9a8' : '#9db4cc');
+          const next = ((host.meta.pact | 0) + 1) % 4;
+          host.meta.pact = next; host.meta.moonfall = next > 0; saveMeta(host.meta);
+          audio.sfx(next > 0 ? 'pick' : 'ui');
+          const names = ['', 'I', 'II', 'III'];
+          setToast(next > 0 ? `MOONFALL ${names[next]} · FOES +${25 * next}% HP · +${25 * next}% MOON` : 'MOONFALL OFF · STANDARD DESCENT', next > 0 ? '#ffe9a8' : '#9db4cc');
         }
       } else if (near.id === 'descent') {
         if (host.runSave) { continueRun(); }
@@ -403,12 +407,12 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     host.run.endHandled = true;
     const lv = snap.choices.lv;
     const siphon = clamp(lv[20] || 0, 0, 3);
-    const hardMul = moonfallOn() ? 1.25 : 1;
+    const hardMul = 1 + 0.25 * pactLevel();
     const moon = Math.max(0, Math.round((80 + snap.header.moonBonus) * (1 + 0.15 * siphon) * hardMul));
     host.meta.moon += moon;
     host.meta.clears += 1;
     host.meta.totalTime += snap.header.runTime;
-    host.meta.bestStage = 5;
+    host.meta.bestStage = 8;
     host.meta.bestMoon = Math.max(host.meta.bestMoon, moon);
     saveMeta(host.meta);
     saveRun(null); host.runSave = null;
@@ -738,7 +742,7 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
         host.run.savedKey = key; host.run.stage = h.stage | 0; host.run.deadHandled = false;
         saveRunFromSnap(snap);
       }
-      if (h.stage === 5 && !host.meta.seen.thief && host.run && !host.run.thiefShown) {
+      if (h.stage === 8 && !host.meta.seen.thief && host.run && !host.run.thiefShown) {
         host.run.thiefShown = true;
         openDialogue('thief', () => {
           host.meta.seen.thief = true; saveMeta(host.meta);
@@ -983,7 +987,8 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
       if (host.overlay === 'mirror') return srMirror();
       const h = host.hub;
       if (h.msg) return `${h.msg.who}: ${h.msg.lines.join(' ')} Enter to close.`;
-      const mf = host.meta.clears < 1 ? 'Moonfall is locked until the first clear.' : host.meta.moonfall ? 'Moonfall is ON: foes have 25 percent more health and Moon rewards are up 25 percent.' : 'Moonfall is off.';
+      const pl = pactLevel();
+      const mf = host.meta.clears < 1 ? 'Moonfall is locked until the first clear.' : pl > 0 ? `Moonfall tier ${pl} is ON: foes have ${25 * pl} percent more health and Moon rewards are up ${25 * pl} percent.` : 'Moonfall is off.';
       return `Mirror Hall. ${host.meta.moon} Moon, ${host.meta.clears} clears, weapon ${WEAPONS[host.meta.weapon].name}. ${mf} ${h.near ? h.near.label + ' station in reach. Press Enter.' : 'Walk to a station: Mirror, Arsenal, Moonfall, Descent gate, Kiku.'} Escape returns to title.`;
     }
     if (host.scene === 'ending') {
@@ -1004,11 +1009,11 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     if (host.overlay === 'confirm') return srConfirm();
     if (host.overlay === 'map') {
       const reg = REGIONS[clamp(h.region, 0, 2)];
-      return `Route map. ${reg.act} ${reg.name}. Stage ${h.stage + 1} of 6${h.kind === 1 ? ', boss' : ', arena'}. Telegraph legend: gold is parryable, teal is ink, red hatch is dodge only. Press M or Escape to close.`;
+      return `Route map. ${reg.act} ${reg.name}. Stage ${h.stage + 1} of 9${h.kind === 1 ? ', boss' : ', arena'}. Telegraph legend: gold is parryable, teal is ink, red hatch is dodge only. Press M or Escape to close.`;
     }
     if (h.runScene === RUN_SCENE.DEAD) {
       const d = host.deadInfo || {};
-      return `You fell. Depth ${d.depth || 1} of 6. Press Enter to instantly retry this chamber (Moon pay forfeited), or Escape to bank ${d.pay || 0} Moon and return to the Mirror Hall.`;
+      return `You fell. Depth ${d.depth || 1} of 9. Press Enter to instantly retry this chamber (Moon pay forfeited), or Escape to bank ${d.pay || 0} Moon and return to the Mirror Hall.`;
     }
     if (h.runScene === RUN_SCENE.DRAFT) {
       const ch = snap.choices.draft;
@@ -1035,7 +1040,7 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
       const pct = Math.max(0, Math.ceil((b.hp / Math.max(1, b.maxHp)) * 10) * 10);
       return `Boss ${bd.name}. Phase ${b.phase + 1}. HP ${pct} percent.${b.state === 5 ? ' Guard broken.' : ''} ${buildSummary(snap)}`;
     }
-    return `Stage ${h.stage + 1} of 6. ${REGIONS[clamp(h.region, 0, 2)].name}. Wave ${h.wave + 1} of ${Math.max(1, h.waveCount)}. Enemies ${h.aliveEnemies}. HP ${Math.max(0, Math.ceil(p.hp))} of ${Math.round(p.maxHp)}. ${buildSummary(snap)}`;
+    return `Stage ${h.stage + 1} of 9. ${REGIONS[clamp(h.region, 0, 2)].name}. Wave ${h.wave + 1} of ${Math.max(1, h.waveCount)}. Enemies ${h.aliveEnemies}. HP ${Math.max(0, Math.ceil(p.hp))} of ${Math.round(p.maxHp)}. ${buildSummary(snap)}`;
   }
   function srSettings() {
     const rows = settingsRows();
@@ -1067,7 +1072,7 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     action: (a, arg) => core.action(a, arg),
     coreDebug: (cmd, a, b) => core.debug(cmd, a, b),
     forceStage: (stage) => {
-      const r = { seed: 12345, weapon: host.meta.weapon | 0, stage: clamp(stage | 0, 0, 5), hp: curMaxHp(), maxHp: curMaxHp(), gilt: 0, moonBonus: 0, runTime: 0, slots: [null, null, null], passives: [] };
+      const r = { seed: 12345, weapon: host.meta.weapon | 0, stage: clamp(stage | 0, 0, 8), hp: curMaxHp(), maxHp: curMaxHp(), gilt: 0, moonBonus: 0, runTime: 0, slots: [null, null, null], passives: [] };
       saveRun(r); host.runSave = r; continueRun();
     },
     grantSkill: (id, lv = 1) => core.debug(5, id, lv),

@@ -455,6 +455,9 @@ pub struct Enemy {
     second_x: f32
     second_y: f32
     mark_t: f32
+    burn_t: f32
+    burn_dps: f32
+    burn_tick: f32
     kb_x: f32
     kb_y: f32
     start_x: f32
@@ -606,6 +609,7 @@ pub struct Boss {
     counter_stance: u32
     stance_t: f32
     move_age: f32
+    mark_t: f32
     // internal
     kind: u32
     cycle: u32
@@ -661,6 +665,7 @@ pub struct World {
     stage: u32
     region_idx: u32
     kind: u32
+    variant: u32
     wave: u32
     wave_count: u32
     stage_t: f32
@@ -767,7 +772,7 @@ priv fn empty_enemy() -> Enemy {
         hit_flash: 0.0, face: 1.0, flags: 0, hurt_t: 0.0, spawn_t: 0.0,
         cd: 0.0, tell_idx: -1, atk_x: 0.0, atk_y: 0.0, lunge_x: 0.0, lunge_y: 0.0,
         hit_done: 0, shield_break_t: 0.0, slow_t: 0.0, second_slam: 0, second_t: 0.0,
-        second_x: 0.0, second_y: 0.0, mark_t: 0.0, kb_x: 0.0, kb_y: 0.0,
+        second_x: 0.0, second_y: 0.0, mark_t: 0.0, burn_t: 0.0, burn_dps: 0.0, burn_tick: 0.0, kb_x: 0.0, kb_y: 0.0,
         start_x: 0.0, start_y: 0.0,
     }
 }
@@ -813,7 +818,7 @@ priv fn empty_boss() -> Boss {
         state: BS_IDLE, state_t: 0.0, state_dur: 0.0, move_id: 0, poise: 220.0, poise_max: 220.0,
         break_t: 0.0, aim_x: 1.0, aim_y: 0.0, face: 1.0, invuln: 0.0, fly_z: 0.0,
         hit_flash: 0.0, stun_t: 0.0, dash_from_x: 0.0, dash_from_y: 0.0, dash_to_x: 0.0, dash_to_y: 0.0,
-        counter_stance: 0, stance_t: 0.0, move_age: 0.0,
+        counter_stance: 0, stance_t: 0.0, move_age: 0.0, mark_t: 0.0,
         kind: 0, cycle: 0, last_move: 0, cooldown: 0.0, move_stage: 0, stage_t: 0.0,
         target_x: 320.0, target_y: 190.0, dash_dir_x: 1.0, dash_dir_y: 0.0, dash_len: 0.0,
         dash_hit: 0, poise_idle_t: 0.0, break_dur: 0.0, death_t: 0.0, stance_cd: 0.0,
@@ -830,7 +835,7 @@ pub fn World.new() -> World {
     World {
         rng: 0x9E3779B97F4A7C15, seed: 1, weapon: 0, flags: 0,
         parry_bonus: 0.0, cast_cd_mul: 1.0, prev_held: 0, prev_pressed: 0,
-        scene: SCENE_ARENA, stage: 0, region_idx: 0, kind: 0, wave: 0, wave_count: 3,
+        scene: SCENE_ARENA, stage: 0, region_idx: 0, kind: 0, variant: 0, wave: 0, wave_count: 3,
         stage_t: 0.0, room_t: 0.0, room_clear_t: 0.0, gate_count: 0, gate_near: -1,
         gate_dwell: 0.0, gate_dwell_t: 0.0, run_time: 0.0, hitstop: 0.0, shake: 0.0,
         flash: 0.0, flash_r: 0.0, flash_g: 0.0, flash_b: 0.0, zoom: 1.0, slowmo: 0.0,

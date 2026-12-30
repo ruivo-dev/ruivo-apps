@@ -47,7 +47,7 @@ function parse(f, prev) {
     bloom: f[h + 23], bloomT: f[h + 24], gilt: f[h + 25] | 0, kills: f[h + 26] | 0, moonBonus: f[h + 27],
     draftPref: f[h + 28] | 0, shopCount: f[h + 29] | 0, eventId: Math.round(f[h + 30]), eventOptCount: f[h + 31] | 0,
     events: ((((f[h + 41] >>> 0) & 0xff) << 24) | ((f[h + 32] >>> 0) & 0xffffff)) >>> 0, bossMoveId: f[h + 33] | 0, bossTellRemain: f[h + 34],
-    reviveUsed: f[h + 35] > 0.5, roomT: f[h + 36], version: f[h + 40] | 0,
+    reviveUsed: f[h + 35] > 0.5, roomT: f[h + 36], version: f[h + 40] | 0, variant: f[h + 42] | 0,
   };
   const player = {
     x: f[p0], y: f[p0 + 1], vx: f[p0 + 2], vy: f[p0 + 3], aimX: f[p0 + 4], aimY: f[p0 + 5],

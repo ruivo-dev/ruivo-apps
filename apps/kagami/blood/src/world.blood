@@ -31,23 +31,44 @@ priv fn update_gates(mut w: World, press: u32, dt: f32) {
     }
 }
 
-// Round 17: arena pressure. Every few seconds a red-hatched ground burst
-// is telegraphed under the Keeper (shrine 3.2 s / bamboo 2.95 s / sanctum
-// 2.7 s cadence, radius 36/40/44, 0.72 s windup, dmg 1) so arenas demand
-// movement instead of being free DPS windows.
+// Round 17/18: arena pressure. Each chamber variant has its own telegraphed
+// hazard language: v0 chase ground bursts under the Keeper, v1 twin "cross"
+// bursts (Keeper + arena-mirrored point), v2 an expanding ring from the
+// Keeper's feet. All are red-hatched dodge-only, dmg 1, ~0.72 s windup.
 priv fn arena_hazard_tick(mut w: World, dt: f32) {
     if w.scene != SCENE_ARENA || w.cleared != 0 { return }
     w.hazard_t += dt
-    let interval = 3.2 - 0.25 * w.region_idx.to_f32()
+    let r = w.region_idx.to_f32()
+    let v = w.variant
+    let interval = if v == 0 { 3.2 - 0.25 * r } else if v == 1 { 3.5 - 0.25 * r } else { 4.0 - 0.25 * r }
     if w.hazard_t < interval { return }
     w.hazard_t = 0.0
     let p = w.player
-    let rad = 36.0 + 4.0 * w.region_idx.to_f32()
-    let hx = clamp_floor_x(p.x, rad + 2.0)
-    let hy = clamp_floor_y(p.y, rad + 2.0)
-    let windup = 0.72
-    let _ = spawn_telegraph(mut w, TS_CIRCLE, hx, hy, 0.0, 0.0, rad, 0.0, ST_RED, windup, 1, 1, 0, 0.0)
-    add_delayed(mut w, DK_ENEMY_CIRCLE, hx, hy, rad, 0.0, windup, 1.0, 0.0, 0.0, 0.0, 0.0, 0)
+    let hdmg: f32 = if w.region_idx == 2 { 2.0 } else { 1.0 }
+    if v == 1 {
+        let rad = 34.0 + 3.0 * r
+        let hx = clamp_floor_x(p.x, rad + 2.0)
+        let hy = clamp_floor_y(p.y, rad + 2.0)
+        let mx = clamp_floor_x(640.0 - p.x, rad + 2.0)
+        let my = clamp_floor_y(640.0 - p.y, rad + 2.0)
+        let windup = 0.72
+        let _ = spawn_telegraph(mut w, TS_CIRCLE, hx, hy, 0.0, 0.0, rad, 0.0, ST_RED, windup, 1, 1, 0, 0.0)
+        add_delayed(mut w, DK_ENEMY_CIRCLE, hx, hy, rad, 0.0, windup, hdmg, 0.0, 0.0, 0.0, 0.0, 0)
+        let _ = spawn_telegraph(mut w, TS_CIRCLE, mx, my, 0.0, 0.0, rad, 0.0, ST_RED, windup, 1, 1, 0, 0.0)
+        add_delayed(mut w, DK_ENEMY_CIRCLE, mx, my, rad, 0.0, windup, hdmg, 0.0, 0.0, 0.0, 0.0, 0)
+    } else if v == 2 {
+        let outer = 104.0 + 6.0 * r
+        let rx = clamp_floor_x(p.x, 4.0)
+        let ry = clamp_floor_y(p.y, 4.0)
+        spawn_ring_effect(mut w, rx, ry, outer, 0.72, hdmg, 0.0)
+    } else {
+        let rad = 36.0 + 4.0 * r
+        let hx = clamp_floor_x(p.x, rad + 2.0)
+        let hy = clamp_floor_y(p.y, rad + 2.0)
+        let windup = 0.72
+        let _ = spawn_telegraph(mut w, TS_CIRCLE, hx, hy, 0.0, 0.0, rad, 0.0, ST_RED, windup, 1, 1, 0, 0.0)
+        add_delayed(mut w, DK_ENEMY_CIRCLE, hx, hy, rad, 0.0, windup, hdmg, 0.0, 0.0, 0.0, 0.0, 0)
+    }
 }
 
 priv fn update_arena_flow(mut w: World, dt: f32) {
@@ -137,6 +158,7 @@ priv fn update_projectiles(mut w: World, dt: f32) {
                 if e.active != 0 && e.hp > 0.0 && dist(cur.x, cur.y, e.x, e.y) < cur.r + e.r {
                     w.projectiles[i].hit_mask |= (1u64 << j)
                     let _ = damage_enemy(mut w, j, cur.dmg, cur.poise, cur.kb, ux, uy, flags, 4.0)
+                    if cur.kind == PK_CINDER { apply_burn(mut w, j, 3.5, 6.0) }
                     if cur.slow_t > 0.0 {
                         let e2 = w.enemies[j]
                         if e2.active != 0 && e2.kind != 4 {
@@ -226,6 +248,7 @@ priv fn write_snapshot(w: World, mut out: [f32]) {
     out[31] = w.event_opt_count.to_f32()
     out[32] = (w.events & 0x00FFFFFF).to_f32()
     out[41] = (w.events >> 24).to_f32()
+    out[42] = w.variant.to_f32()
     out[33] = if w.boss.present != 0 { w.boss.move_id.to_f32() } else { 0.0 }
     out[34] = if w.boss.present != 0 && w.boss.state == BS_TELL { maxf(0.0, w.boss.state_dur - w.boss.state_t) } else { 0.0 }
     out[35] = w.revive_used.to_f32()

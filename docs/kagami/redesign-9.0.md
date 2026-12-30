@@ -811,6 +811,45 @@ Response to `docs/kagami/game-design-critique-r2.md` (5.8/10):
   just before this R17 balance pass (no arena bursts yet); the full unassisted
   run is still reproducible with `node apps/kagami/dev/demo-video.mjs`.
 
+## 2w. Round 18 — "Nine chambers": content scale, statuses, pacts, weapon Ω, boss patterns
+
+Heavy pass against the r2 critique's top blockers (six-room volume, flat arenas,
+shallow builds, shared weapon kit, thin boss patterns, no difficulty ladder):
+
+- **9-chamber run.** Stages are `region*3 + [arena, arena, boss]`: 9 stages
+  (bosses at 2, 5, 8), 10 drafts per run (BOON on six arena stages + chained
+  double drafts after both bosses). Adaptive bot run grows to ~6:56 game time,
+  114 kills, 10 drafts, 12 hits. Route map redrawn with 9 nodes in three act
+  bands; all "of 6" UI/ARIA/death/ledger text updated to 9.
+- **Three chamber variants per biome** (seed + stage deterministic, snapshot
+  header[42]): v0 keeps 5/6/6 waves; v1 "Pilgrim's Court / Whispering Canes /
+  Mirror Cloister" and v2 "Bell Procession / Cloud Stair / Throne of Glass"
+  use new 6/7/7 wave tables and their own hazard language (v0 chase burst,
+  v1 twin mirrored bursts, v2 expanding ring from the Keeper's feet). Variant
+  name shows on the arena intro card.
+- **Status families.** CHILL (slow), MARK (+25% damage taken from Petal Storm /
+  Plum Rain / Glass Bell), BURN (DoT from Cinder Fan). Status pips above yokai;
+  Mark amp also applies to bosses.
+- **Duo pairing bias.** Owning one half of a duo guarantees its missing half in
+  the next draft when legal, tagged `DUO PAIR`; the 3 duos are reachable.
+- **Six events** (added Blood Forge, Lantern Riddle, Thread Tailor).
+- **Weapon Ω identities.** Tessen Ω = 360° petal spin; Odachi Ω = crescent
+  wave on every cleave; Katana keeps balanced arc + parry edge.
+- **Boss phase-2 patterns.** Widow REQUIEM (double rings + 8 embers), Tengu
+  CROSSING STORM (4 cardinal wave lanes), Thief THOUSAND CUTS (three-line gold
+  fan).
+- **Moonfall pacts I–III.** 3-tier ladder in flags bits 2–3 (+25% HP/speed and
+  +25% Moon per tier); hub station cycles tiers; old boolean saves migrate.
+- **Late-biome pressure:** sanctum enemy hits deal 2 petals (×1.5 rounded),
+  bamboo/sanctum enemy cadence tightens (cd ×0.90 / ×0.80), enemy move speed
+  +4% per biome, and sanctum arena hazards deal 2.
+- **Sim baselines (seed 424242):** adaptive bot clears the 9-stage, 10-draft,
+  114-kill run in 6:38 game time with 12 hits taken and 8/8 HP left; the
+  light/cast/dash-only basic bot also clears after 10 drafts but takes 7:52
+  and leaves 5/8 HP (it cannot use heavy/Ω/arts). Note: with ten drafts both
+  policies can finish; the adaptive policy is ~16% faster and ends healthier.
+- **Verification:** Blood 40/40, core-check 32/32, QA 86/86.
+
 ### Demo video
 
 `qa-shots/kagami-9.0-demo.mp4` (6:20, 1280×720, H.264/AAC; AAC loop bed from

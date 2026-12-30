@@ -161,7 +161,11 @@
       "ok": true
     },
     {
-      "name": "draft pick advances to stage 1 boss",
+      "name": "draft pick advances to stage 1 arena",
+      "ok": true
+    },
+    {
+      "name": "stage 2 is the Bell Widow boss",
       "ok": true
     },
     {
@@ -193,7 +197,7 @@
       "ok": true
     },
     {
-      "name": "run advances to stage 2 arena after both drafts",
+      "name": "run advances to stage 3 arena after both drafts",
       "ok": true
     },
     {
@@ -205,7 +209,7 @@
       "ok": true
     },
     {
-      "name": "stage 2 gates are BOON + SHOP + MOON",
+      "name": "stage 4 gates are BOON + SHOP + SPIRIT",
       "ok": true
     },
     {
@@ -221,7 +225,7 @@
       "ok": true
     },
     {
-      "name": "stage 4 gates are BOON + EVENT + SPIRIT",
+      "name": "stage 6 gates are BOON + EVENT + REST",
       "ok": true
     },
     {
@@ -229,7 +233,11 @@
       "ok": true
     },
     {
-      "name": "event resolves into stage 5 + thief dialogue",
+      "name": "event resolves into stage 7 arena",
+      "ok": true
+    },
+    {
+      "name": "stage 8 final boss opens thief dialogue",
       "ok": true
     },
     {
@@ -261,7 +269,7 @@
       "ok": true
     },
     {
-      "name": "Moonfall station toggles after the first clear",
+      "name": "Moonfall station cycles three pact tiers after the first clear",
       "ok": true
     },
     {
@@ -313,11 +321,11 @@
       "ok": true
     },
     {
-      "name": "forceStage(3) starts the Ink Crane",
+      "name": "forceStage(5) starts the Ink Crane",
       "ok": true
     },
     {
-      "name": "forceStage(5) starts the Mirror Thief",
+      "name": "forceStage(8) starts the Mirror Thief",
       "ok": true
     },
     {
