@@ -8,10 +8,11 @@ script:
      (decal/outline shells copy weights from the underlying body so they never
      tear through the kimono; face/hair stay rigid to the head),
   3. adds an articulated hand rig (thumb + 3 phalanges per finger on both hands)
-     and poses the Enmaten / Malevolent Shrine seal: hands raised in front of the
-     face, middle + ring fingers extended and pressed together touching the nose
-     bridge, index and pinky fingers folded so their knuckles meet on the
-     centreline, thumbs tucked across in front,
+     and poses the Enmaten / Malevolent Shrine seal: palms pressed together in
+     front of the face with the fingertips converging at the nose bridge,
+     middle + ring fingers extended and pressed together, index and pinky
+     fingers folded with their second knuckles meeting near the centreline, and
+     thumbs tucked down along the palms,
   4. bakes that pose and re-rigs the deformed mesh to a small 5-bone spine rig
      (Hips, Spine, Chest, Neck, Head) that the web app layers breathing and
      aim-tracking onto,
@@ -23,11 +24,15 @@ script:
 Usage (Blender 5.x):
   blender -b --factory-startup --python apps/domain-expansion/blender/sukuna_yukio.py -- \
       /path/to/ryomen_sukuna_from_jujutsu_kaisen.glb [output.glb]
+
+Set PREVIEW=1 (and optionally PREVIEW_DIR=/some/dir) to render check views of
+the posed rig with EEVEE before export; DIAG=1 prints bone diagnostics.
 """
 import bpy
 import math
 import os
 import sys
+import tempfile
 from mathutils import kdtree, Matrix, Vector
 
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
@@ -90,11 +95,11 @@ add_bone(eb, 'Chest', (0, 0, 121), (0, 0, 144), 'Spine', True)
 add_bone(eb, 'Neck', (0, 0, 144), (0, 0, 153), 'Chest', True)
 add_bone(eb, 'Head', (0, 0, 153), (0, 0, 172), 'Neck', True)
 FINGER_CHAINS = {
-    'Thumb': [(52.8, -1.6, 98.0), (55.2, -4.7, 91.6), (57.9, -6.8, 86.6)],
-    'Index': [(58.7, -1.85, 94.7), (63.4, -1.6, 90.8), (66.6, -1.45, 88.2), (71.2, -1.3, 85.9)],
-    'Middle': [(58.7, 1.0, 94.9), (63.4, 0.9, 90.9), (66.6, 0.95, 88.1), (71.2, 1.25, 85.9)],
-    'Ring': [(58.7, 3.7, 94.7), (63.4, 3.6, 90.8), (66.6, 3.75, 88.0), (71.2, 4.1, 86.1)],
-    'Pinky': [(58.5, 6.7, 94.1), (62.4, 6.5, 91.0), (65.4, 6.5, 88.6), (68.8, 6.6, 87.2)],
+    'Thumb': [(54.6, -2.6, 96.0), (56.4, -4.8, 90.6), (57.6, -6.4, 86.3)],
+    'Index': [(58.9, -1.95, 94.3), (64.6, -1.85, 90.4), (68.3, -1.60, 87.5), (71.3, -1.32, 85.5)],
+    'Middle': [(59.0, 0.75, 94.9), (64.8, 0.65, 90.9), (68.4, 0.80, 87.7), (71.6, 1.27, 85.4)],
+    'Ring': [(59.0, 3.78, 94.9), (64.8, 3.62, 90.8), (68.3, 3.95, 87.8), (71.3, 4.07, 85.7)],
+    'Pinky': [(58.9, 6.7, 94.1), (63.2, 6.6, 91.4), (66.0, 6.6, 89.0), (68.7, 6.6, 87.4)],
 }
 for s, n in ((1, 'L'), (-1, 'R')):
     add_bone(eb, f'Shoulder.{n}', (s * 4, 0, 143), (s * 15, 0, 143), 'Chest')
@@ -116,12 +121,15 @@ bpy.ops.object.mode_set(mode='OBJECT')
 
 # ---------------------------------------------------------------- custom skin weights (rest pose)
 me = mesh.data
+FINGER_PREFIX = ('Thumb', 'Index', 'Middle', 'Ring', 'Pinky')
 bones = [(b.name, b.head_local.copy(), b.tail_local.copy()) for b in arm.data.bones if b.use_deform]
+bones_body = [(n, a, b) for n, a, b in bones if not n.startswith(FINGER_PREFIX)]
+
 raw = []
 for v in me.vertices:
     p = v.co
     ds = []
-    for name, a, b in bones:
+    for name, a, b in bones_body:
         boost = 1.0
         if name.startswith(('UpperArm', 'LowerArm', 'Hand')):
             boost = 1.25
@@ -158,7 +166,7 @@ for _ in range(2):
         new.append([(n, w / sm) for n, w in top])
     raw = new
 
-# material tags per vertex: decals/outlines copy body weights, face parts stay rigid to Head
+# material tags per vertex: face parts stay rigid to Head, decals/outline shells copy body weights
 vmat = {}
 for poly in me.polygons:
     mn = me.materials[poly.material_index].name if me.materials and poly.material_index < len(me.materials) else ''
@@ -170,85 +178,101 @@ def has(v, keys):
     return any(any(k in m for k in keys) for m in vmat.get(v, ()))
 
 
-SHELL = ('Outline', 'Decal')
 HEADM = ('Face', 'Eyes', 'Iris', 'Hair', 'DecayDecal', 'Toonline')
 for i in range(len(raw)):
-    if has(i, HEADM) and not has(i, SHELL):
+    if has(i, HEADM):
         raw[i] = [('Head', 1.0)]
-body_ids = [i for i in range(len(me.vertices)) if not has(i, SHELL) and not has(i, HEADM)]
-kd = kdtree.KDTree(len(body_ids))
-for idx, i in enumerate(body_ids):
-    kd.insert(me.vertices[i].co, idx)
-kd.balance()
-for i in range(len(me.vertices)):
-    if has(i, SHELL):
-        _, idx, _ = kd.find(me.vertices[i].co)
-        raw[i] = list(raw[body_ids[idx]])
 
-# ---- articulated finger weights for the hand vertices (Skin material, |x| > 50.5)
-fb = {}
-for side, sgn in (('L', 1), ('R', -1)):
-    for fname, fpts in FINGER_CHAINS.items():
-        for k in range(len(fpts) - 1):
-            a, b = fpts[k], fpts[k + 1]
-            fb[(fname, k + 1, side)] = (Vector((sgn * a[0], a[1], a[2])), Vector((sgn * b[0], b[1], b[2])))
+# ---- articulated finger weights (palm + fingers of the Skin mesh, both hands)
+F0 = Vector((0.813, 0.0, -0.581)).normalized()
+D0 = Vector((0.581, 0.0, 0.813)).normalized()
+WRIST0 = Vector((53.0, 1.0, 98.0))
 
 
-def finger_weights(p):
-    side = 'L' if p.x > 0 else 'R'
-    sgn = 1 if p.x > 0 else -1
+def smooth01(t):
+    t = max(0.0, min(1.0, t))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def polyline_param(q, pts):
+    """closest point on a polyline: (distance, arc-length, seg length)"""
+    best = None
+    arc = 0.0
+    for k in range(len(pts) - 1):
+        a, b = pts[k], pts[k + 1]
+        ab = b - a
+        l = ab.length
+        t = max(0.0, min(1.0, (q - a).dot(ab) / (l * l)))
+        d = (q - (a + ab * t)).length
+        s = arc + t * l
+        if best is None or d < best[0]:
+            best = (d, s, l)
+        arc += l
+    return best
+
+
+def hand_weights(p, side):
     q = Vector((abs(p.x), p.y, p.z))
-    hand_name = f'Hand.{side}'
-    if q.x < 50.5:
-        return None
-    # thumb region first
-    is_thumb = q.y < -2.7 and q.x < 59.0
-    if q.x < 57.6 and not is_thumb:
-        return [(hand_name, 1.0)]
-    if is_thumb:
-        owner = 'Thumb'
+    u = (q - WRIST0).dot(F0)
+    best = None
+    for fname, fpts in FINGER_CHAINS.items():
+        pts = [Vector((a[0], a[1], a[2])) for a in fpts]
+        d, s, l = polyline_param(q, pts)
+        base_u = (pts[0] - WRIST0).dot(F0)
+        score = d + max(0.0, base_u - u) * 0.9
+        if best is None or score < best[0]:
+            best = (score, fname, s)
+    _, fname, s = best
+    hand = f'Hand.{side}'
+    if fname == 'Thumb':
+        t_hand = smooth01(s / 2.0)
+        L1 = (Vector(FINGER_CHAINS['Thumb'][1]) - Vector(FINGER_CHAINS['Thumb'][0])).length
+        b = smooth01((s - L1 + 1.1) / 2.2)
+        w = {hand: 1.0 - t_hand, f'Thumb1.{side}': t_hand * (1.0 - b), f'Thumb2.{side}': t_hand * b}
     else:
-        # nearest finger centerline in the (y, z) plane at this x
-        best = None
-        for fname in ('Index', 'Middle', 'Ring', 'Pinky'):
-            pts = FINGER_CHAINS[fname]
-            # piecewise linear interpolation of y,z along x
-            if q.x <= pts[0][0]:
-                cy, cz = pts[0][1], pts[0][2]
-            elif q.x >= pts[-1][0]:
-                cy, cz = pts[-1][1], pts[-1][2]
-            else:
-                cy = cz = None
-                for k in range(len(pts) - 1):
-                    if pts[k][0] <= q.x <= pts[k + 1][0]:
-                        f = (q.x - pts[k][0]) / (pts[k + 1][0] - pts[k][0])
-                        cy = pts[k][1] + (pts[k + 1][1] - pts[k][1]) * f
-                        cz = pts[k][2] + (pts[k + 1][2] - pts[k][2]) * f
-                        break
-            d2 = (q.y - cy) ** 2 + (q.z - cz) ** 2
-            if best is None or d2 < best[0]:
-                best = (d2, fname)
-        owner = best[1]
-    cands = [(hand_name, (Vector((sgn * 51.0, 1.0, 99.0)), Vector((sgn * 59.0, 1.0, 94.0))))]
-    for k in range(1, len(FINGER_CHAINS[owner])):
-        key = (owner, k, side)
-        if key in fb:
-            cands.append((f'{owner}{k}.{side}', fb[key]))
-    ws = []
-    for nm, (a, b) in cands:
-        d = seg_dist(p, a, b)
-        ws.append((1.0 / (d + 0.9) ** 4, nm))
-    ws.sort(reverse=True)
-    top = ws[:2]
-    sm = sum(w for w, _ in top)
-    return [(nm, w / sm) for w, nm in top]
+        t_hand = smooth01((u - 5.7) / 1.9)
+        pts = [Vector((a[0], a[1], a[2])) for a in FINGER_CHAINS[fname]]
+        L1 = (pts[1] - pts[0]).length
+        L2 = L1 + (pts[2] - pts[1]).length
+        r = 1.35
+        a1 = smooth01((s - L1 + r) / (2 * r))
+        a2 = smooth01((s - L2 + r) / (2 * r))
+        w = {hand: 1.0 - t_hand,
+             f'{fname}1.{side}': t_hand * (1.0 - a1),
+             f'{fname}2.{side}': t_hand * a1 * (1.0 - a2),
+             f'{fname}3.{side}': t_hand * a1 * a2}
+    return w
 
 
 for i, v in enumerate(me.vertices):
-    if has(i, ('Skin',)) and abs(v.co.x) > 50.5:
-        fw = finger_weights(v.co)
-        if fw:
-            raw[i] = fw
+    if not has(i, ('Skin',)) or abs(v.co.x) < 47.0:
+        continue
+    q = Vector((abs(v.co.x), v.co.y, v.co.z))
+    u = (q - WRIST0).dot(F0)
+    if u < 2.2:
+        continue
+    hw = hand_weights(q, 'L' if v.co.x > 0 else 'R')
+    t = smooth01((u - 2.2) / 1.8)
+    acc = {}
+    for n, w in raw[i]:
+        acc[n] = acc.get(n, 0.0) + w * (1.0 - t)
+    for n, w in hw.items():
+        if w > 0.0005:
+            acc[n] = acc.get(n, 0.0) + w * t
+    raw[i] = [(n, w) for n, w in acc.items() if w > 0.002]
+
+# decals / outline shells copy the finished weights of the nearest surface vertex
+SHELL = ('Outline', 'Decal')
+is_shell = [has(i, SHELL) for i in range(len(me.vertices))]
+kd = kdtree.KDTree(len(me.vertices))
+for i in range(len(me.vertices)):
+    if not is_shell[i]:
+        kd.insert(me.vertices[i].co, i)
+kd.balance()
+for i in range(len(me.vertices)):
+    if is_shell[i]:
+        _, idx, _ = kd.find(me.vertices[i].co)
+        raw[i] = list(raw[idx])
 
 groups = {name: mesh.vertex_groups.new(name=name) for name, _, _ in bones}
 for i, ws in enumerate(raw):
@@ -260,10 +284,11 @@ mod.object = arm
 mesh.parent = arm
 mesh.matrix_parent_inverse = arm.matrix_world.inverted()
 
-# ---------------------------------------------------------------- pose: prayer / domain seal
+# ---------------------------------------------------------------- pose: Enmaten / Malevolent Shrine seal
 bpy.context.view_layer.objects.active = arm
 bpy.ops.object.mode_set(mode='POSE')
 pb = arm.pose.bones
+REST = {b.name: b.matrix_local.copy() for b in arm.data.bones}
 
 
 def aim(name, direction, twist=0.0):
@@ -288,31 +313,104 @@ aim('Neck', (0, -0.11, 1))
 aim('Head', (0, -0.15, 1))
 for s, n in ((1, 'L'), (-1, 'R')):
     aim(f'Shoulder.{n}', (s * 1.0, -0.06, 0.08))
-    # elbows down, slightly forward and tucked close to the body
-    aim(f'UpperArm.{n}', (s * 0.145, -0.61, -0.775))
-    # forearms up and inward so wrists meet at the centreline
-    aim(f'LowerArm.{n}', (-s * 0.753, -0.206, 0.626))
-    # palms rolled to face each other, fingers straight up in the seal
-    aim(f'Hand.{n}', (-s * 0.08, -0.05, 0.995), twist=s * 45.0)
-# ---- Enmaten seal: middle+ring pressed together and upright, index + pinky folded with knuckles meeting at centre, thumbs tucked
-for s, n in ((1, 'L'), (-1, 'R')):
-    def md(vx, vy, vz):
-        return (s * vx, vy, vz)
-    # middle + ring: straight up, converge onto each other
-    aim(f'Middle1.{n}', md(-0.06, -0.12, 0.99)); aim(f'Middle2.{n}', md(-0.06, -0.12, 0.99)); aim(f'Middle3.{n}', md(-0.06, -0.12, 0.99))
-    aim(f'Ring1.{n}', md(-0.10, 0.13, 0.985)); aim(f'Ring2.{n}', md(-0.10, 0.13, 0.985)); aim(f'Ring3.{n}', md(-0.10, 0.13, 0.985))
-    # index: first phalanx sweeps forward+inward so the PIP knuckles meet on the centreline
-    aim(f'Index1.{n}', md(-0.28, -0.55, 0.79))
-    aim(f'Index2.{n}', md(0.12, -0.35, -0.93))
-    aim(f'Index3.{n}', md(0.55, 0.45, 0.70))
-    # pinky: folds across in front of the joined palms, PIP knuckles meeting lower down
-    aim(f'Pinky1.{n}', md(-0.95, -0.25, -0.15))
-    aim(f'Pinky2.{n}', md(0.10, -0.35, -0.93))
-    aim(f'Pinky3.{n}', md(0.60, 0.50, 0.62))
-    # thumbs tuck down/in and cross in front of the wrists
-    aim(f'Thumb1.{n}', md(-0.45, -0.45, -0.77))
-    aim(f'Thumb2.{n}', md(0.35, -0.45, 0.82))
 bpy.context.view_layer.update()
+
+def _basis(cols):
+    return Matrix(cols).transposed()
+
+
+def rest_hand_frame(s, n):
+    HH = Vector((s * 54.0, 1.0, 98.0))          # Hand bone head in the rest pose
+    F0h = (REST[f'Hand.{n}'].to_3x3() @ Vector((0, 1, 0))).normalized()
+    D0h = (Vector((0, 0, 1)) - F0h * F0h.z).normalized()
+    A0h = _basis([F0h, D0h, F0h.cross(D0h)])
+    return HH, F0h, D0h, A0h
+
+
+def hand_rot(Fw, Dw, A0h):
+    F = Vector(Fw).normalized()
+    D = Vector(Dw)
+    D = (D - F * D.dot(F)).normalized()
+    N = F.cross(D)
+    A = _basis([F, D, N])
+    return A @ A0h.transposed(), F, D
+
+
+def finger_points(s, fname):
+    return [Vector((s * a[0], a[1], a[2])) for a in FINGER_CHAINS[fname]]
+
+
+# per-finger joint flexions (degrees) at MCP, PIP, DIP
+FINGER_FLEX = {
+    'Index': (68.0, 88.0, 28.0),
+    'Middle': (2.0, 5.0, 4.0),
+    'Ring': (2.0, 5.0, 4.0),
+    'Pinky': (50.0, 100.0, 25.0),
+}
+
+for s, n in ((1, 'L'), (-1, 'R')):
+    HH, F0h, D0h, A0h = rest_hand_frame(s, n)
+    # target hand frame: fingers up & converging on the centreline, leaning back against the face
+    R, F, D = hand_rot((-s * 0.04, 0.30, 0.953), (s * 0.93, -0.28, 0.17), A0h)
+    mid = finger_points(s, 'Middle')
+    tip_target = Vector((s * 1.55, -9.8, 159.5))
+    W = tip_target - R @ (mid[-1] - HH)
+
+    # two-bone IK for the arm, elbows down & forward
+    S = pb[f'UpperArm.{n}'].head.copy()
+    a = (REST[f'UpperArm.{n}'].translation - REST[f'LowerArm.{n}'].translation).length
+    b = (REST[f'LowerArm.{n}'].translation - REST[f'Hand.{n}'].translation).length
+    d = (W - S).length
+    dir_n = (W - S).normalized()
+    x = (a * a - b * b + d * d) / (2.0 * d)
+    r = math.sqrt(max(0.0, a * a - x * x))
+    C = S + dir_n * x
+    pole = Vector((s * 1.0, -0.30, -0.90))
+    u = (pole - dir_n * pole.dot(dir_n))
+    u.normalize()
+    E = C + u * r
+    aim(f'UpperArm.{n}', E - S)
+    aim(f'LowerArm.{n}', W - E)
+    bpy.context.view_layer.update()
+    if os.environ.get('DIAG', '') == '1':
+        print('IK', n, 'S', tuple(round(v, 1) for v in S), 'E', tuple(round(v, 1) for v in E), 'W', tuple(round(v, 1) for v in W), 'a,b,d', round(a, 1), round(b, 1), round(d, 1))
+
+    # hand orientation
+    pb[f'Hand.{n}'].matrix = Matrix.Translation(pb[f'Hand.{n}'].head) @ (R @ REST[f'Hand.{n}'].to_3x3()).to_4x4()
+    bpy.context.view_layer.update()
+    hand_head = pb[f'Hand.{n}'].head.copy()
+
+    # fingers (parallel hinge flexion in the rest hand plane, mapped through R)
+    for fname, angles in FINGER_FLEX.items():
+        pts = finger_points(s, fname)
+        f0 = (pts[-1] - pts[0]).normalized()
+        h = f0.cross(-D0h).normalized()
+        cum = 0.0
+        prev_head = None
+        prev_cum = 0.0
+        for k in range(3):
+            cum += math.radians(angles[k])
+            bone = f'{fname}{k + 1}.{n}'
+            rot_k = Matrix.Rotation(cum, 3, h)
+            if k == 0:
+                head = hand_head + R @ (pts[0] - HH)
+            else:
+                head = prev_head + R @ (Matrix.Rotation(prev_cum, 3, h) @ (pts[k] - pts[k - 1]))
+            world_rot = R @ rot_k @ REST[bone].to_3x3()
+            pb[bone].matrix = Matrix.Translation(head) @ world_rot.to_4x4()
+            bpy.context.view_layer.update()
+            prev_head = head
+            prev_cum = cum
+
+    # thumbs tucked inward and down between the palms, hidden behind the folded pinkies
+    aim(f'Thumb1.{n}', (s * -0.60, 0.14, -0.79))
+    aim(f'Thumb2.{n}', (s * -0.45, 0.20, -0.87))
+bpy.context.view_layer.update()
+if os.environ.get('DIAG', '') == '1':
+    for nm in ('Hand.L', 'Index1.L', 'Index2.L', 'Index3.L', 'Middle1.L', 'Middle3.L', 'Ring1.L', 'Pinky1.L', 'Pinky2.L', 'Pinky3.L', 'Thumb1.L', 'Thumb2.L'):
+        bb = pb[nm]
+        print('FBONE', nm, 'head', tuple(round(v, 1) for v in bb.head), 'tail', tuple(round(v, 1) for v in bb.tail))
+
 # ---------------------------------------------------------------- bake pose into a clean 5-bone spine rig
 arm_dom = [sum(w for n, w in ws if n.startswith(('UpperArm', 'LowerArm', 'Hand', 'Shoulder'))) > 0.45 for ws in raw]
 posed_bones = {}
@@ -488,6 +586,38 @@ bpy.ops.object.select_all(action='DESELECT')
 new_obj.select_set(True)
 farm.select_set(True)
 bpy.context.view_layer.objects.active = farm
+if os.environ.get('PREVIEW', '') == '1':
+    sc = bpy.context.scene
+    cd = bpy.data.cameras.new('Cam'); cam = bpy.data.objects.new('Cam', cd); sc.collection.objects.link(cam); sc.camera = cam
+    sc.render.engine = 'BLENDER_EEVEE'; sc.render.resolution_x = 760; sc.render.resolution_y = 760
+    sc.world = bpy.data.worlds.new('W'); sc.world.use_nodes = True
+    sc.world.node_tree.nodes['Background'].inputs[0].default_value = (0.07, 0.03, 0.03, 1); sc.world.node_tree.nodes['Background'].inputs[1].default_value = 0.85
+    sun = bpy.data.lights.new('Sun', 'SUN'); so = bpy.data.objects.new('Sun', sun); sc.collection.objects.link(so); so.rotation_euler = (math.radians(58), 0, math.radians(18)); sun.energy = 3.1
+    fill = bpy.data.lights.new('Fill', 'SUN'); fo = bpy.data.objects.new('Fill', fill); sc.collection.objects.link(fo); fo.rotation_euler = (math.radians(78), 0, math.radians(-130)); fill.energy = 1.3
+    rim = bpy.data.lights.new('Rim', 'SUN'); ro = bpy.data.objects.new('Rim', rim); sc.collection.objects.link(ro); ro.rotation_euler = (math.radians(105), 0, math.radians(170)); rim.energy = 1.0
+
+    def _look(pos, target, lens=55):
+        cd.lens = lens; cam.location = Vector(pos)
+        dvec = Vector(target) - Vector(pos); cam.rotation_euler = dvec.to_track_quat('-Z', 'Y').to_euler()
+
+    PV = os.environ.get('PREVIEW_DIR', os.path.join(tempfile.gettempdir(), 'sukuna_yukio_preview'))
+    os.makedirs(PV, exist_ok=True)
+    views = {
+        'front_full': ((0.0, -2.6, 1.15), (0.0, -0.04, 1.02), 45),
+        'robeside': ((1.9, -1.6, 1.15), (0.0, -0.08, 1.0), 45),
+        'closeup': ((0.005, -0.62, 1.54), (0.0, -0.11, 1.51), 46),
+        'face': ((0.0, -0.50, 1.585), (0.0, -0.05, 1.575), 62),
+        'q3': ((0.46, -0.56, 1.60), (0.0, -0.11, 1.50), 55),
+        'side': ((0.74, -0.34, 1.52), (0.0, -0.12, 1.49), 60),
+        'hands_low': ((0.0, -0.46, 1.42), (0.0, -0.13, 1.43), 50),
+    }
+    for name, (pos, tgt, lens) in views.items():
+        _look(pos, tgt, lens)
+        sc.render.filepath = os.path.join(PV, name + '.png')
+        bpy.ops.render.render(write_still=True)
+    for o in [cam, so, fo, ro]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    bpy.context.view_layer.update()
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', use_selection=True, export_animations=False, export_yup=True, export_apply=False, export_materials='EXPORT')
 print(f'Exported {OUT} ({os.path.getsize(OUT)} bytes, {len(new_me.vertices)} verts)')
