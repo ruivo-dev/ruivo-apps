@@ -126,7 +126,7 @@ if (sawGates) {
     ex.k_action(handle, 1, 0);
     for (let i = 0; i < 4; i++) tick(0, 0, 0, 0);
     f = mem();
-    check('draft pick advances to boss stage', f[0] === 2 && f[1] === 1 && f[192] > 0.5 && f[192 + 4] === 3300, `scene=${f[0]} stage=${f[1]} bossHp=${f[192 + 4]}`);
+    check('draft pick advances to boss stage', f[0] === 2 && f[1] === 1 && f[192] > 0.5 && f[192 + 4] === 3000, `scene=${f[0]} stage=${f[1]} bossHp=${f[192 + 4]}`);
   }
 }
 // pause / wait for boss intro then damage to phase
@@ -160,7 +160,7 @@ if (bossGates) {
 ex.k_resume_run(handle, 7, 0, 5, 8, 8, 0, 1, 0, 0, 0, 0);
 for (let i = 0; i < 10; i++) tick(0, 0, 0, 0);
 f = mem();
-check('resume stage 5 boss', f[0] === 2 && f[1] === 5 && f[192 + 4] === 4600, `scene=${f[0]} stage=${f[1]} boss=${f[192 + 4]}`);
+check('resume stage 5 boss', f[0] === 2 && f[1] === 5 && f[192 + 4] === 3900, `scene=${f[0]} stage=${f[1]} boss=${f[192 + 4]}`);
 for (let i = 0; i < 120; i++) tick(0, 0, 0, 0);
 ex.k_debug(handle, 3, 9999, 0);
 let ending = false;

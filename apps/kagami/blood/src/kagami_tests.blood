@@ -384,15 +384,15 @@ test "boss light armor, parry stagger, break, and phase shift" {
     w.scene = SCENE_BOSS
     spawn_boss(mut w, 0)
     w.boss.state = BS_IDLE
-    // Base stats: Bell Widow HP 3300 (R15), poise max 220.
-    assert w.boss.max_hp == 3300.0
+    // Base stats: Bell Widow HP 3000 (R17), poise max 220.
+    assert w.boss.max_hp == 3000.0
     assert w.boss.poise_max == 220.0
     // Light chain armor ×0.875: round(12 * 0.875) = round(10.5) = 11
     let _ = damage_boss(mut w, 12.0, 1.0, 100.0, 1.0, 0.0, DF_LIGHT, 0.0)
-    assert w.boss.hp == 3300.0 - 11.0
+    assert w.boss.hp == 3000.0 - 11.0
     // Heavy is unarmored: 64
     let _ = damage_boss(mut w, 64.0, 3.0, 100.0, 1.0, 0.0, DF_HEAVY, 0.0)
-    assert w.boss.hp == 3300.0 - 11.0 - 64.0
+    assert w.boss.hp == 3000.0 - 11.0 - 64.0
     // Poise break at <= 0 poise: heavy poise 3 * 5 = 15 on 10 poise -> BREAK 1.0s
     w.boss.poise = 10.0
     let _ = damage_boss(mut w, 10.0, 3.0, 100.0, 1.0, 0.0, DF_HEAVY, 0.0)
@@ -409,8 +409,8 @@ test "boss light armor, parry stagger, break, and phase shift" {
         update_boss(mut w, 0.01)
     }
     assert w.boss.state != BS_STUN
-    // Phase shift at <= 50% hp: 1700 - 100 = 1600 <= 1650 -> state PHASE, invuln 1.2.
-    w.boss.hp = 1700.0
+    // Phase shift at <= 50% hp: 1550 - 100 = 1450 <= 1500 -> state PHASE, invuln 1.2.
+    w.boss.hp = 1550.0
     w.boss.state = BS_IDLE
     w.events = 0
     let _ = damage_boss(mut w, 100.0, 0.0, 0.0, 1.0, 0.0, DF_HEAVY, 0.0)
@@ -810,7 +810,7 @@ test "attack economy, weapon identities and cleave repeat cadence" {
     spawn_boss(mut wb, 0)
     wb.boss.state = BS_IDLE
     let _ = damage_boss(mut wb, 24.0, 3.0, 100.0, 1.0, 0.0, DF_LIGHT, 0.0)
-    assert wb.boss.hp == 3300.0 - 21.0
+    assert wb.boss.hp == 3000.0 - 21.0
     // Weapon multipliers and identities.
     let wk = World.new()
     wk.weapon = 0
@@ -1042,27 +1042,27 @@ test "Moonfall flags, resume scaling, shop edge cases and lighter FX" {
         if f.active != 0 && f.kind == FX_SHOCK_RING && f.a == 32.0 { kill_ring = 1 }
     }
     assert kill_ring == 1
-    // Resume with Moonfall: boss HP ×1.25 on top of base 3300/4400/4600.
+    // Resume with Moonfall: boss HP ×1.25 on top of base 3000/3800/3900.
     let wb0 = World.new()
     resume_run_setup(mut wb0, 9, 0, 1, 8.0, 8.0, 0.0, 1.0, 4, 0, 0.0, 0.0)
     assert wb0.scene == SCENE_BOSS && wb0.stage == 1
-    assert wb0.boss.max_hp == 4125.0
+    assert wb0.boss.max_hp == 3750.0
     let wb1 = World.new()
     resume_run_setup(mut wb1, 9, 0, 3, 8.0, 8.0, 0.0, 1.0, 4, 0, 0.0, 0.0)
-    assert wb1.boss.max_hp == 5500.0
+    assert wb1.boss.max_hp == 4750.0
     let wb2 = World.new()
     resume_run_setup(mut wb2, 9, 0, 5, 8.0, 8.0, 0.0, 1.0, 4, 0, 0.0, 0.0)
-    assert wb2.boss.max_hp == 5750.0
+    assert wb2.boss.max_hp == 4875.0
     // Resume without Moonfall keeps base HP and restores run fields.
     let wr = World.new()
     resume_run_setup(mut wr, 9, 0, 5, 12.0, 7.0, 0.0, 1.0, 0, 33, 4.5, 12.0)
     assert wr.stage == 5 && wr.scene == SCENE_BOSS
-    assert wr.boss.max_hp == 4600.0 && wr.boss.poise_max == 220.0
+    assert wr.boss.max_hp == 3900.0 && wr.boss.poise_max == 220.0
     assert wr.player.max_hp == 12.0 && wr.player.hp == 7.0
     assert wr.gilt == 33 && wr.moon_bonus == 4.5
     let wr3 = World.new()
     resume_run_setup(mut wr3, 9, 0, 3, 8.0, 8.0, 0.0, 1.0, 0, 0, 0.0, 0.0)
-    assert wr3.boss.max_hp == 4400.0
+    assert wr3.boss.max_hp == 3800.0
     // Shop with zero rank-ups and full active slots: Mystery Boon + tonic only.
     let wsf = test_world_gates()
     wsf.player.skill_ids = [0, 1, 2]
@@ -1839,4 +1839,72 @@ test "round 15b verb boons: omega ward, tempo step, flip burst, parry aegis" {
     parry_success(mut w4, 360.0, 320.0, 0, 0)
     assert w4.player.shield >= 1 && w4.player.shield_t >= 2.4
     assert w4.player.riposte_t >= 1.1
+}
+
+test "round 17: omega boons 41..47 can reach rank 2 through normal play" {
+    // Draft: an owned rank-1 omega boon is offered for rank 2.
+    let w = test_world_gates()
+    w.levels[41] = 1
+    w.levels[42] = 1
+    w.levels[43] = 1
+    w.levels[44] = 1
+    w.levels[45] = 1
+    w.levels[46] = 1
+    w.levels[47] = 1
+    // Fill active pool so the passive side is guaranteed to surface.
+    w.levels[0] = 3
+    w.levels[1] = 3
+    w.levels[2] = 3
+    build_draft_choices(mut w, 1)
+    let saw_rank2: u32 = 0
+    for i: u64 in 0..3 {
+        if i < w.draft_count.to_u64() {
+            let id = w.draft_ids[i]
+            if id >= 41 && id <= 47 && w.draft_rank[i] == 2 { saw_rank2 += 1 }
+        }
+    }
+    assert saw_rank2 > 0
+    // grant_skill_up allows rank 2, refuses rank 3, force cap matches.
+    assert grant_skill_up(mut w, 41, 2)
+    assert w.levels[41] == 2
+    assert !grant_skill_up(mut w, 41, 3)
+    assert !grant_skill_up(mut w, 41, 2)
+    let wf = test_world_gates()
+    assert grant_skill_force(mut wf, 42, 2)
+    assert wf.levels[42] == 2
+    // Shop upgrade offers include owned omega boons at rank 1.
+    let ws = test_world_gates()
+    ws.stage = 2
+    ws.levels[44] = 1
+    build_shop_offers(mut ws)
+    let saw_shop: u32 = 0
+    for i: u64 in 0..ws.shop_n.to_u64() {
+        if ws.shop[i].kind == 1 && ws.shop[i].id == 44 { saw_shop += 1 }
+    }
+    assert saw_shop == 1
+    // Spirit gate and Moon Forge TEMPER can upgrade an owned rank-1 omega boon.
+    let wg = test_world_gates()
+    wg.stage = 4
+    wg.levels[45] = 1
+    wg.gate_count = 1
+    wg.gate_types[0] = GATE_SPIRIT
+    let pick = rng_int(mut wg, 1).to_u32()
+    let _ = pick
+    assert gate_pick(mut wg, 0)
+    assert wg.levels[45] == 2
+    let we = test_world_gates()
+    we.stage = 4
+    we.event_id = 2
+    we.event_opt_count = 2
+    we.levels[46] = 1
+    event_choose(mut we, 0)
+    assert we.levels[46] == 2
+    // Event 2 QUENCH path validated too.
+    let wq = test_world_gates()
+    wq.stage = 4
+    wq.event_id = 2
+    wq.event_opt_count = 2
+    let g0 = wq.gilt
+    event_choose(mut wq, 1)
+    assert wq.gilt == g0 + 16
 }
