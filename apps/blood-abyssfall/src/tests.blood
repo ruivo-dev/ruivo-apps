@@ -1,0 +1,116 @@
+namespace abyssfall
+
+test "mulberry32 matches the JS generator" {
+    let r = Mulberry32.new(7)
+    assert std.f64.abs(r.next() - 0.01170475315302610) < 1e-15
+    assert std.f64.abs(r.next() - 0.06195825757458806) < 1e-15
+    assert std.f64.abs(r.next() - 0.97690763277933002) < 1e-15
+    assert std.f64.abs(r.next() - 0.69902870571240783) < 1e-15
+}
+
+test "stage generation keeps the reference layouts" {
+    let s1 = generate_stage(1, mut Mulberry32.new(7), 0, -1)
+    assert s1.pegs.len() == 53
+    assert s1.anomaly is .None
+    assert !s1.boss
+    assert std.f64.abs(s1.pegs[0].x - 1.156471) < 1e-6
+    let s5 = generate_stage(5, mut Mulberry32.new(7), 0, -1)
+    assert s5.pegs.len() == 22
+    assert s5.boss_kind is .Eye
+    assert s5.anomaly is .TwinMoons
+    let s30 = generate_stage(30, mut Mulberry32.new(12345), 0, -1)
+    assert s30.pegs.len() == 37
+    assert s30.boss_kind is .Collector
+    assert s30.anomaly is .CrystalBloom
+    assert s30.payout == 0.85
+}
+
+test "drop plans pre-roll 1, 2 and 3 lanes" {
+    let mods = base_mods(Perks {})
+    let single = roll_drop_plan(mut Mulberry32.new(3), mods, .None)
+    assert single.count == 1
+    let twin = roll_drop_plan(mut Mulberry32.new(3), mods, .TwinMoons)
+    assert twin.count == 2
+    assert twin.lanes[0].vx < 0.0 && twin.lanes[1].vx > 0.0
+    let split = roll_drop_plan(mut Mulberry32.new(3), Mods { multiball: 1.0, ..mods }, .None)
+    assert split.count == 2
+    let triple = roll_drop_plan(mut Mulberry32.new(3), Mods { triple_shot: true, ..mods }, .TwinMoons)
+    assert triple.count == 3
+    assert triple.lanes[0].dx < 0.0 && triple.lanes[1].dx == 0.0 && triple.lanes[2].dx > 0.0
+}
+
+test "draft deals unique legal cards and modifier cards apply" {
+    let owned = Vec.filled(CARD_COUNT, 0u64)
+    let cards = draft_cards(owned, 0, mut Mulberry32.new(11), 0, Vec.new<u8>())
+    assert cards.len() == 3
+    assert cards[0] != cards[1] && cards[1] != cards[2] && cards[0] != cards[2]
+    for c in cards { assert owned[c.to_u64()] < card_max(c.to_u64()) }
+    let mods = base_mods(Perks { tilt: 1, lens: 2, twin: 1, boost: 1, gate: 1, spark: 1 })
+    assert mods.nudge_max == 3
+    assert std.f64.abs(mods.score_mult - 1.12) < 1e-9
+    assert mods.fever_at == 2.5
+    apply_card(mut mods, 9)
+    assert mods.triple_shot
+    apply_card(mut mods, 23)
+    assert mods.comet_heal == 1
+}
+
+test "slot rolls pick two or three matching symbols" {
+    let rng = Mulberry32.new(42)
+    let seen: u64 = 0
+    for _i in 0..50 {
+        let s = roll_slot(mut rng)
+        for r in s.reels { assert r.to_u64() <= 6 }
+        if s.match_id >= 0 { seen += 1; assert s.count >= 2 }
+    }
+    assert seen > 0
+}
+
+test "a fresh run drops and resolves into aim again" {
+    let g = new_game(5)
+    reset_run(mut g, 7, 1, false, 0, 0, Perks {}, false)
+    assert g.mode == MODE_AIM
+    assert g.comets == 5
+    aim(mut g, 0.0)
+    drop(mut g)
+    assert g.mode == MODE_DROP
+    let steps: u64 = 0
+    while g.mode == MODE_DROP && steps < 2400 {
+        tick(mut g, 1.0 / 60.0)
+        steps += 1
+    }
+    assert g.mode != MODE_DROP
+    assert g.score > 0.0
+}
+
+test "boss phase beats change payout, guards and shields" {
+    let g = new_game(5)
+    reset_run(mut g, 7, 1, false, 0, 0, Perks {}, false)
+    debug_jump(mut g, 15, -1)
+    let eye = find_live_warden(g)
+    assert eye >= 0
+    g.comets = 5
+    let ei = eye.to_u64()
+    g.stage.pegs[ei].hp = (g.stage.pegs[ei].max_hp * 6) / 10
+    tick(mut g, 0.05)
+    assert g.stage.pegs[ei].phase == 2
+    assert g.stage.pegs[ei].magnet == 1
+    assert g.comets == 4
+    g.stage.pegs[ei].hp = g.stage.pegs[ei].max_hp / 4
+    tick(mut g, 0.05)
+    assert g.stage.pegs[ei].phase == 3
+    assert g.stage.payout == 0.45
+    // Vault shield blocks direct damage until guards are gone.
+    debug_jump(mut g, 25, -1)
+    eye = find_live_warden(g)
+    let vi = eye.to_u64()
+    tick(mut g, 0.05)
+    let hp0 = g.stage.pegs[vi].hp
+    hit_peg(mut g, vi, g.stage.pegs[vi].x, g.stage.pegs[vi].y, 6.0)
+    assert g.stage.pegs[vi].hp == hp0
+    for i in 0..g.stage.pegs.len() {
+        if g.stage.pegs[i].kind is .Guard { g.stage.pegs[i].alive = false }
+    }
+    tick(mut g, 0.05)
+    assert !g.stage.pegs[vi].shielded
+}

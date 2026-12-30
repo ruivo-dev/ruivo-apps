@@ -1,0 +1,17 @@
+namespace abyssfall
+
+/// Mulberry32 PRNG, matching apps/cometfall/stage.js bit for bit.
+pub struct Mulberry32 {
+    a: u32,
+}
+
+pub fn Mulberry32.new(seed: u32) -> Mulberry32 {
+    Mulberry32 { a: seed }
+}
+
+pub fn Mulberry32.next(mut r: Mulberry32) -> f64 {
+    r.a = r.a.wrapping_add(0x6d2b79f5)
+    let t0 = (r.a ^ (r.a >> 15)).wrapping_mul(1 | r.a)
+    let t1 = t0.wrapping_add((t0 ^ (t0 >> 7)).wrapping_mul(61 | t0)) ^ t0
+    (((t1 ^ (t1 >> 14)).to_f64()) / 4294967296.0)
+}

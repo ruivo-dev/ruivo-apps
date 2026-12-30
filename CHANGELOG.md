@@ -107,6 +107,23 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall Blood 0.35.0-blood — 2026-12-30
+
+- Full Blood-language port in `apps/blood-abyssfall/`: stage generation,
+  anomalies, bosses, drop plans, physics, scoring/combo, jackpot, slots,
+  drafts, all 24 upgrades, Pip wagers, Mab, gate, tutorial and game-over flow
+  compile into a dependency-free 110 KB `game.wasm` (38.5 KB gzip).
+- Reuses the original Canvas2D renderer, HUD, DOM screens, save/meta, settings
+  and WebAudio synth around a thin snapshot bridge; original `apps/cometfall`
+  stays untouched as the reference.
+- Core simulation benchmark: Blood/WASM 2.79× faster than JS modules in
+  Chromium on the 200 × 6 × 10-stage workload; the whole-app update loop is
+  at parity (1.02×, median of 5 interleaved rounds) because the snapshot bridge
+  offsets the gain and rendering/DOM dominate real frame time.
+- 7 Blood tests + Playwright QA suite `scripts/test-blood-abyssfall.mjs`
+  covering base flow, UX, progress/meta, reroll/skip/build, Pip/Mab/updraft/
+  lanes, bosses, win tier, vault gate, fever, daily, mobile and gamepad input.
+
 ## Abyssfall 0.35.0 — 2026-12-27
 
 - Exact drop preview: one ballistic lane per pearl (gravity, wall bounce,

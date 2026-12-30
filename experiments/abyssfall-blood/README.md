@@ -1,5 +1,9 @@
 # Abyssfall Blood core — port + benchmark
 
+> The full playable port built on this core is in
+> [`apps/blood-abyssfall`](../../apps/blood-abyssfall/README.md), with notes in
+> [`docs/blood-abyssfall-port.md`](../../docs/blood-abyssfall-port.md).
+
 This directory holds the first Blood-language port slice of **Abyssfall**
 (`apps/cometfall/`): the deterministic simulation core that drives a drop.
 
@@ -94,3 +98,11 @@ Browser JS vs WASM (needs `playwright-core` and a cached Chromium):
 PLAYWRIGHT_DIR=/path/to/playwright-install \
   node experiments/abyssfall-blood/bench-browser.mjs 200 6 7
 ```
+
+### Whole-app update microbenchmark
+
+`bench-app.mjs` stubs the identical renderer/audio/DOM in both apps and compares
+`game.update` over 200 drops (24 warm-ups), alternating 5 interleaved rounds:
+original JS 1.637 µs/step vs the Blood wrapper 1.601 µs/step (1.02×, parity).
+The saved run is `results/bench-app-2026-12-30.json`. Run with
+`PLAYWRIGHT_DIR=<playwright install> node experiments/abyssfall-blood/bench-app.mjs 200 5`.

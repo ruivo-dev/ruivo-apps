@@ -1,0 +1,6 @@
+Package {
+    name: "abyssfall"
+    version: "0.35.0"
+    entry: "abyssfall.main"
+    ffi: Ffi { symbols: ["game_new", "game_free", "game_reset", "game_snapshot", "game_clear_events", "game_aim", "game_aim_by", "game_drop", "game_nudge", "game_mab", "game_toggle_wager", "game_tick", "game_slot_paid", "game_slot_done", "game_pick_upgrade", "game_reroll_draft", "game_skip_draft", "game_show_title", "game_abandon", "game_debug_jump", "game_debug_clear", "game_debug_over", "game_debug_hit", "game_debug_hot", "game_add_pearls", "game_debug_set", "game_debug_set_peg", "game_debug_spawn_ball"] }
+}
