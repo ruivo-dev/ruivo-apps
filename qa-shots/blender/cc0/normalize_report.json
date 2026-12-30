@@ -1,0 +1,293 @@
+{
+  "_total_tris": 8229,
+  "dry_branches_medium_01": {
+    "bounds": {
+      "max": [
+        0.8958,
+        0.4543,
+        1.0974
+      ],
+      "min": [
+        -0.8958,
+        -0.1,
+        -1.0974
+      ]
+    },
+    "budget": [
+      600,
+      1100
+    ],
+    "glb_bytes": 23392,
+    "in_budget": true,
+    "name": "dry_branches_medium_01",
+    "raw_tris": 16803,
+    "scale_from_scan": 1.69341,
+    "slots": {
+      "bark": 779,
+      "snowRoof": 67
+    },
+    "tris": 846,
+    "verts": 503
+  },
+  "moon_rock_02": {
+    "bounds": {
+      "max": [
+        0.5013,
+        0.7218,
+        0.5101
+      ],
+      "min": [
+        -0.5013,
+        -0.1,
+        -0.5101
+      ]
+    },
+    "budget": [
+      400,
+      700
+    ],
+    "glb_bytes": 13628,
+    "in_budget": true,
+    "name": "moon_rock_02",
+    "raw_tris": 3304,
+    "scale_from_scan": 4.06115,
+    "slots": {
+      "stone": 560
+    },
+    "tris": 560,
+    "verts": 282
+  },
+  "moon_rock_04": {
+    "bounds": {
+      "max": [
+        0.3798,
+        0.2438,
+        0.5461
+      ],
+      "min": [
+        -0.3798,
+        -0.1,
+        -0.5461
+      ]
+    },
+    "budget": [
+      400,
+      700
+    ],
+    "glb_bytes": 13624,
+    "in_budget": true,
+    "name": "moon_rock_04",
+    "raw_tris": 7636,
+    "scale_from_scan": 6.33004,
+    "slots": {
+      "stone": 559
+    },
+    "tris": 559,
+    "verts": 282
+  },
+  "rock_07": {
+    "bounds": {
+      "max": [
+        0.6277,
+        0.9703,
+        1.2014
+      ],
+      "min": [
+        -0.6277,
+        -0.1,
+        -1.2014
+      ]
+    },
+    "budget": [
+      700,
+      1200
+    ],
+    "glb_bytes": 23292,
+    "in_budget": true,
+    "name": "rock_07",
+    "raw_tris": 14844,
+    "scale_from_scan": 7.49351,
+    "slots": {
+      "rock": 852,
+      "snowRoof": 48
+    },
+    "tris": 900,
+    "verts": 492
+  },
+  "rock_09": {
+    "bounds": {
+      "max": [
+        0.5132,
+        0.359,
+        0.9966
+      ],
+      "min": [
+        -0.5132,
+        -0.1,
+        -0.9966
+      ]
+    },
+    "budget": [
+      700,
+      1200
+    ],
+    "glb_bytes": 24540,
+    "in_budget": true,
+    "name": "rock_09",
+    "raw_tris": 12416,
+    "scale_from_scan": 13.82891,
+    "slots": {
+      "rock": 650,
+      "snowRoof": 146
+    },
+    "tris": 796,
+    "verts": 550
+  },
+  "rock_face_01": {
+    "bounds": {
+      "max": [
+        3.1834,
+        4.5265,
+        2.4714
+      ],
+      "min": [
+        -3.1834,
+        -0.1,
+        -2.4714
+      ]
+    },
+    "budget": [
+      700,
+      1200
+    ],
+    "glb_bytes": 33552,
+    "in_budget": true,
+    "name": "rock_face_01",
+    "raw_tris": 20174,
+    "scale_from_scan": 1.29067,
+    "slots": {
+      "rock": 814,
+      "snowRoof": 230
+    },
+    "tris": 1044,
+    "verts": 782
+  },
+  "rock_face_02": {
+    "bounds": {
+      "max": [
+        2.3046,
+        4.1147,
+        1.7925
+      ],
+      "min": [
+        -2.3046,
+        -0.1,
+        -1.7925
+      ]
+    },
+    "budget": [
+      700,
+      1200
+    ],
+    "glb_bytes": 29668,
+    "in_budget": true,
+    "name": "rock_face_02",
+    "raw_tris": 29564,
+    "scale_from_scan": 1.69905,
+    "slots": {
+      "rock": 1058,
+      "snowRoof": 33
+    },
+    "tris": 1091,
+    "verts": 649
+  },
+  "stone_fire_pit": {
+    "bounds": {
+      "max": [
+        0.571,
+        0.2076,
+        0.5676
+      ],
+      "min": [
+        -0.571,
+        -0.1,
+        -0.5676
+      ]
+    },
+    "budget": [
+      400,
+      700
+    ],
+    "glb_bytes": 18320,
+    "in_budget": true,
+    "name": "stone_fire_pit",
+    "raw_tris": 3887,
+    "scale_from_scan": 0.79393,
+    "slots": {
+      "dark": 46,
+      "stone": 547,
+      "warning": 4
+    },
+    "tris": 597,
+    "verts": 364
+  },
+  "street_lamp_01": {
+    "bounds": {
+      "max": [
+        0.3086,
+        3.2984,
+        0.1673
+      ],
+      "min": [
+        -0.3086,
+        -0.1,
+        -0.1673
+      ]
+    },
+    "budget": [
+      600,
+      1000
+    ],
+    "glb_bytes": 26100,
+    "in_budget": true,
+    "name": "street_lamp_01",
+    "raw_tris": 30610,
+    "scale_from_scan": 0.87843,
+    "slots": {
+      "dark": 85,
+      "lantern": 43,
+      "metal": 762
+    },
+    "tris": 890,
+    "verts": 552
+  },
+  "tree_stump_01": {
+    "bounds": {
+      "max": [
+        0.8213,
+        0.5656,
+        0.9157
+      ],
+      "min": [
+        -0.8213,
+        -0.1,
+        -0.9157
+      ]
+    },
+    "budget": [
+      600,
+      1100
+    ],
+    "glb_bytes": 31340,
+    "in_budget": true,
+    "name": "tree_stump_01",
+    "raw_tris": 41046,
+    "scale_from_scan": 1.1525,
+    "slots": {
+      "bark": 736,
+      "snowRoof": 210
+    },
+    "tris": 946,
+    "verts": 732
+  }
+}
