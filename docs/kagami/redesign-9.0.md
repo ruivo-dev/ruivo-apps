@@ -850,6 +850,25 @@ shallow builds, shared weapon kit, thin boss patterns, no difficulty ladder):
   policies can finish; the adaptive policy is ~16% faster and ends healthier.
 - **Verification:** Blood 40/40, core-check 32/32, QA 86/86.
 
+## 2x. Round 19 — horizontal meta: keepsakes, weapon aspects, RELICS station
+
+- **Three keepsakes** unlocked in the Mirror (Fox Charm 70 Moon → start with
+  Petal Storm rank 1; Mirror Lens 80 → Mirror Image rank 1; Bell Token 90 →
+  Glass Bell rank 1). New hub station **RELICS** cycles the equipped keepsake
+  (NONE → owned); flags bits 4–5 carry the choice; Opening Hand no longer
+  overwrites a keepsake art.
+- **Three weapon aspects** unlocked in the Mirror (Sakura Oath 100 → Katana L3
+  fires a 12-dmg petal blade wave; Tempest Vow 100 → Tessen Ω cost −3 and
+  chill light slow +0.4 s; Oni Vow 100 → Odachi heavy/cleave poise ×1.25 and
+  crescent wave 14→18). Aspects are active whenever that weapon is equipped
+  (flags bits 6–7), giving each blade an unlockable build identity.
+- **Mirror panel** expanded to 11 rows in a compact 520×326 layout (linear
+  rows, keepsakes, aspects); hub RELICS prop added with glow on the equipped
+  charm; save/load migrates new meta fields with ownership validation.
+- **Verification:** Blood 41/41 (new keepsake/aspect test proves all 3 relics,
+  Opening Hand non-overwrite, Tessen Ω cost/chill, Odachi poise 1.875 and
+  Katana aspect blade wave), core-check 32/32, QA suite re-run.
+
 ### Demo video
 
 `qa-shots/kagami-9.0-demo.mp4` (6:20, 1280×720, H.264/AAC; AAC loop bed from

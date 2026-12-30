@@ -19,6 +19,7 @@ function defaultMeta() {
   return {
     v: 9, moon: 0, vit: 0, parry: 0, hand: 0, castCd: 0, revive: 0, weapon: 0,
     clears: 0, deaths: 0, totalTime: 0, bestStage: 0, bestMoon: 0, pact: 0, moonfall: false,
+    relic: 0, relicFox: 0, relicLens: 0, relicBell: 0, aspectKatana: 0, aspectFan: 0, aspectOdachi: 0,
     tutorialSeen: false, seen: { cold_open: false, thief: false },
   };
 }
@@ -44,6 +45,10 @@ export function loadMeta() {
         m.bestMoon = Math.max(0, Math.round(Number(d.bestMoon) || 0));
         m.pact = m.clears >= 1 ? clamp(Math.round(Number(d.pact != null ? d.pact : (d.moonfall ? 1 : 0)) || 0), 0, 3) : 0;
         m.moonfall = m.pact > 0;
+        m.relicFox = d.relicFox ? 1 : 0; m.relicLens = d.relicLens ? 1 : 0; m.relicBell = d.relicBell ? 1 : 0;
+        m.aspectKatana = d.aspectKatana ? 1 : 0; m.aspectFan = d.aspectFan ? 1 : 0; m.aspectOdachi = d.aspectOdachi ? 1 : 0;
+        m.relic = clamp(Math.round(Number(d.relic) || 0), 0, 3);
+        if ((m.relic === 1 && !m.relicFox) || (m.relic === 2 && !m.relicLens) || (m.relic === 3 && !m.relicBell)) m.relic = 0;
         m.tutorialSeen = Boolean(d.tutorialSeen);
         m.seen = { cold_open: Boolean(d.seen && d.seen.cold_open), thief: Boolean(d.seen && d.seen.thief) };
       }
@@ -101,8 +106,12 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     host.toast = { text, color, t: 0, dur };
   }
   function curMaxHp() { return Math.min(15, 8 + (host.meta.vit || 0)); }
-  function runFlags() {
-    return (host.meta.hand ? 1 : 0) | (host.meta.revive ? 2 : 0) | (pactLevel() << 2);
+  function runFlags(weapon) {
+    const wsel = clamp(weapon == null ? (host.meta.weapon | 0) : (weapon | 0), 0, 2);
+    const aspOn = [host.meta.aspectKatana, host.meta.aspectFan, host.meta.aspectOdachi][wsel] ? wsel + 1 : 0;
+    const rel = clamp(host.meta.relic | 0, 0, 3);
+    const relOk = rel === 1 ? (host.meta.relicFox ? 1 : 0) : rel === 2 ? (host.meta.relicLens ? 2 : 0) : rel === 3 ? (host.meta.relicBell ? 3 : 0) : 0;
+    return (host.meta.hand ? 1 : 0) | (host.meta.revive ? 2 : 0) | (pactLevel() << 2) | (relOk << 4) | (aspOn << 6);
   }
   function pactLevel() { return host.meta.clears >= 1 ? clamp(host.meta.pact | 0, 0, 3) : 0; }
   function moonfallOn() { return pactLevel() > 0; }
@@ -263,6 +272,22 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
         const line = kikuLineFor(host.meta);
         h.msg = { who: 'KIKU', lines: line, t: 0 };
         audio.sfx('ui');
+      } else if (near.id === 'relics') {
+        const owned = [];
+        if (host.meta.relicFox) owned.push(1);
+        if (host.meta.relicLens) owned.push(2);
+        if (host.meta.relicBell) owned.push(3);
+        if (!owned.length) { audio.sfx('deny'); setToast('NO KEEPSAKES · UNLOCK THEM IN THE MIRROR', '#ff8a86'); }
+        else {
+          const cur = clamp(host.meta.relic | 0, 0, 3);
+          let next = 0;
+          for (const id of owned) { if (id > cur) { next = id; break; } }
+          if (next === 0 && cur !== 0) next = 0;
+          host.meta.relic = next; saveMeta(host.meta);
+          audio.sfx(next ? 'pick' : 'ui');
+          const names = ['NONE', 'FOX CHARM · PETAL STORM', 'MIRROR LENS · MIRROR IMAGE', 'BELL TOKEN · GLASS BELL'];
+          setToast(`KEEPSAKE · ${names[next]}`, next ? '#ffe9a8' : '#9db4cc');
+        }
       } else if (near.id === 'moonfall') {
         if (host.meta.clears < 1) {
           audio.sfx('deny'); setToast('MOONFALL LOCKED · CLEAR THE MOON TO UNLOCK', '#ff8a86');
@@ -335,7 +360,7 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     if (!r) { goTitle(); return; }
     const slots = Array.isArray(r.slots) ? r.slots : [];
     const pass = Array.isArray(r.passives) ? r.passives : [];
-    const flags = runFlags() & ((r.reviveUsed || false) ? ~2 : ~0);
+    const flags = runFlags(r.weapon | 0) & ((r.reviveUsed || false) ? ~2 : ~0);
     const ok = core.resumeRun({
       seed: r.seed >>> 0, weapon: (r.weapon | 0) || 0, stage: r.stage | 0,
       maxHp: +r.maxHp || 8, hp: clamp(+r.hp || 8, 1, +r.maxHp || 8),

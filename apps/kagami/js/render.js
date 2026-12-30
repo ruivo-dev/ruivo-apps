@@ -352,6 +352,20 @@ function drawStationProp(ctx, s, host, time, near) {
     }
     // rising motes
     for (let i = 0; i < 6; i++) { const p = ((time * 0.5 + i * 0.17) % 1); ctx.fillStyle = `rgba(255,233,168,${0.8 * (1 - p)})`; ctx.fillRect(Math.round(x - 16 + i * 6 + Math.sin(time * 2 + i) * 3), Math.round(by + 2 - p * 46), 2, 2); }
+  } else if (s.id === 'relics') {
+    // Relic stand: small lacquer table with three keepsake charms; equipped one glows.
+    ctx.fillStyle = '#1a1220'; ctx.fillRect(x - 22, y - 2, 44, 8);
+    ctx.fillStyle = '#5c1220'; ctx.fillRect(x - 24, y - 6, 48, 4);
+    ctx.fillStyle = '#f6c453'; ctx.fillRect(x - 24, y - 6, 48, 1);
+    ctx.fillStyle = '#3f101c'; ctx.fillRect(x - 14, y - 18, 4, 12); ctx.fillRect(x - 2, y - 18, 4, 12); ctx.fillRect(x + 10, y - 18, 4, 12);
+    const rel = clamp(host.meta.relic | 0, 0, 3);
+    const cols = ['#ffd27a', '#7fe0b8', '#b4d3e6', '#f6c453'];
+    for (let i = 0; i < 3; i++) {
+      const on = rel === i + 1;
+      if (on) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(255,233,168,0.28)'; ctx.beginPath(); ctx.arc(x - 12 + i * 12, y - 22, 10, 0, TAU); ctx.fill(); ctx.restore(); }
+      ctx.fillStyle = cols[i + 1]; ctx.fillRect(x - 15 + i * 12, y - 26, 7, 8);
+      ctx.fillStyle = on ? '#fff8ec' : '#10182c'; ctx.fillRect(x - 13 + i * 12, y - 24, 3, 3);
+    }
   } else if (s.id === 'kiku') {
     // Kiku the lantern fox — silver kitsune sprite sheet (same pack as the cast)
     drawActor(ctx, 'kiku', x, y + 14, { clip: 'idle', t: time + 1.2, dur: 0, dirX: -1, dirY: 0.2, face: -1, alpha: 1, time, seed: 3, scale: 1 });
@@ -394,6 +408,7 @@ function drawStationLabel(ctx, s, host, time, near) {
   if (s.id === 'descent') sub = host.runSave ? `CONTINUE · STAGE ${(host.runSave.stage | 0) + 1}` : 'BEGIN RUN';
   if (s.id === 'mirror') sub = `${host.meta.moon} MOON`;
   if (s.id === 'moonfall') sub = host.meta.clears < 1 ? 'LOCKED · CLEAR THE MOON' : (host.meta.pact | 0) > 0 ? `MOONFALL ${'I'.repeat(clamp(host.meta.pact | 0, 0, 3))} · +${25 * clamp(host.meta.pact | 0, 0, 3)}% MOON` : 'OFF · TURN IT UP';
+  if (s.id === 'relics') { const rn = ['NONE', 'FOX CHARM', 'MIRROR LENS', 'BELL TOKEN'][clamp(host.meta.relic | 0, 0, 3)]; sub = `KEEPSAKE · ${rn}`; }
   const lwidth = Math.max(displayWidth(s.label, 1), textWidth(sub || '', 1)) + 14;
   panel(ctx, x - lwidth / 2, ly - 4, lwidth, sub ? 24 : 14, {
     fill: 'rgba(7,11,24,0.88)', border: near ? 'rgba(255,233,168,0.95)' : 'rgba(105,146,176,0.45)',
@@ -441,6 +456,7 @@ function drawHub(ctx, host, art, time) {
     const p = h.near.id === 'descent' ? (host.runSave ? 'CONTINUE RUN' : 'BEGIN A RUN')
       : h.near.id === 'mirror' ? 'OPEN THE MIRROR'
       : h.near.id === 'arsenal' ? 'CYCLE BLADE'
+      : h.near.id === 'relics' ? 'CYCLE KEEPSAKE'
       : h.near.id === 'moonfall' ? (host.meta.clears < 1 ? 'MOONFALL LOCKED · CLEAR THE MOON' : `RAISE MOONFALL ${'I'.repeat(clamp(((host.meta.pact | 0) % 3) + 1, 1, 3))} · +${25 * (((host.meta.pact | 0) % 3) + 1)}% MOON`)
       : 'TALK TO KIKU';
     const w = textWidth(p, 1) + 54;
@@ -1918,28 +1934,28 @@ function drawSettings(ctx, host, time) {
 }
 
 function drawMirror(ctx, host, time) {
-  fadeRect(ctx, 0.68);
-  const pw = 440, ph = 256, px = (W - pw) / 2, py = 52;
+  fadeRect(ctx, 0.72);
+  const pw = 520, ph = 326, px = (W - pw) / 2, py = 14;
   panel(ctx, px, py, pw, ph, { fill: 'rgba(8,12,26,0.97)' });
-  drawDisplay(ctx, 'MIRROR OF NIGHT', W / 2, py + 14, { scale: 2, color: '#fff3d6', align: 'center' });
-  drawText(ctx, `MOON SHARDS  ${host.meta.moon}`, W / 2, py + 40, { size: 1, color: UI.goldHi, align: 'center' });
+  drawDisplay(ctx, 'MIRROR OF NIGHT', W / 2, py + 7, { scale: 2, color: '#fff3d6', align: 'center' });
+  drawText(ctx, `MOON SHARDS  ${host.meta.moon}`, W / 2, py + 28, { size: 1, color: UI.goldHi, align: 'center' });
   for (let i = 0; i < MIRROR_UPGRADES.length; i++) {
-    const u = MIRROR_UPGRADES[i], sel = i === host.mirrorCursor, y = py + 58 + i * 34;
+    const u = MIRROR_UPGRADES[i], sel = i === host.mirrorCursor, y = py + 42 + i * 25;
     const rank = host.meta[u.id] || 0, maxed = rank >= u.max;
     const cost = maxed ? 0 : u.costs[rank];
     const afford = !maxed && host.meta.moon >= cost;
-    ctx.fillStyle = sel ? 'rgba(246,196,83,0.16)' : 'rgba(180,211,230,0.04)'; ctx.fillRect(px + 14, y, pw - 28, 30);
-    if (sel) { ctx.fillStyle = UI.gold; ctx.fillRect(px + 14, y, 3, 30); }
-    drawText(ctx, u.name, px + 26, y + 5, { size: 1, color: sel ? '#fff3d6' : UI.paper });
-    drawText(ctx, u.desc, px + 26, y + 17, { size: 1, color: UI.steel2 });
-    // rank pips
+    ctx.fillStyle = sel ? 'rgba(246,196,83,0.16)' : 'rgba(180,211,230,0.04)'; ctx.fillRect(px + 12, y, pw - 24, 22);
+    if (sel) { ctx.fillStyle = UI.gold; ctx.fillRect(px + 12, y, 3, 22); }
+    const isNew = u.id.startsWith('relic') || u.id.startsWith('aspect');
+    drawText(ctx, u.name, px + 22, y + 3, { size: 1, color: sel ? '#fff3d6' : (isNew ? '#ffe9a8' : UI.paper) });
+    drawText(ctx, u.desc, px + 22, y + 12, { size: 1, color: UI.steel2 });
     for (let k = 0; k < u.max; k++) {
       ctx.fillStyle = k < rank ? '#ffe9a8' : 'rgba(105,146,176,0.4)';
-      ctx.fillRect(px + pw - 86 + k * 9, y + 8, 6, 6);
+      ctx.fillRect(px + pw - 104 + k * 9, y + 7, 6, 6);
     }
-    drawText(ctx, maxed ? 'MAX' : `${cost} MOON`, px + pw - 22, y + 15, { size: 1, color: maxed ? UI.steel2 : afford ? UI.goldHi : '#ff8a86', align: 'right' });
+    drawText(ctx, maxed ? 'OWNED' : `${cost} MOON`, px + pw - 20, y + 8, { size: 1, color: maxed ? UI.steel2 : afford ? UI.goldHi : '#ff8a86', align: 'right' });
   }
-  drawText(ctx, '↑↓ SELECT · ENTER BUY · ESC BACK', W / 2, py + ph - 14, { size: 1, color: UI.steel2, align: 'center' });
+  drawText(ctx, '↑↓ SELECT · ENTER BUY · ESC BACK', W / 2, H - 9, { size: 1, color: UI.steel2, align: 'center' });
 }
 
 function drawConfirm(ctx, host, time) {
