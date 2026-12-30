@@ -1,0 +1,24 @@
+codec base64 fallback: atob and Buffer paths agree (30 bytes) — reuses ../codec.js
+materials: 14 base slots reused from ../materials.js + 7 wingsuit slots (wingsuitSuit, wingsuitDark, wingsuitAccent, wingsuitMembrane, wingsuitSeam, wingsuitTrim, wingsuitGlow)
+pack: 14 wingsuit models, 28 available material slots
+pack totals: tris=10918 verts=10165 base64=247.4KB
+
+MODEL           TRIS  VERTS  JS(KB) PARTS  BOUNDS min .. max (x, y, z, flyer-local units)               VOL(sum)  MAT SLOTS (tris)
+--------------- ----- ------ ------- ----- ------------------------------------------------------------------ --------  ----------------------------------------
+body_core        1238    897    23.9     4  -0.300,-0.160,-0.333 .. 0.300,0.200,0.730                                 0.08239  openEdges=0 closedSolids=10  wingsuitSuit 698, wingsuitAccent 308, wingsuitDark 188, webbing 44
+body_neck         466    340     9.1     3  -0.095,-0.092,-0.133 .. 0.095,0.088,0.203                                 0.00807  openEdges=0 closedSolids=5  wingsuitDark 290, webbing 132, alloy 44
+body_upper_arm    510    378    10.1     3  -0.078,0.002,-0.079 .. 0.078,0.525,0.079                                  0.00902  openEdges=0 closedSolids=4  wingsuitSuit 342, wingsuitAccent 132, rubberGrip 36
+body_forearm      316    260     6.7     3  -0.047,0.004,-0.048 .. 0.047,0.505,0.048                                  0.00352  openEdges=0 closedSolids=3  wingsuitSuit 224, wingsuitDark 56, webbing 36
+body_thigh        382    245     7.0     3  -0.089,-0.074,-0.033 .. 0.088,0.079,0.320                                 0.00731  openEdges=0 closedSolids=3  wingsuitSuit 262, wingsuitDark 44, wingsuitAccent 76
+body_shin         314    211     5.9     3  -0.065,-0.062,-0.011 .. 0.065,0.062,0.262                                 0.00380  openEdges=0 closedSolids=3  wingsuitDark 202, wingsuitAccent 68, webbing 44
+wing_kestrel      942    954    22.5     5  0.023,-0.052,-0.306 .. 1.000,0.128,0.613                                  0.01288  openEdges=0 closedSolids=12  wingsuitMembrane 308, wingsuitSeam 216, wingsuitTrim 234, wingsuitAccent 140, wingsuitGlow 44
+wing_swift        890    888    21.1     5  0.023,-0.102,-0.445 .. 0.901,0.107,0.573                                  0.01008  openEdges=0 closedSolids=11  wingsuitMembrane 308, wingsuitSeam 164, wingsuitTrim 234, wingsuitAccent 140, wingsuitGlow 44
+wing_albatross   1046   1084    25.4     5  0.024,-0.022,-0.252 .. 1.240,0.156,0.589                                  0.01470  openEdges=0 closedSolids=14  wingsuitMembrane 308, wingsuitSeam 320, wingsuitTrim 234, wingsuitAccent 140, wingsuitGlow 44
+wing_harrier      942    950    22.5     5  0.023,-0.042,-0.339 .. 0.921,0.150,0.741                                  0.01441  openEdges=0 closedSolids=12  wingsuitMembrane 308, wingsuitSeam 216, wingsuitTrim 234, wingsuitAccent 140, wingsuitGlow 44
+wing_merlin       890    888    21.1     5  0.023,-0.067,-0.405 .. 0.941,0.112,0.551                                  0.01030  openEdges=0 closedSolids=11  wingsuitMembrane 308, wingsuitSeam 164, wingsuitTrim 234, wingsuitAccent 140, wingsuitGlow 44
+wing_condor      1046   1084    25.4     5  0.024,-0.014,-0.266 .. 1.280,0.164,0.689                                  0.01794  openEdges=0 closedSolids=14  wingsuitMembrane 308, wingsuitSeam 320, wingsuitTrim 234, wingsuitAccent 140, wingsuitGlow 44
+wing_kite         942    954    22.5     5  0.023,-0.042,-0.289 .. 1.080,0.134,0.650                                  0.01407  openEdges=0 closedSolids=12  wingsuitMembrane 308, wingsuitSeam 216, wingsuitTrim 234, wingsuitAccent 140, wingsuitGlow 44
+wing_raven        994   1032    24.2     5  0.023,-0.062,-0.364 .. 0.980,0.120,0.694                                  0.01427  openEdges=0 closedSolids=13  wingsuitMembrane 308, wingsuitSeam 268, wingsuitTrim 234, wingsuitAccent 140, wingsuitGlow 44
+
+on-disk JS: models 260.8KB (14 files) + index.js 12.0KB + materials.js 1.4KB = 274.1KB (manifest base64 payload 247.4KB)
+RESULT: PASS — 14 wingsuit parts, 10918 tris, 10165 verts, 247.4KB base64 payload, all parts watertight with positive signed volume, 0 degenerate tris, all 14 GLB sources present

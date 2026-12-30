@@ -3418,19 +3418,31 @@ try {
     const rep = await page.evaluate(() => {
       const sc = globalThis.__qaThree?.scene;
       if (!sc) return null;
-      const pilot = {}, cc0 = {};
+      const pilot = {}, cc0 = {}, wingsuit = {};
       let snowNormal = 0;
+      let primitiveFlyerGeos = 0;
+      let player = null;
       sc.traverse((o) => {
+        if (!player && o.name && o.name.startsWith("flyer-") && Array.isArray(o.userData?.wings)) player = o;
         const u = o.userData || {};
         if (u.model && ["helmet_detail", "visor_detail", "pack_detail", "harness_detail", "boot_detail", "glove_detail"].includes(u.model)) {
           pilot[u.model] = (pilot[u.model] || 0) + 1;
+        }
+        if (u.model && (u.model.startsWith("body_") || u.model.startsWith("wing_"))) {
+          wingsuit[u.model] = (wingsuit[u.model] || 0) + 1;
         }
         if (u.asset === "cc0") cc0[u.modelName] = (cc0[u.modelName] || 0) + 1;
         if (o.name === "terrain" && o.material?.userData?.shader?.uniforms?.uSnowNOn) {
           snowNormal = o.material.userData.shader.uniforms.uSnowNOn.value;
         }
       });
-      return { pilot, cc0, snowNormal };
+      if (player) {
+        player.traverse((o) => {
+          const t = o.geometry?.type || "";
+          if (["CapsuleGeometry", "ConeGeometry", "CylinderGeometry", "SphereGeometry", "TubeGeometry", "BoxGeometry"].includes(t)) primitiveFlyerGeos++;
+        });
+      }
+      return { pilot, cc0, wingsuit, snowNormal, primitiveFlyerGeos, playerName: player?.name || "" };
     });
     const pilotKeys = Object.keys(rep?.pilot || {});
     const cc0Keys = Object.keys(rep?.cc0 || {});
@@ -3439,6 +3451,15 @@ try {
       "CC0 + Blender: modelled pilot detail kit and normalized Poly Haven/ambientCG props render",
       ok,
       rep ? `pilot ${pilotKeys.join(",")}; cc0 ${cc0Keys.join(",")} (${cc0Keys.length} models); snowNormalUniform ${rep.snowNormal}` : "0 scene report",
+    );
+    const neededBody = ["body_core", "body_neck", "body_upper_arm", "body_forearm", "body_thigh", "body_shin"];
+    const wsKeys = Object.keys(rep?.wingsuit || {});
+    const wsOk = !!rep && neededBody.every((k) => wsKeys.includes(k))
+      && wsKeys.some((k) => k.startsWith("wing_")) && rep.primitiveFlyerGeos === 0;
+    check(
+      "Blender wingsuit kit: entire sculpted body + cambered wings replace all primitive flyer geometry",
+      wsOk,
+      rep ? `${rep.playerName}: ${wsKeys.length} wingsuit models (${wsKeys.join(",")}); primitive body/wing geos ${rep.primitiveFlyerGeos}` : "0 scene report",
     );
     await page.evaluate(() => window.__qa.ensureMenu());
     await sleep(60);

@@ -6,7 +6,7 @@ reference). The simulation is a dependency-free WebAssembly module built from
 `apps/blood-summit-rush/src/main.blood`; the visual stack is Three.js driven
 entirely from Blood's world/physics packet.
 
-> **Snapshot status (current main — geomorphology v3 + art/sky v4 + Blender hero assets):**
+> **Snapshot status (current main — geomorphology v3 + art/sky v4 + Blender hero + wingsuit assets):**
 > - **Core complete:** Blood v0.0.25, 20/20 Blood tests, `game.wasm`
 >   88,453 bytes with zero imports (sha256 `c84beac80802cdca…`), non-overlapping
 >   768-float packet below. Handling tuned for snappier feel (roll ease 9.5,
@@ -33,9 +33,13 @@ entirely from Blood's world/physics packet.
 >   modelled, vertex-coloured game assets (`fan_blade`, `fan_shroud`, `fan_hub`,
 >   `airship`, `gondola`, `city_car`, `river_boat`, `ice_crystal`, `icicle_pillar`;
 >   ~10.2k tris, 256 KB base64 runtime pack under `render/assets/models/`) plus
->   10 biome signature models (`render/assets/models/biome/`, 14k tris) and a 6-part
->   pilot fidelity kit (`render/assets/models/pilot/`, 6k tris) — all live in-game;
->   previews in `qa-shots/blender/`.
+>   10 biome signature models (`render/assets/models/biome/`, 14k tris), a 6-part
+>   pilot fidelity kit (`render/assets/models/pilot/`, 6k tris) and a complete
+>   wingsuit body + wing kit (`render/assets/models/wingsuit/`, 10.9k tris:
+>   sculpted torso/pelvis/tail, neck collar, articulated arms/legs with joint
+>   armour, 8 character-specific cambered closed-airfoil wings with ribs, trim,
+>   livery tip panels, tip fins and lights) — all live in-game, replacing every
+>   procedural body/wing primitive; previews in `qa-shots/blender/`.
 > - **CC0 external surface/detail round**: curated Poly Haven + ambientCG CC0
 >   downloads (ledger at [asset-licenses.md](asset-licenses.md), manifest at
 >   `tools/cc0/manifest.json`) normalized in Blender to 10 scanned rock/forest/
@@ -49,11 +53,11 @@ entirely from Blood's world/physics packet.
 >   input/ring, responsive portrait race strip, 844×390 landscape HUD reflow,
 >   larger portrait framing, rival near-camera fade/LOD, mobile DPR cap 1.5 with
 >   0.85 adaptive start.
-> - **QA:** `blood test` **20/20**; `scripts/test-blood-summit.mjs` **86/86**
->   (83 previous + CC0 normalized assets & pilot detail kit check); old `scripts/test-summit.mjs` **71/71** untouched. Judge
+> - **QA:** `blood test` **20/20**; `scripts/test-blood-summit.mjs` **87/87**
+>   (83 previous + CC0/pilot kit + full Blender wingsuit replacement check); old `scripts/test-summit.mjs` **71/71** untouched. Judge
 >   review archived at [blood-summit-rush-judge-review.md](blood-summit-rush-judge-review.md).
-> - Desktop 1280×720: 60 fps, 284–314 calls / 607k–711k tris, sim ~110–170 µs/tick.
->   Mobile 390×844: 60 fps at 1.25× quality, 269–302 calls / 674k–710k tris.
+> - Desktop 1280×720: 60 fps, 294–324 calls / 610k–714k tris, sim ~120–220 µs/tick.
+>   Mobile 390×844: 60 fps at 1.25× quality, 279–312 calls / 677k–713k tris.
 
 ---
 
@@ -334,7 +338,7 @@ python3 -m http.server 8080 --directory dist
 
 Syntax check: `node --check scripts/test-blood-summit.mjs`.
 
-### What the suite covers (86 checks = 58 baseline + 11 visual parity + 2 polish input + 8 host/mobile + 1 moving fans + 3 Blender/living world + 1 distinct obstacle layouts + 1 biome signature + 1 CC0/pilot kit)
+### What the suite covers (86 checks = 58 baseline + 11 visual parity + 2 polish input + 8 host/mobile + 1 moving fans + 3 Blender/living world + 1 distinct obstacle layouts + 1 biome signature + 1 CC0/pilot kit + 1 full wingsuit kit)
 
 `scripts/test-blood-summit.mjs` serves `dist/` (after `bash scripts/build.sh`),
 launches Chromium (`--use-angle=metal --ignore-gpu-blocklist`), and checks:
@@ -446,7 +450,7 @@ them with the post-merge visuals for side-by-side comparison.
   NODE_PATH=/Users/ruivo/Projects/lumen-harness/node_modules \
     node scripts/test-blood-summit.mjs . --shots
   ```
-  Target: **86/86 pass**, fresh `qa-shots/blood-summit-*.jpg` for visual review,
+  Target: **87/87 pass**, fresh `qa-shots/blood-summit-*.jpg` for visual review,
   and measured renderer.info calls/tris + fps in the detail lines.
 
 ### Audit baseline screenshots (pre-render-layer, `2b76be5`)
@@ -656,7 +660,7 @@ baseline checks). Remaining gaps:
   NODE_PATH=/Users/ruivo/Projects/lumen-harness/node_modules \
     node scripts/test-blood-summit.mjs . --shots
   ```
-  Expected: **86/86**. Triage any failing `visual:` check against §5's render
+  Expected: **87/87**. Triage any failing `visual:` check against §5's render
   observation contract (expose/observe renderer+scene, flyer names/wings,
   Blood-coordinate placement, non-blank frames) — do not weaken the baseline 58.
 - Review fresh `qa-shots/blood-summit-*.jpg` against §2.4 and the user's
