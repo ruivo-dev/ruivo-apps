@@ -1,4 +1,5 @@
-// Procedural wingsuit pilot for the Blood render layer.
+// Procedural wingsuit pilot for the Blood render layer, upgraded with the
+// Blender-authored pilot detail kit (helmet, visor, pack, harness, boots, gloves).
 //
 // Upgraded beyond the Summit Rush low-poly flyer: smooth sculpted helmet with
 // a glossy curved visor, articulated upper/lower arms and legs, a cambered
@@ -17,6 +18,7 @@
 // Animation state lives as plain numbers in group.userData: no per-frame
 // allocations.
 import * as THREE from "../vendor/three.module.js";
+import { createPilotObject, createPilotMaterial } from "./assets/models/pilot/index.js";
 
 const clamp = THREE.MathUtils.clamp;
 
@@ -153,11 +155,17 @@ function limb(materialRef, radius, from, to) {
 }
 
 function disposeTree(root) {
+  // Deduplicate so shared per-flyer materials and multi-mesh parts dispose
+  // once, and skip the module-cached unit capsule shared by all flyers.
+  const geos = new Set();
+  const mats = new Set();
   root.traverse((o) => {
-    if (o.geometry && o.geometry !== _unitCapsule) o.geometry.dispose();
-    const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
-    for (const m of mats) m.dispose();
+    if (o.geometry && o.geometry !== _unitCapsule) geos.add(o.geometry);
+    const list = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of list) if (m) mats.add(m);
   });
+  for (const g of geos) g.dispose();
+  for (const m of mats) m.dispose();
 }
 
 export function createFlyerModel(character, colors = null) {
@@ -173,7 +181,6 @@ export function createFlyerModel(character, colors = null) {
   const accent = new THREE.Color(c.accent);
   const membrane = new THREE.Color(c.membrane);
   const membraneDark = shadeColor(c.membrane, 0.62);
-  const helmet = new THREE.Color(c.helmet);
 
   const suitMat = material(suit, { roughness: 0.7, metalness: 0.05 });
   const suitDarkMat = material(suitDark, { roughness: 0.82, metalness: 0.1 });
@@ -202,22 +209,25 @@ export function createFlyerModel(character, colors = null) {
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  const helmetMat = material(helmet, { roughness: 0.26, metalness: 0.38 });
-  const helmetAccentMat = material(mixColor(helmet, accent, 0.75), { roughness: 0.32, metalness: 0.34 });
-  const visorMat = new THREE.MeshPhysicalMaterial({
-    color: 0x0a1420,
-    roughness: 0.06,
-    metalness: 0.55,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
-    emissive: 0x17334f,
-    emissiveIntensity: 0.55,
-    side: THREE.DoubleSide,
-  });
-  const rubberMat = material(0x13161d, { roughness: 0.86, metalness: 0.04 });
-  const metalMat = material(0x8d97a6, { roughness: 0.3, metalness: 0.75 });
   const beaconMat = new THREE.MeshBasicMaterial({ color: mixColor(accent, 0x9fe8ff, 0.5), toneMapped: false });
-  const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff2d8, toneMapped: false });
+
+  // Blender pilot-kit materials, owned per flyer so disposeFlyerModel cleans
+  // them up. Livery slots are tinted from the resolved character palette;
+  // glass/hardware/webbing stay fixed expedition finishes.
+  const pilotMats = {
+    pilotShell: createPilotMaterial("pilotShell", { tint: c.helmet }),
+    pilotSuit: createPilotMaterial("pilotSuit", { tint: c.suit }),
+    pilotAccent: createPilotMaterial("pilotAccent", { tint: c.accent }),
+    visorGlass: createPilotMaterial("visorGlass"),
+    rubberGrip: createPilotMaterial("rubberGrip"),
+    webbing: createPilotMaterial("webbing"),
+    alloy: createPilotMaterial("alloy"),
+    metal: createPilotMaterial("metal"),
+    dark: createPilotMaterial("dark"),
+    warning: createPilotMaterial("warning"),
+    lamp: createPilotMaterial("lamp"),
+    cyan: createPilotMaterial("cyan"),
+  };
 
   // ---- torso -------------------------------------------------------------
   const torso = new THREE.Mesh(unitCapsule(), suitMat);
@@ -232,63 +242,16 @@ export function createFlyerModel(character, colors = null) {
   hips.position.set(0, -0.01, 0.33);
   group.add(hips);
 
-  // Chest panel on the belly side with a zip seam and harness buckles.
-  const chest = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.045, 0.34), accentMat);
-  chest.position.set(0, -0.185, -0.09);
-  group.add(chest);
-  const zip = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.02, 0.62), suitDarkMat);
-  zip.position.set(0, -0.212, 0.02);
-  group.add(zip);
-  const buckleL = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.03, 0.06), metalMat);
-  buckleL.position.set(-0.1, -0.205, -0.16);
-  group.add(buckleL);
-  const buckleR = buckleL.clone();
-  buckleR.position.x = 0.1;
-  group.add(buckleR);
+  // Blender harness: belly pad, zip seam, quick-release buckles, shoulder
+  // loops, D-rings and back straps (torso capsule centre).
+  const harness = createPilotObject("harness_detail", { materials: pilotMats });
+  harness.position.set(0, 0.02, 0.03);
+  group.add(harness);
 
-  // Shoulder pads.
-  for (const side of [-1, 1]) {
-    const pad = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), accentMat);
-    pad.scale.set(0.105, 0.075, 0.14);
-    pad.position.set(side * 0.195, 0.045, -0.22);
-    group.add(pad);
-  }
-
-  // Side ribs / livery stripe along the torso flanks.
-  for (const side of [-1, 1]) {
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.05, 0.5), accentMat);
-    stripe.position.set(side * 0.205, 0.0, 0.04);
-    group.add(stripe);
-  }
-
-  // Back harness straps.
-  for (const side of [-1, 1]) {
-    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.028, 0.58), accentMat);
-    strap.position.set(side * 0.125, 0.165, 0.02);
-    group.add(strap);
-  }
-
-  // ---- backpack ----------------------------------------------------------
-  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.15, 0.42), accentMat);
+  // ---- backpack (Blender pack + strobe) ----------------------------------
+  const pack = createPilotObject("pack_detail", { materials: pilotMats });
   pack.position.set(0, 0.2, 0.14);
   group.add(pack);
-  const packCap = new THREE.Mesh(unitCapsule(), suitDarkMat);
-  packCap.scale.set(0.115, 0.09, 0.055);
-  packCap.rotation.x = Math.PI / 2;
-  packCap.position.set(0, 0.275, 0.11);
-  group.add(packCap);
-  // Aero fin: height varies with the wing silhouette.
-  const fin = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.16 * (shape.fin / 0.16), 0.26), accentMat);
-  fin.position.set(0, 0.285, 0.34);
-  fin.rotation.x = -0.18;
-  group.add(fin);
-  const finTip = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.12), trimMat);
-  finTip.position.set(0, 0.36, 0.38);
-  group.add(finTip);
-  // Pack strobe.
-  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), beaconMat);
-  beacon.position.set(0, 0.292, 0.4);
-  group.add(beacon);
 
   // ---- head / sculpted helmet -------------------------------------------
   const head = new THREE.Group();
@@ -301,73 +264,11 @@ export function createFlyerModel(character, colors = null) {
   neck.position.set(0, -0.005, 0.13);
   head.add(neck);
 
-  // Skull base / balaclava.
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 12), rubberMat);
-  skull.scale.set(1.0, 0.96, 1.12);
-  head.add(skull);
-
-  // Sculpted helmet shell: dome with a swept rear and a small brim.
-  const shell = new THREE.Mesh(
-    new THREE.SphereGeometry(0.19, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.66),
-    helmetMat,
-  );
-  shell.scale.set(1.0, 1.02, 1.18);
-  shell.rotation.x = -0.14;
-  shell.position.set(0, 0.015, 0.005);
-  head.add(shell);
-  const shellRear = new THREE.Mesh(new THREE.SphereGeometry(0.175, 16, 10), helmetMat);
-  shellRear.scale.set(0.94, 0.82, 0.78);
-  shellRear.position.set(0, -0.02, 0.1);
-  head.add(shellRear);
-
-  // Helmet livery stripe + aero ridge.
-  const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.04, 0.34), helmetAccentMat);
-  ridge.position.set(0, 0.185, 0.03);
-  head.add(ridge);
-  const stripeTop = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.018, 0.05), accentMat);
-  stripeTop.position.set(0, 0.192, 0.02);
-  head.add(stripeTop);
-
-  // Brim / brow lip.
-  const brim = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.032, 0.09), helmetMat);
-  brim.position.set(0, 0.055, -0.175);
-  brim.rotation.x = 0.22;
-  head.add(brim);
-
-  // Glossy curved visor wrapping the front of the face.
-  const visor = new THREE.Mesh(
-    new THREE.SphereGeometry(0.166, 22, 10, -Math.PI / 2 - 0.95, 1.9, Math.PI * 0.4, Math.PI * 0.29),
-    visorMat,
-  );
-  visor.scale.set(1.02, 1.02, 1.16);
-  visor.position.set(0, 0.0, 0.002);
-  visor.rotation.x = -0.08;
-  head.add(visor);
-
-  // Brow lamp and chin bar with breather.
-  const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.022, 0.03), lampMat);
-  lamp.position.set(0, 0.088, -0.2);
-  head.add(lamp);
-  const chin = new THREE.Mesh(unitCapsule(), accentMat);
-  chin.scale.set(0.085, 0.085, 0.075);
-  chin.rotation.z = Math.PI / 2;
-  chin.position.set(0, -0.125, -0.11);
-  head.add(chin);
-  const breather = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.05, 8), metalMat);
-  breather.rotation.x = Math.PI / 2;
-  breather.position.set(0, -0.14, -0.185);
-  head.add(breather);
-  // Ear pods.
-  for (const side of [-1, 1]) {
-    const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.058, 0.04, 10), accentMat);
-    pod.rotation.z = Math.PI / 2;
-    pod.position.set(side * 0.168, -0.01, 0.02);
-    head.add(pod);
-    const podCap = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.045, 8), metalMat);
-    podCap.rotation.z = Math.PI / 2;
-    podCap.position.set(side * 0.178, -0.01, 0.02);
-    head.add(podCap);
-  }
+  // Blender helmet + wrap visor: authored around the head centre, no offset.
+  const helmet = createPilotObject("helmet_detail", { materials: pilotMats });
+  const visorPart = createPilotObject("visor_detail", { materials: pilotMats });
+  head.add(helmet, visorPart);
+  const visorGlassMesh = visorPart.children.find((m) => m.userData.slot === "visorGlass") || visorPart;
 
   // ---- wings (membrane + trim + articulated arms) ------------------------
   const wingGeo = side => wingGridGeometry(shape, side);
@@ -409,15 +310,10 @@ export function createFlyerModel(character, colors = null) {
     const wristLocal = wrist.clone().sub(elbow);
     const foreMesh = limb(suitMat, 0.048, new THREE.Vector3(0, 0, 0), wristLocal);
     fore.add(foreMesh);
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.055, 8), accentMat);
-    cuff.position.copy(wristLocal).multiplyScalar(0.9);
     const cuffDir = wristLocal.clone().normalize();
-    cuff.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), cuffDir);
-    fore.add(cuff);
-    const glove = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.055, 0.16), rubberMat);
-    glove.position.copy(wristLocal).addScaledVector(cuffDir, 0.055);
-    glove.quaternion.copy(cuff.quaternion);
-    glove.rotateX(Math.PI / 2);
+    const glove = createPilotObject("glove_detail", { materials: pilotMats });
+    glove.position.copy(wristLocal);
+    glove.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), cuffDir);
     fore.add(glove);
     // Wingtip aero fin.
     const tipFin = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.085, 0.16 * (shape.fin / 0.16)), accentMat);
@@ -462,15 +358,10 @@ export function createFlyerModel(character, colors = null) {
     leg.add(shin);
     shinGroups.push(shin);
     shin.add(limb(suitDarkMat, 0.066, new THREE.Vector3(0, 0, -0.01), new THREE.Vector3(0, 0, 0.25)));
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.105, 0.25), rubberMat);
-    boot.position.set(0, -0.008, 0.34);
+    const boot = createPilotObject("boot_detail", { materials: pilotMats });
+    boot.position.set(0, -0.005, 0.25);
+    boot.rotation.y = Math.PI;
     shin.add(boot);
-    const toe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.075, 0.085), accentMat);
-    toe.position.set(0, -0.01, 0.455);
-    shin.add(toe);
-    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.026, 0.31), suitDarkMat);
-    sole.position.set(0, -0.062, 0.36);
-    shin.add(sole);
   }
 
   // Small tail stabiliser between the legs (membrane colour).
@@ -497,9 +388,10 @@ export function createFlyerModel(character, colors = null) {
     shinR: shinGroups[1],
     torso,
     pack,
-    beacon,
-    beaconMat,
-    visor,
+    beaconMat: pilotMats.lamp,
+    tipBeaconMat: beaconMat,
+    visor: visorGlassMesh,
+    pilotMats,
     shape,
     headBaseY: head.position.y,
     // Animation state: plain numbers only, mutated in place.
@@ -599,11 +491,10 @@ export function updateFlyerModel(model, dt, player, t = 0) {
   if (ud.visor?.material) {
     ud.visor.material.emissiveIntensity = 0.45 + Math.sin(t * 1.3 + ud.phase * 0.2) * 0.12 + speedT * 0.14;
   }
-  // Pack strobe + wingtip beacons.
-  if (ud.beaconMat) {
-    const strobe = 0.65 + 0.35 * Math.sin(t * 5.2 + ud.phase * 0.1);
-    ud.beaconMat.color.setRGB(strobe, strobe, strobe);
-  }
+  // Pack strobe (Blender lamp slot, shares the helmet brow lamp) + wingtip beacons.
+  const strobe = 0.65 + 0.35 * Math.sin(t * 5.2 + ud.phase * 0.1);
+  if (ud.beaconMat) ud.beaconMat.emissiveIntensity = 1.1 + 1.8 * strobe;
+  if (ud.tipBeaconMat) ud.tipBeaconMat.color.setRGB(strobe, strobe, strobe);
 
   // Legs: swing against the bank, tighten in a tuck, kick gently in flight.
   const legTarget = -roll * 0.32 + tuck * 0.2 - flare * 0.14 + trick * 0.22;
