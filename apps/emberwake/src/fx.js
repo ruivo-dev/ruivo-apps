@@ -95,7 +95,10 @@ void main(){
   vec3 col = mix(vec3(0.72, 0.07, 0.01), vec3(0.98, 0.31, 0.045), smoothstep(-0.06, 0.42, shape));
   col = mix(col, vec3(1.1, 0.58, 0.15), core);
   col = mix(col, vec3(1.3, 0.92, 0.48), core * core * (1.0 - y * 1.4) * (1.0 - age * 0.85));
-  if (kind > 0.5) col = mix(col, vec3(0.07, 0.25, 0.9), 0.84) * 0.72; // cold blue flame variant
+  if (kind > 0.5) { // saturated cyan rime-crystal flash instead of a white blob
+    vec3 ice = mix(vec3(0.05, 0.22, 0.72), vec3(0.16, 0.72, 1.5), core);
+    col = mix(col, ice, 0.9) * 0.98;
+  }
   float fade = smoothstep(0.0, 0.07, age) * (1.0 - smoothstep(0.56, 1.0, age));
   float a = body * fade * vParamOut.z;
   if (a < 0.01) discard;
@@ -274,10 +277,12 @@ class CrystalSpikes {
     for (let i = 0; i < max; i++) { const mesh = new THREE.Mesh(geo, mat); mesh.visible = false; mesh.castShadow = false; mesh.frustumCulled = false; scene.add(mesh); this.slots.push({ mesh, active: false, age: 0, life: 0, delay: 0, x: 0, z: 0, h: 1, w: 1, tiltX: 0, tiltZ: 0, yaw: 0 }); }
   }
   clear() { for (const s of this.slots) { s.active = false; s.mesh.visible = false; } }
-  spawn(x, z, count = 7, scale = 1) {
+  spawn(x, z, count = 7, scale = 1, ring = false) {
     for (let k = 0; k < count; k++) {
       let slot = this.slots.find((s) => !s.active) || this.slots[(k * 7 + 3) % this.max];
-      const a = (k / count) * TAU + rnd(-0.35, 0.35), rad = rnd(0.16, 0.78) * scale;
+      // a ring keeps the spikes around the rim of the impact so the centre stays readable
+      const a = ring ? (k / count) * TAU + rnd(-0.16, 0.16) : (k / count) * TAU + rnd(-0.35, 0.35);
+      const rad = ring ? (0.44 + rnd(-0.12, 0.2)) * scale : rnd(0.16, 0.78) * scale;
       slot.active = true; slot.age = 0; slot.life = rnd(0.7, 1.2); slot.delay = rnd(0, 0.045); slot.x = x + Math.cos(a) * rad; slot.z = z + Math.sin(a) * rad;
       slot.h = rnd(0.55, 1.25) * scale * (0.65 + rad * 0.55); slot.w = rnd(0.65, 1.25) * scale; slot.tiltX = Math.sin(a) * rnd(0.08, 0.42); slot.tiltZ = -Math.cos(a) * rnd(0.08, 0.42); slot.yaw = rnd(0, TAU);
       slot.mesh.position.set(slot.x, 0.02, slot.z); slot.mesh.rotation.set(slot.tiltX, slot.yaw, slot.tiltZ); slot.mesh.scale.set(0.001, 0.001, 0.001); slot.mesh.visible = false;
@@ -401,6 +406,7 @@ export class FX {
     this.burnTimers = new Float32Array(16);
     this.shockTimers = new Float32Array(16);
     this.orbTimers = new Float32Array(12);
+    this.zaps = [];
     this._initProjectiles();
     this._initOrbs();
   }
@@ -416,13 +422,13 @@ export class FX {
       g.visible = false; this.scene.add(g);
       this.fireViews.push({ g, core, shell, shellMat });
     }
-    const frostMat = new THREE.MeshStandardMaterial({ color: 0xd9f5ff, emissive: 0x47c8ff, emissiveIntensity: 2.4, roughness: 0.12, metalness: 0.2, flatShading: true });
-    const frostCoreMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 2.2, 2.6), toneMapped: false });
+    const frostMat = new THREE.MeshStandardMaterial({ color: 0x9fe4ff, emissive: 0x2fb4ff, emissiveIntensity: 2.6, roughness: 0.12, metalness: 0.2, flatShading: true });
+    const frostCoreMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.15, 2.0, 2.9), toneMapped: false });
     for (let i = 0; i < 16; i++) {
       const g = new THREE.Group();
       const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), frostMat); crystal.scale.set(0.95, 0.95, 3.7); g.add(crystal);
       const tip = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.5, 4), frostCoreMat); tip.rotation.x = Math.PI / 2; tip.position.z = 0.62; tip.rotation.z = Math.PI / 4; g.add(tip);
-      const halo = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), this._haloMat('#8fe6ff')); halo.position.z = 0.02; g.add(halo);
+      const halo = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), this._haloMat('#59d4ff')); halo.position.z = 0.02; g.add(halo);
       g.visible = false; this.scene.add(g);
       this.frostViews.push({ g, crystal, halo });
     }
@@ -456,6 +462,7 @@ void main(){ vec2 p = vUv * 2.0 - 1.0; float r = length(p); float a = exp(-r * r
   }
 
   clear() {
+    this.zaps.length = 0;
     this.glow.clear(); this.smoke.clear(); this.flames.clear(); this.decals.clear(); this.shards.clear(); this.spikes.clear(); this.ribbons.begin(); this.ribbons.end();
     for (const v of this.fireViews) v.g.visible = false; for (const v of this.frostViews) v.g.visible = false; for (const v of this.orbViews) v.g.visible = false;
     this.burnTimers.fill(0); this.shockTimers.fill(0); this.orbTimers.fill(0); this.lights.begin(); this.lights.update(0, 0);
@@ -537,10 +544,16 @@ void main(){ vec2 p = vUv * 2.0 - 1.0; float r = length(p); float a = exp(-r * r
   _fireImpact(x, z, nx, nz, direct) {
     const fx = x, fz = z;
     const baseY = 0.05;
-    this.decals.add(0, fx, fz, 2.5, 5.2, Math.random() * 10, 1);
+    this.decals.add(0, fx, fz, 2.5, 3.4, Math.random() * 10, 1);
     this.decals.add(2, fx, fz, 2.9, 0.4, 0, 1);
-    // flattened first flame against the surface, then rising tongues
+    // flattened first flame against the surface, a tall central pillar, then rising tongues
     this.flames.spawn({ x: fx + nx * 0.2, y: 0.5, z: fz + nz * 0.2, vx: nx * 1.8, vy: 0.45, vz: nz * 1.8, sx0: 2.6, sy0: 0.5, sx1: 1.9, sy1: 1.25, life: 0.3, drag: 3.0, seed: 1, fade: 0.62 });
+    this.flames.spawn({ x: fx, y: 1.15, z: fz, vx: nx * 0.5, vy: 2.6, vz: nz * 0.5, sx0: 1.35, sy0: 2.2, sx1: 0.95, sy1: 3.6, life: 0.56, rise: 1.5, drag: 0.7, seed: 2.4, fade: 0.85 });
+    // dark smoke ring rolls outward from the blast
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU + rnd(-0.2, 0.2), cs = Math.cos(a), sn = Math.sin(a);
+      this.puff(fx + cs * 0.5, rnd(0.25, 0.5), fz + sn * 0.5, { vx: cs * rnd(1.6, 2.6), vy: rnd(0.25, 0.7), vz: sn * rnd(1.6, 2.6), size: 0.75, sizeEnd: 2.5, life: rnd(0.8, 1.25), alpha: 0.46, color: [0.05, 0.04, 0.045], colorEnd: [0.025, 0.02, 0.03], grav: 0.1 });
+    }
     for (let i = 0; i < 4; i++) {
       const a = Math.random() * TAU, r = rnd(0.1, 0.9);
       this.flames.spawn({ x: fx + Math.cos(a) * r + nx * 0.25, y: rnd(0.4, 0.9), z: fz + Math.sin(a) * r + nz * 0.25, vx: nx * rnd(0.6, 2.2) + rnd(-0.5, 0.5), vy: rnd(1.2, 2.4), vz: nz * rnd(0.6, 2.2) + rnd(-0.5, 0.5), sx0: rnd(0.95, 1.35), sy0: rnd(0.95, 1.35), sx1: rnd(0.75, 1.2), sy1: rnd(1.9, 2.7), life: rnd(0.5, 0.82), rise: 1.2, drag: 1.2, seed: Math.random() * 10 });
@@ -564,22 +577,24 @@ void main(){ vec2 p = vUv * 2.0 - 1.0; float r = length(p); float a = exp(-r * r
   }
 
   _frostImpact(x, z, nx, nz, direct) {
-    this.decals.add(1, x, z, 2.2, 5.5, Math.random() * 10, 0);
+    this.decals.add(1, x, z, 2.2, 3.4, Math.random() * 10, 0);
     this.decals.add(2, x, z, 2.3, 0.36, 0, 0);
-    // crystal centre flash
+    // saturated cyan crystal flash at the centre
     this.flames.spawn({ x: x + nx * 0.12, y: 0.85, z: z + nz * 0.12, vx: nx * 1.2, vy: 0.3, vz: nz * 1.2, sx0: 0.95, sy0: 1.35, sx1: 1.05, sy1: 1.25, life: 0.2, kind: 1, drag: 2.0, rise: 0.2, seed: 4.2, fade: 0.55 });
     this.shards.burst(x, 0.85, z, nx, nz, direct ? 12 : 9, 1);
-    this.spikes.spawn(x, z, direct ? 8 : 5, direct ? 1.15 : 0.8);
+    // a crown of spikes rings the impact so the centre silhouette stays open
+    this.spikes.spawn(x, z, direct ? 9 : 6, direct ? 1.25 : 0.85, true);
+    this.spikes.spawn(x, z, direct ? 3 : 2, direct ? 0.7 : 0.5, false);
     for (let i = 0; i < 24; i++) {
       const a = Math.random() * TAU, sp = rnd(1.4, 6.4);
-      this.spark(x + rnd(-0.4, 0.4), rnd(0.3, 1.5), z + rnd(-0.4, 0.4), { vx: Math.cos(a) * sp + nx * 2.0, vy: rnd(0.4, 4.8), vz: Math.sin(a) * sp + nz * 2.0, life: rnd(0.35, 0.85), size: rnd(0.08, 0.22), color: [0.5, 0.9, 1.45], colorEnd: [0.14, 0.42, 0.95], grav: -5.0, drag: 1.8 });
+      this.spark(x + rnd(-0.4, 0.4), rnd(0.3, 1.5), z + rnd(-0.4, 0.4), { vx: Math.cos(a) * sp + nx * 2.0, vy: rnd(0.4, 4.8), vz: Math.sin(a) * sp + nz * 2.0, life: rnd(0.35, 0.85), size: rnd(0.08, 0.22), color: [0.28, 0.82, 1.65], colorEnd: [0.08, 0.32, 0.95], grav: -5.0, drag: 1.8 });
     }
-    for (let i = 0; i < 10; i++) {
-      const a = Math.random() * TAU, r = rnd(0.2, 1.4);
-      this.spark(x + Math.cos(a) * r, rnd(0.15, 0.6), z + Math.sin(a) * r, { vx: rnd(-0.9, 0.9), vy: rnd(0.2, 1.0), vz: rnd(-0.9, 0.9), life: rnd(0.8, 1.6), size: rnd(0.2, 0.5), sizeEnd: 0.05, color: [0.16, 0.4, 0.72], colorEnd: [0.06, 0.14, 0.36], alpha: 0.26, grav: 0.25, drag: 0.6 });
+    // low rolling cold mist, blue enough to read as frost rather than white smoke
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU + rnd(-0.25, 0.25), r = rnd(0.35, 0.9), cs = Math.cos(a), sn = Math.sin(a);
+      this.puff(x + cs * r, rnd(0.22, 0.65), z + sn * r, { vx: cs * rnd(0.9, 1.9), vy: rnd(0.1, 0.45), vz: sn * rnd(0.9, 1.9), size: rnd(0.7, 1.0), sizeEnd: rnd(2.2, 3.0), life: rnd(0.9, 1.5), alpha: 0.34, color: [0.16, 0.36, 0.58], colorEnd: [0.05, 0.13, 0.28], grav: 0.05, drag: 0.7 });
     }
-    for (let i = 0; i < 3; i++) this.puff(x + rnd(-0.6, 0.6), rnd(0.4, 1.0), z + rnd(-0.6, 0.6), { size: 0.7, sizeEnd: 2.1, life: rnd(0.8, 1.3), alpha: 0.28, color: [0.14, 0.2, 0.3], colorEnd: [0.06, 0.09, 0.14], vy: 0.4 });
-    this.lights.flash('frost', x, 1.1, z, direct ? 20 : 14, 0.36);
+    this.lights.flash('frost', x, 1.1, z, direct ? 24 : 16, 0.38);
   }
 
   fireImpact(x, z, nx, nz, direct = true) { this._fireImpact(x, z, nx || 0, nz || 1, direct); }
@@ -588,14 +603,19 @@ void main(){ vec2 p = vUv * 2.0 - 1.0; float r = length(p); float a = exp(-r * r
   boltAnchor(x, z, hop, castId) {
     const y = rnd(0.9, 1.4);
     const n = 5;
-    for (let i = 0; i < n; i++) this.spark(x + rnd(-0.15, 0.15), y + rnd(-0.25, 0.25), z + rnd(-0.15, 0.15), { vx: rnd(-3.6, 3.6), vy: rnd(0.2, 3.6), vz: rnd(-3.6, 3.6), life: rnd(0.15, 0.34), size: rnd(0.07, 0.18), color: [0.62, 0.82, 1.5], colorEnd: [0.16, 0.3, 0.95], grav: -3.0, drag: 2.4 });
-    this.decals.add(2, x, z, 0.85 + hop * 0.08, 0.24, 0, 0);
-    if (hop < 2) this.lights.flash('bolt', x, 1.25, z, hop === 0 ? 18 : 11, 0.2);
+    for (let i = 0; i < n; i++) this.spark(x + rnd(-0.15, 0.15), y + rnd(-0.25, 0.25), z + rnd(-0.15, 0.15), { vx: rnd(-3.6, 3.6), vy: rnd(0.2, 3.6), vz: rnd(-3.6, 3.6), life: rnd(0.15, 0.34), size: rnd(0.07, 0.18), color: [0.72, 0.7, 1.75], colorEnd: [0.22, 0.24, 0.95], grav: -3.0, drag: 2.4 });
+    this.decals.add(2, x, z, 0.85 + hop * 0.08, 0.24, 0, 0.12);
+    // a vertical jagged strike drops from the sky onto the anchor (and again on restrike)
+    if (this.zaps.length >= 10) this.zaps.shift();
+    this.zaps.push({ x, z, age: 0, life: 0.24, seed: Math.random() * 10, power: hop === 0 ? 0.85 : 0.78 });
+    if (hop < 2) this.lights.flash('bolt', x, 1.25, z, hop === 0 ? 20 : 12, 0.22);
     void castId;
   }
   boltRestrike(x, z) {
-    for (let i = 0; i < 4; i++) this.spark(x + rnd(-0.2, 0.2), rnd(0.8, 1.5), z + rnd(-0.2, 0.2), { vx: rnd(-2.6, 2.6), vy: rnd(0.3, 2.6), vz: rnd(-2.6, 2.6), life: rnd(0.12, 0.28), size: rnd(0.07, 0.16), color: [0.62, 0.82, 1.5], colorEnd: [0.16, 0.3, 0.95], grav: -2.5 });
-    this.lights.flash('bolt', x, 1.2, z, 15, 0.16);
+    for (let i = 0; i < 5; i++) this.spark(x + rnd(-0.2, 0.2), rnd(0.8, 1.5), z + rnd(-0.2, 0.2), { vx: rnd(-2.6, 2.6), vy: rnd(0.3, 2.6), vz: rnd(-2.6, 2.6), life: rnd(0.12, 0.28), size: rnd(0.07, 0.16), color: [0.72, 0.7, 1.75], colorEnd: [0.22, 0.24, 0.95], grav: -2.5 });
+    if (this.zaps.length >= 10) this.zaps.shift();
+    this.zaps.push({ x, z, age: 0, life: 0.3, seed: Math.random() * 10, power: 1.15 });
+    this.lights.flash('bolt', x, 1.2, z, 17, 0.18);
   }
 
   reaction(type, x, z, nx = 0, nz = 1, bonus = 0) {
@@ -617,7 +637,7 @@ void main(){ vec2 p = vUv * 2.0 - 1.0; float r = length(p); float a = exp(-r * r
       void bonus;
     } else { // Superconduct: ringing blue-white cold burst
       this.decals.add(2, x, z, 3.0, 0.48, 0, 0.0);
-      this.decals.add(1, x, z, 2.3, 4.8, Math.random() * 10, 0);
+      this.decals.add(1, x, z, 2.3, 3.4, Math.random() * 10, 0);
       this.shards.burst(x, 0.9, z, nx, nz, 16, 1.15);
       this.spikes.spawn(x, z, 8, 1.0);
       for (let i = 0; i < 26; i++) { const a = Math.random() * TAU, sp = rnd(1.8, 7.2); this.spark(x, rnd(0.3, 1.6), z, { vx: Math.cos(a) * sp, vy: rnd(0.4, 4.8), vz: Math.sin(a) * sp, life: rnd(0.3, 0.75), size: rnd(0.1, 0.26), color: Math.random() < 0.35 ? [0.9, 0.75, 1.7] : [0.55, 1.0, 1.65], colorEnd: [0.16, 0.36, 0.95], grav: -3.4, drag: 1.7 }); }
@@ -836,6 +856,7 @@ void main(){ vec2 p = vUv * 2.0 - 1.0; float r = length(p); float a = exp(-r * r
     }
     // pickup motes are static sparkles drawn as points on the ground in main via decals? add here none.
     // update pooled systems
+    for (let i = this.zaps.length - 1; i >= 0; i--) { const z = this.zaps[i]; z.age += dt; if (z.age >= z.life) this.zaps.splice(i, 1); }
     this.glow.update(dt); this.smoke.update(dt); this.flames.update(dt, time, cam); this.decals.update(dt); this.shards.update(dt); this.spikes.update(dt); this.lights.update(dt, time);
     this._renderChains(snap, time);
     this.ribbons.end();
@@ -920,6 +941,40 @@ void main(){ vec2 p = vUv * 2.0 - 1.0; float r = length(p); float a = exp(-r * r
           }
           ax = bx; az = bz;
         }
+      }
+    }
+    // vertical sky-strike zaps: jagged columns of violet corona, blue mid and white core
+    if (this.zaps.length) {
+      const rx = this.right.x, rz = this.right.z;
+      for (const z of this.zaps) {
+        const env = smooth(clamp(z.age / 0.02, 0, 1)) * (1 - smooth(clamp((z.age - 0.06) / Math.max(0.05, z.life - 0.06), 0, 1)));
+        if (env <= 0.01) continue;
+        const flick = 0.72 + 0.28 * Math.sin(time * 64 + z.seed * 11.3);
+        const e = env * flick * z.power / 0.85;
+        const SEG = 9, yTop = 6.4, yBot = 0.3;
+        const pts = [];
+        const lean = (hash(z.seed + 1.7) - 0.5) * 0.5;
+        for (let k = 0; k <= SEG; k++) {
+          const t = k / SEG;
+          const taper = Math.sin(Math.pow(t, 0.8) * Math.PI);
+          const j = (hash(z.seed + k * 3.9) - 0.5) * 2 * taper;
+          const off = j * 0.52 + lean * (1 - t);
+          const y = lerp(yTop, yBot, t) + (k > 0 && k < SEG ? (hash(z.seed + k * 6.1) - 0.5) * 0.22 : 0);
+          pts.push([z.x + rx * off, y, z.z + rz * off]);
+        }
+        const ribbon = (width, r, g, b) => {
+          for (let k = 0; k < SEG; k++) {
+            const p0 = pts[k], p1 = pts[k + 1];
+            const t0 = k / SEG, t1 = (k + 1) / SEG;
+            const w0 = width * (0.5 + 0.75 * Math.pow(t0, 0.7)) * (0.72 + 0.5 * Math.sin(t0 * Math.PI));
+            const w1 = width * (0.5 + 0.75 * Math.pow(t1, 0.7)) * (0.72 + 0.5 * Math.sin(t1 * Math.PI));
+            rb.quad([p0[0] - rx * w0, p0[1], p0[2] - rz * w0], [p0[0] + rx * w0, p0[1], p0[2] + rz * w0], [p1[0] + rx * w1, p1[1], p1[2] + rz * w1], [p1[0] - rx * w1, p1[1], p1[2] - rz * w1], r, g, b);
+          }
+        };
+        // slimmer than the first pass so the column reads as lightning without hiding the target it struck
+        ribbon(0.5, 0.26 * e, 0.17 * e, 0.9 * e);
+        ribbon(0.22, 0.42 * e, 0.52 * e, 1.6 * e);
+        ribbon(0.07, 1.4 * e, 1.4 * e, 1.8 * e);
       }
     }
     void time;

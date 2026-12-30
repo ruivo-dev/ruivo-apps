@@ -666,6 +666,7 @@ kbd {
   scrollbar-color: rgba(255, 243, 216, 0.25) transparent;
 }
 
+.title-copy > * { flex-shrink: 0; }
 .title-copy {
   width: min(700px, 55vw);
   min-height: 100%;
@@ -696,11 +697,11 @@ kbd {
 
 .title-word {
   position: relative;
-  margin: clamp(14px, 2.4vh, 24px) 0 clamp(12px, 1.8vh, 18px) -0.045em;
+  margin: clamp(14px, 2.4vh, 24px) 0 clamp(20px, 2.6vh, 28px) -0.045em;
   font-family: var(--serif);
   font-weight: 400;
   font-size: clamp(5.4rem, 12.2vw, 11rem);
-  line-height: 0.8;
+  line-height: 0.95;
   letter-spacing: -0.035em;
   color: var(--cream);
   text-shadow: 0 12px 70px rgba(255, 130, 80, 0.18);
@@ -793,7 +794,7 @@ kbd {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   max-width: 720px;
-  margin-top: clamp(28px, 5vh, 54px);
+  margin-top: clamp(22px, 3.8vh, 44px);
   border-top: 1px solid var(--line);
 }
 .how li {
@@ -1029,6 +1030,7 @@ kbd {
 
 .mode-tabs {
   display: inline-grid;
+  flex: none;
   grid-template-columns: repeat(3, auto);
   align-self: flex-start;
   margin-top: clamp(14px, 2.2vh, 20px);
@@ -1043,8 +1045,10 @@ kbd {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 1px;
-  padding: 8px 15px 7px;
+  justify-content: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: 10px 16px 9px;
   border: 0;
   border-left: 1px solid var(--line);
   background: transparent;
@@ -1059,14 +1063,16 @@ kbd {
   font-size: 12.5px;
   font-weight: 700;
   letter-spacing: 0.01em;
-  line-height: 1.25;
+  line-height: 1.35;
+  padding-bottom: 1px;
 }
 .mode-tab small {
   font-family: var(--mono);
   font-size: 8.5px;
   font-weight: 500;
   letter-spacing: 0.06em;
-  line-height: 1.35;
+  line-height: 1.5;
+  padding-bottom: 1px;
   text-transform: uppercase;
   color: var(--faint);
 }
@@ -1780,7 +1786,7 @@ kbd {
   .title-word { margin: 10px 0 8px -0.04em; font-size: clamp(4.2rem, 20vw, 7.4rem); }
   .title-actions { margin-top: 14px; gap: 10px 16px; }
   .mode-tabs { width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 13px; }
-  .mode-tab { padding: 7px 8px 6px; align-items: center; text-align: center; }
+  .mode-tab { padding: 9px 8px 8px; align-items: center; text-align: center; }
   .mode-tab span { font-size: 11.5px; }
   .mode-tab small { font-size: 8px; }
   .title-mode-note { display: none; }
@@ -1855,7 +1861,7 @@ kbd {
   .title-word { font-size: clamp(3.1rem, 14vh, 4.6rem); margin: 6px 0 5px -0.04em; }
   .lede { font-size: 0.8rem; line-height: 1.4; }
   .mode-tabs { margin-top: 8px; width: auto; grid-template-columns: repeat(3, auto); }
-  .mode-tab { padding: 5px 10px 4px; align-items: flex-start; text-align: left; }
+  .mode-tab { padding: 7px 10px 6px; align-items: flex-start; text-align: left; }
   .mode-tab span { font-size: 10.5px; }
   .mode-tab small { font-size: 7.5px; }
   .title-mode-note { display: none; }
@@ -1938,7 +1944,7 @@ kbd {
   .title-word { margin: 4px 0 3px -0.04em; font-size: clamp(2.6rem, 13vh, 4rem); }
   .lede { font-size: 0.76rem; line-height: 1.34; max-width: 62ch; }
   .mode-tabs { margin-top: 6px; }
-  .mode-tab { padding: 4px 9px 3px; }
+  .mode-tab { padding: 6px 9px 5px; }
   .mode-tab span { font-size: 10px; }
   .title-actions { margin-top: 6px; gap: 6px 12px; }
   .btn { min-height: 44px; padding: 0 13px; font-size: 11.5px; }

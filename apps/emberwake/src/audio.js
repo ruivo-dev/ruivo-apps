@@ -12,6 +12,9 @@ export class EmberAudio {
     this.muted = false;
     this.volume = 0.58;
     this._last = new Map();
+    this.music = null;
+    this._intensityLevel = 0;
+    this._intensityLow = false;
   }
 
   init() {
@@ -38,6 +41,8 @@ export class EmberAudio {
       }
       this.noiseBuffer = buf;
       this._startAmbient();
+      this._startMusic();
+      this._intensitySet = false; // let the next host update apply the current intensity to the fresh graph
       this.resume();
     } catch (e) { this.ctx = null; }
   }
@@ -78,6 +83,137 @@ export class EmberAudio {
     const lfo = c.createOscillator(); const lg = c.createGain(); lfo.frequency.value = 0.085; lg.gain.value = 0.09;
     lfo.connect(lg).connect(ag.gain); lfo.start();
     air.connect(af).connect(ag).connect(bus); air.start();
+  }
+
+  // ---- adaptive score: a calm bell bed, a combat pulse layer and a boss brass/choir layer,
+  // all scheduled with a lookahead clock and crossfaded by gain. A low-health tremolo sits underneath.
+  _startMusic() {
+    if (this.music || !this.ctx) return;
+    const c = this.ctx;
+    const layer = (v) => { const g = c.createGain(); g.gain.value = v; g.connect(this.master); return g; };
+    const m = this.music = {
+      calm: layer(0.55), pulse: layer(0), boss: layer(0), tension: layer(this._intensityLow ? 0.85 : 0),
+      level: this._intensityLevel | 0, step: 0, next: c.currentTime + 0.16, timer: 0,
+    };
+    // low-health tremolo: a detuned fifth pulsing at ~6 Hz under the mix
+    try {
+      const o1 = c.createOscillator(); o1.type = 'triangle'; o1.frequency.value = 164.81;
+      const o2 = c.createOscillator(); o2.type = 'sawtooth'; o2.frequency.value = 166.2;
+      const o2g = c.createGain(); o2g.gain.value = 0.45;
+      const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 480; f.Q.value = 1.4;
+      const amp = c.createGain(); amp.gain.value = 0.05;
+      const lfo = c.createOscillator(); lfo.frequency.value = 6.2;
+      const lfoG = c.createGain(); lfoG.gain.value = 0.04;
+      lfo.connect(lfoG).connect(amp.gain); lfo.start();
+      o1.connect(f); o2.connect(o2g).connect(f); f.connect(amp).connect(m.tension);
+      o1.start(); o2.start();
+    } catch (e) { /* ignore */ }
+    const calmNotes = [NOTE.c * 2, NOTE.g * 2, NOTE.eb * 2, NOTE.a * 2, NOTE.g * 2, NOTE.e * 2, NOTE.c * 2, NOTE.b];
+    const schedule = (t, step) => {
+      const lvl = m.level;
+      // calm bed: soft high bells on every quarter
+      if (step % 2 === 0) {
+        const f = calmNotes[(step >> 1) % calmNotes.length] * 2;
+        this._note('sine', f, 0.6, 0.026, t, 0.03, m.calm);
+        if (step % 8 === 0) this._note('triangle', f * 0.5, 0.95, 0.032, t, 0.05, m.calm);
+      }
+      if (lvl >= 1) {
+        // combat pulse: kick on the beat, hats off the beat, a muted string chug
+        const beat = step % 8;
+        if (beat === 0 || beat === 4) this._kick(t, 0.2, m.pulse);
+        if (beat === 2 || beat === 6) this._kick(t, 0.12, m.pulse);
+        if (beat % 2 === 1) this._hat(t, 0.06, m.pulse);
+        if (beat === 3 || beat === 7) this._tick(t, 0.045, m.pulse);
+        if (step % 4 === 0) this._note('sawtooth', NOTE.c * 2, 0.22, 0.03, t, 0.01, m.pulse, 760);
+        if (step % 32 === 30) this._note('triangle', NOTE.c * 0.5, 0.2, 0.08, t, 0.006, m.pulse);
+      }
+      if (lvl >= 2) {
+        // boss: low brass stab + choir swell on every bar, 16th drive on the offbeats
+        if (step % 8 === 0) {
+          for (const [f, g] of [[NOTE.c, 0.065], [NOTE.eb, 0.046], [NOTE.g, 0.042]]) this._note('sawtooth', f, 0.95, g, t, 0.06, m.boss, 520);
+          this._note('sine', NOTE.c * 4, 1.3, 0.032, t, 0.15, m.boss);
+          this._note('sine', NOTE.g * 4, 1.1, 0.026, t + 0.02, 0.18, m.boss);
+        }
+        if (step % 4 === 2) this._note('triangle', NOTE.b * 2, 0.42, 0.028, t, 0.02, m.boss);
+        if (step % 2 === 1) this._hat(t, 0.042, m.boss);
+      }
+    };
+    m.timer = setInterval(() => {
+      if (!this.ctx) return;
+      try {
+        const now = this.ctx.currentTime;
+        if (m.next < now - 0.5) m.next = now + 0.08; // recover after the tab was throttled
+        while (m.next < now + 0.12) {
+          const bpm = m.level >= 2 ? 126 : 106;
+          schedule(m.next, m.step);
+          m.next += 30 / bpm; // eighth note
+          m.step = (m.step + 1) % 64;
+        }
+      } catch (e) { /* ignore */ }
+    }, 25);
+  }
+
+  /** Musical intensity: 0 calm, 1 combat, 2 boss; `low` adds the low-health tremolo. */
+  setIntensity(level, opts = {}) {
+    const lv = Math.max(0, Math.min(2, level | 0));
+    const low = !!opts.low;
+    // called every frame from the host loop: only touch the audio graph when the state actually changes
+    if (lv === this._intensityLevel && low === this._intensityLow && this._intensitySet) return;
+    this._intensitySet = true;
+    this._intensityLevel = lv; this._intensityLow = low;
+    if (!this.ctx) return;
+    if (!this.music) this._startMusic();
+    const m = this.music; if (!m) return;
+    m.level = lv;
+    const t = this.ctx.currentTime;
+    // cancel any pending ramp before scheduling the next one so targets do not pile up in the timeline
+    for (const [g, v, tau] of [[m.pulse.gain, lv >= 1 ? (lv >= 2 ? 0.72 : 0.85) : 0, 0.22], [m.boss.gain, lv >= 2 ? 0.85 : 0, 0.22], [m.calm.gain, lv >= 1 ? 0.32 : 0.55, 0.4], [m.tension.gain, low ? 0.85 : 0, 0.35]]) {
+      try { g.cancelScheduledValues(t); g.setTargetAtTime(v, t, tau); } catch (e) { /* ignore */ }
+    }
+  }
+
+  _note(type, freq, dur, gain, when, attack = 0.02, dest = null, cutoff = 0) {
+    try {
+      const c = this.ctx; if (!c) return;
+      const o = c.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, when);
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), when + attack);
+      g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+      let node = o;
+      if (cutoff > 0) {
+        const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(cutoff, when); f.Q.value = 0.7;
+        o.connect(f); node = f;
+      }
+      node.connect(g).connect(dest || this.master);
+      o.start(when); o.stop(when + dur + 0.05);
+    } catch (e) { /* ignore */ }
+  }
+  _kick(when, gain, dest) {
+    try {
+      const c = this.ctx; if (!c) return;
+      const o = c.createOscillator(); const g = c.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(96, when); o.frequency.exponentialRampToValueAtTime(42, when + 0.16);
+      g.gain.setValueAtTime(Math.max(0.0002, gain), when); g.gain.exponentialRampToValueAtTime(0.0001, when + 0.24);
+      o.connect(g).connect(dest || this.master); o.start(when); o.stop(when + 0.3);
+    } catch (e) { /* ignore */ }
+  }
+  _hat(when, gain, dest) {
+    this._drum(when, gain, 6800, 'highpass', 0.05, 0.06, dest);
+  }
+  _tick(when, gain, dest) {
+    this._drum(when, gain, 2400, 'bandpass', 5.5, 0.07, dest);
+  }
+  _drum(when, gain, freq, type, q, dur, dest) {
+    try {
+      const c = this.ctx; if (!c || !this.noiseBuffer) return;
+      const src = c.createBufferSource(); src.buffer = this.noiseBuffer;
+      const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+      const g = c.createGain();
+      g.gain.setValueAtTime(Math.max(0.0002, gain), when); g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+      src.connect(f).connect(g).connect(dest || this.master);
+      src.start(when, Math.random() * 0.6); src.stop(when + dur + 0.03);
+    } catch (e) { /* ignore */ }
   }
 
   _tone(type, f0, f1, dur, gain, when = 0, attack = 0.006) {

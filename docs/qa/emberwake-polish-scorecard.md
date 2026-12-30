@@ -61,9 +61,41 @@ one court recoloured; braziers clip to white; no adaptive music or barks. Some a
 code-fixable (telegraph opacity at boss scale, HUD nits, more arena geometry); the rest
 needs content and art volume (bosses, arenas, music, hero variants).
 
+## Round 4 (after flinch/strafe, spell identity, per-act arenas, boss dress, adaptive score)
+
+| Area | Round 3 → Round 4 | What changed |
+|---|---|---|
+| 1 Hero animation & movement | 8.0 → **8.5** | Hit flinch on the authored hero (root recoil, spine/chest/head snap, braced lead leg, guard drop), strafe aim (hips and chest turn toward the aim while the legs keep the travel direction), heel-to-toe foot roll. Judge: readable, distinct poses; still held below 9 by the light hub guard and timing that stills cannot show. |
+| 2 Combat feel & clarity | 7.0 → **8.0** | Spell identity triptych (Frost cyan ring + spikes + mist, Ember amber pillar + smoke, Chain Lightning violet sky ribbons + white core), reaction callouts as bordered pills that merge and wipe nearby numbers, player damage pinned to the hero's shoulder, plain numbers offset beyond the target, wide boss lanes rendered as rails. Judge: the three named items are fixed; dense brawls still pile a few numbers. |
+| 3 Enemy & boss design | 8.0 → **8.5** | Boss chambers gain rune obelisks, twin pulsing rune rings and per-boss tinted bars; wide boss attacks stay readable around the hero. Roster itself unchanged (3 bosses, 5 archetypes, one court shape). |
+| 4 Visual art direction & readability | 8.5 → **9.0** | Per-act architecture (Act I moat / broken piers; Act II hex inlay + nested ice arches; Act III gear ring + molten channels), per-act floor sigils, pillar heights and camera yaw/distance; braziers clamped amber instead of clipping white. Judge: "settles the old objection". |
+| 5 HUD / UI / UX | 8.5 → 8.5 | Story interlude is an opaque card over a dark blurred backdrop with the HUD hidden; touch stick gains arrows and an active glow; live numeric FPS badge. Held by the mobile act title / kills-row collision and low-contrast cooldown numerals. |
+| 6 Audio | 7.5 → **8.0** | Lookahead-scheduled adaptive score: calm bell bed, combat pulse, boss brass + choir layers crossfaded by fight state, low-health tremolo. Judge: unverified by ear, gap addressed on paper. |
+| 7 Performance | 8.5 → 8.5 | Isolated render cost at 1920×1200 is 3.2 ms median (structures + dress add 0.5–0.9 ms). Judge held because one QA frame caught the badge at 33 FPS during the Vowbreak burst (capture-time host load; the test host was running at load average 20–100 during the round). |
+| 8 Content & progression | 8.0 → 8.0 | No new bosses, enemies, boons or progression this round. |
+| 9 Overall polish / first impression | 8.0 → **8.5** | "Looks intentional everywhere"; held from 9 by remaining combat-text clutter and the thin boss roster. |
+| **Average** | 8.0 → **8.4** | No area regressed. |
+
+Judge's blunt verdict on what still keeps it from 10 (round 4): combat-text piles in
+dense fights, the Chain Lightning column covering its target, thin enemy HP bars, one
+arena footprint and camera idiom, mobile banner/grid nits, no spatial audio or barks,
+no voice/cinematic direction, and thin content volume (three bosses, one weapon, one
+arena layout per act, six boon picks). Roughly half are code-fixable; the rest is
+content and art volume (more bosses, arenas, hero variants, barks).
+
+After the round-4 review, and before shipping 0.5.0, the code-fixable nits were
+tightened once more: the Warden cone keeps ≥ 0.62 brightness with a fuller fill,
+damage-number caps dropped to 12 (9 on touch) with a 0.36 s merge window, the lightning
+ribbons are slimmer so they occlude less, cooldown discs are opaque with a gold rim
+and 16 px numerals, and the touch act banner is smaller and shifted off the kills row.
+These were not re-judged.
+
 ## Evidence
 
-- Before/after idle and run sheets, act dressing, boss framing and mobile HUD:
+- Round-4 plates (spells triptych, telegraphs sheet, arena acts, boss dress, combat text,
+  hero strafe and flinch sequences, story overlay) and full-res frames:
+  `art-review/polish/round4/` (untracked review material).
+- Earlier before/after idle and run sheets, act dressing, boss framing and mobile HUD:
   `art-review/polish/` (untracked review material).
 - QA screenshots: `qa-shots/emberwake-*.png` (26, regenerated on the shipped commit).
 - Automated checks: `node scripts/emberwake-qa.mjs` (46/46).
