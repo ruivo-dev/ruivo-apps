@@ -1,0 +1,435 @@
+namespace kagami
+
+priv fn soft_aim_player(mut w: World, max_range: f32) -> bool {
+    let p = w.player
+    let base = std.f32.atan2(p.aim_y, p.aim_x)
+    let (ux, uy, found) = auto_aim_dir(w, p.x, p.y, max_range, base, 4.0)
+    if found {
+        let p2 = w.player
+        p2.aim_x = ux
+        p2.aim_y = uy
+        p2.face = if ux < -0.01 { -1.0 } else if ux > 0.01 { 1.0 } else { p2.face }
+        w.player = p2
+        true
+    } else {
+        false
+    }
+}
+
+priv fn cast_skill(mut w: World, slot: u32) -> bool {
+    if slot >= 3 { return false }
+    let p0 = w.player
+    if p0.state == PS_DEAD { return false }
+    let id_i = p0.skill_ids[slot]
+    if id_i < 0 { return false }
+    let id = id_i.to_u32()
+    if id >= 15 { return false }
+    let lv = skill_lv(w, id)
+    if lv == 0 { return false }
+    if p0.skill_cds[slot] > 0.0 { return false }
+    let lvf = lv.to_f32()
+    let mul = 1.0 + 0.25 * (lvf - 1.0)
+    let flow = 1.0 - 0.08 * skill_lv(w, SK_FLOW_STATE).to_f32()
+    let cd = skill_base_cd(id) * (1.0 - 0.12 * (lvf - 1.0)) * flow
+
+    let p1 = w.player
+    p1.skill_cds[slot] = cd
+    p1.state = PS_CAST
+    p1.state_t = 0.0
+    p1.state_dur = 0.14
+    p1.atk_kind = AK_SKILL
+    p1.atk_t = 0.0
+    p1.atk_dur = 0.14
+    p1.atk_active = 0
+    p1.cast_skill_id = id.to_i32()
+    p1.cast_skill_t = 0.22
+    p1.charge_t = 0.0
+    p1.charge_held = 0
+    p1.attack_held_heavy = 0
+    p1.hit_mask = 0
+    p1.hit_boss = 0
+    w.player = p1
+    w.events |= EV_SKILL_CAST
+    spawn_fx(mut w, FX_CAST_RING, p1.x, p1.y, 0.0, 0.0, 0.32, 46.0 + 4.0 * (lvf - 1.0), 0.0, 6.0, 0.0)
+    w.zoom = maxf(w.zoom, 0.08)
+
+    let _ = soft_aim_player(mut w, 280.0)
+    let p = w.player
+    let px = p.x
+    let py = p.y
+    let ax = p.aim_x
+    let ay = p.aim_y
+
+    if id == SK_PETAL_STORM {
+        let rr = 104.0 + 6.0 * (lvf - 1.0)
+        spawn_fx(mut w, FX_PETAL_NOVA, px, py, 0.0, 0.0, 0.5, rr, 0.0, 0.0, 0.0)
+        fx_ring(mut w, FX_SHOCK_RING, px, py, rr, 0.0, 0.35)
+        fx_flash(mut w, 245.0, 176.0, 195.0, 0.15)
+        area_hit_targets(mut w, px, py, rr, 26.0 * mul, 2.0, 200.0, DF_SKILL, 5.0)
+        if skill_has(w, SK_TEMPEST_BLOOM) {
+            let _ = heal_player(mut w, 1.0)
+        }
+        w.shake = maxf(w.shake, 0.5)
+    } else if id == SK_CHAIN_DRAW {
+        let len = 200.0 + 14.0 * (lvf - 1.0)
+        let halfw = 18.0 + 2.0 * (lvf - 1.0)
+        let ex = px + ax * len
+        let ey = py + ay * len
+        spawn_fx(mut w, FX_CHAIN_BEAM, px, py, ex, ey, 0.38, 0.0, 0.0, 4.0, 0.0)
+        let want = 70.0 + 10.0 * (lvf - 1.0)
+        for i: u64 in 0..MAX_ENEMIES {
+            let e = w.enemies[i]
+            if e.active != 0 && e.hp > 0.0 {
+                if seg_dist(e.x, e.y, px, py, ex, ey) <= halfw + e.r {
+                    let _ = damage_enemy(mut w, i, 18.0 * mul, 1.0, 0.0, ax, ay, DF_SKILL | DF_NO_KNOCK, 5.0)
+                    let e2 = w.enemies[i]
+                    if e2.active != 0 {
+                        let dx = e2.x - px
+                        let dy = e2.y - py
+                        let d = maxf(0.001, std.f32.sqrt(dx * dx + dy * dy))
+                        if d > want {
+                            let nx = clamp_floor_x(px + dx / d * want, e2.r)
+                            let ny = clamp_floor_y(py + dy / d * want, e2.r)
+                            w.enemies[i].x = nx
+                            w.enemies[i].y = ny
+                        }
+                        fx_hit_spark(mut w, e2.x, e2.y - 22.0, 10.0, 4.0)
+                    }
+                }
+            }
+        }
+        let b = w.boss
+        if b.present != 0 && b.state != BS_DEAD && b.state != BS_PHASE {
+            if seg_dist(b.x, b.y, px, py, ex, ey) <= halfw + b.r {
+                let _ = damage_boss(mut w, 18.0 * mul, 1.0, 0.0, ax, ay, DF_SKILL | DF_NO_KNOCK, 5.0)
+            }
+        }
+    } else if id == SK_MIRROR_IMAGE {
+        let len = 120.0
+        let nx = clamp_floor_x(px + ax * len, PLAYER_R)
+        let ny = clamp_floor_y(py + ay * len, PLAYER_R)
+        let p2 = w.player
+        p2.x = nx
+        p2.y = ny
+        p2.vx = 0.0
+        p2.vy = 0.0
+        p2.inv = maxf(p2.inv, 0.18)
+        w.player = p2
+        spawn_fx(mut w, FX_BLINK, nx, ny, ax, ay, 0.28, 0.0, 0.0, 4.0, 0.0)
+        spawn_fx(mut w, FX_MIRROR_BURST, nx, ny, 0.0, 0.0, 0.34, 46.0 + 6.0 * (lvf - 1.0), 0.0, 4.0, 0.0)
+        fx_slash_arc(mut w, px, py, ax, ay, len, 0.7, 4.0)
+        fx_slash_arc(mut w, nx, ny, -ax, -ay, 78.0, 0.9, 4.0)
+        let rr = 78.0
+        for i: u64 in 0..MAX_ENEMIES {
+            let e = w.enemies[i]
+            if e.active != 0 && e.hp > 0.0 && seg_dist(e.x, e.y, px, py, nx, ny) <= rr + e.r {
+                let _ = damage_enemy(mut w, i, 15.0 * mul, 1.0, 90.0, ax, ay, DF_SKILL, 4.0)
+                let _ = damage_enemy(mut w, i, 15.0 * mul, 1.0, 160.0, ax, ay, DF_SKILL, 4.0)
+                spawn_fx(mut w, FX_MIRROR_BURST, e.x, e.y, 0.0, 0.0, 0.24, 38.0, 0.0, 4.0, 0.0)
+            }
+        }
+        let b = w.boss
+        if b.present != 0 && b.state != BS_DEAD && b.state != BS_PHASE && seg_dist(b.x, b.y, px, py, nx, ny) <= rr + b.r {
+            let _ = damage_boss(mut w, 15.0 * mul, 1.0, 90.0, ax, ay, DF_SKILL, 4.0)
+            let _ = damage_boss(mut w, 15.0 * mul, 1.0, 160.0, ax, ay, DF_SKILL, 4.0)
+        }
+    } else if id == SK_GLASS_BELL {
+        let rr = 110.0
+        spawn_fx(mut w, FX_BELL_TOLL, px, py, 0.0, 0.0, 0.45, rr, 0.0, 2.0, 0.0)
+        fx_ring(mut w, FX_SHOCK_RING, px, py, rr, 2.0, 0.35)
+        fx_flash(mut w, 246.0, 196.0, 83.0, 0.16)
+        for i: u64 in 0..MAX_ENEMIES {
+            let e = w.enemies[i]
+            if e.active != 0 && e.hp > 0.0 && dist(e.x, e.y, px, py) <= rr + e.r {
+                let _ = damage_enemy(mut w, i, 8.0 * mul, 0.0, 120.0, ax, ay, DF_SKILL, 4.0)
+                let e2 = w.enemies[i]
+                if e2.active != 0 {
+                    stagger_enemy(mut w, i, 1.8, true)
+                }
+            }
+        }
+        let b = w.boss
+        if b.present != 0 && b.state != BS_DEAD && b.state != BS_PHASE && dist(b.x, b.y, px, py) <= rr + b.r {
+            let _ = damage_boss(mut w, 8.0 * mul, 0.0, 60.0, ax, ay, DF_SKILL, 4.0)
+            let b2 = w.boss
+            if b2.present != 0 && b2.state != BS_DEAD && b2.state != BS_PHASE {
+                let b3 = w.boss
+                b3.poise -= 40.0
+                b3.poise_idle_t = 1.5
+                if b3.poise <= 0.0 {
+                    b3.poise = 0.0
+                    w.boss = b3
+                    boss_break(mut w, 1.0)
+                } else {
+                    w.boss = b3
+                }
+            }
+        }
+        w.shake = maxf(w.shake, 0.55)
+    } else if id == SK_FOXFIRE_STEP {
+        let dmg = 4.0 + 2.0 * lvf
+        add_zone(mut w, ZK_FOXFIRE, px, py, 34.0, 3.0, 0.45, 0, dmg, 0.0, 0.0, 1, 0.0)
+        spawn_fx(mut w, FX_FOXFIRE_BURST, px, py, 0.0, 0.0, 0.36, 34.0, 0.0, 3.0, 0.0)
+        fx_ring(mut w, FX_GOLD_RING, px, py, 48.0, 3.0, 0.3)
+        if p.state == PS_DASH {
+            w.player.foxfire_t = 0.0
+        } else {
+            w.player.foxfire_t = 3.0
+        }
+    } else if id == SK_INK_TIDE {
+        add_projectile(mut w, 0, PK_TIDE, px + ax * 26.0, py + ay * 26.0, ax * 360.0, ay * 360.0, 22.0, 22.0 * mul, 99, 0.5, 1.0, 80.0, 2.0, 1, 0, 4.0)
+        spawn_fx(mut w, FX_INK_SPLASH, px + ax * 24.0, py + ay * 18.0, 0.0, 0.0, 0.36, 36.0, 0.0, 4.0, 0.0)
+        w.shake = maxf(w.shake, 0.35)
+    } else if id == SK_PLUM_RAIN {
+        let xs: [f32; 5] = [0.0, 0.0, 0.0, 0.0, 0.0]
+        let ys: [f32; 5] = [0.0, 0.0, 0.0, 0.0, 0.0]
+        let mask: u64 = 0
+        let found: u64 = 0
+        for k: u64 in 0..5 {
+            let (pid, tx, ty, _tr, _dd) = nearest_target_index(w, px, py, 9999.0, mask)
+            if pid != 255 {
+                if pid < 32 { mask |= 1u64 << pid } else { mask |= 1u64 << 32 }
+                xs[k] = tx
+                ys[k] = ty
+                found += 1
+            } else {
+                let ang = k.to_f32() * 1.2566 + rng_range(mut w, -0.3, 0.3)
+                let dd = rng_range(mut w, 62.0, 112.0)
+                xs[k] = clampf(px + std.f32.cos(ang) * dd, FLOOR_X0 + 20.0, FLOOR_X1 - 20.0)
+                ys[k] = clampf(py + std.f32.sin(ang) * dd * 0.72, FLOOR_Y0 + 10.0, FLOOR_Y1 - 10.0)
+            }
+        }
+        let _ = found
+        for k: u64 in 0..5 {
+            spawn_telegraph(mut w, TS_CIRCLE, xs[k], ys[k], 0.0, 0.0, 34.0, 0.0, ST_PETAL, 0.35, 0, 2, 0, 0.0)
+            add_delayed(mut w, DK_PLUM, xs[k], ys[k], 34.0, 0.0, 0.35, 14.0 * mul, 1.0, 0.0, 0.0, 0.0, 0)
+        }
+    } else if id == SK_SAKURA_GUARD {
+        let p2 = w.player
+        p2.shield = 2 + (lv - 1)
+        p2.shield_t = 4.2
+        p2.inv = maxf(p2.inv, 0.2)
+        w.player = p2
+        spawn_fx(mut w, FX_PETAL_NOVA, px, py, 0.0, 0.0, 0.4, 52.0, 0.0, 0.0, 0.0)
+        fx_ring(mut w, FX_SHOCK_RING, px, py, 52.0, 0.0, 0.35)
+        spawn_text(mut w, TX_CALLOUT, px, py - 68.0, TXT_SHIELD_UP, 1.0, 0.8)
+    } else if id == SK_FOX_SWAP {
+        let (tid, tx, ty, tr, td) = nearest_target_index(w, px, py, 220.0, 0)
+        let dx = ax
+        let dy = ay
+        let travel = 130.0
+        if tid != 255 {
+            let vx = tx - px
+            let vy = ty - py
+            let d = maxf(0.001, std.f32.sqrt(vx * vx + vy * vy))
+            dx = vx / d
+            dy = vy / d
+            travel = clampf(d - tr - 12.0, 16.0, 130.0)
+        }
+        let nx = clamp_floor_x(px + dx * travel, PLAYER_R)
+        let ny = clamp_floor_y(py + dy * travel, PLAYER_R)
+        let p2 = w.player
+        p2.x = nx
+        p2.y = ny
+        p2.vx = 0.0
+        p2.vy = 0.0
+        p2.inv = maxf(p2.inv, 0.25)
+        p2.aim_x = dx
+        p2.aim_y = dy
+        p2.face = if dx < -0.01 { -1.0 } else if dx > 0.01 { 1.0 } else { p2.face }
+        w.player = p2
+        let zdmg = 5.0 + 2.0 * lvf
+        add_zone(mut w, ZK_FOXFIRE, px, py, 30.0, 3.0, 0.45, 0, zdmg, 0.0, 0.0, 1, 0.0)
+        add_zone(mut w, ZK_FOXFIRE, nx, ny, 30.0, 3.0, 0.45, 0, zdmg, 0.0, 0.0, 1, 0.0)
+        spawn_fx(mut w, FX_FOXFIRE_BURST, px, py, 0.0, 0.0, 0.34, 30.0, 0.0, 3.0, 0.0)
+        spawn_fx(mut w, FX_FOXFIRE_BURST, nx, ny, 0.0, 0.0, 0.34, 30.0, 0.0, 3.0, 0.0)
+        spawn_fx(mut w, FX_BLINK, nx, ny, dx, dy, 0.28, 0.0, 0.0, 3.0, 0.0)
+        let _ = td
+    } else if id == SK_LOTUS_BLOOM {
+        let tx = clampf(px + ax * 46.0, FLOOR_X0 + 12.0, FLOOR_X1 - 12.0)
+        let ty = clampf(py + ay * 46.0, FLOOR_Y0 + 8.0, FLOOR_Y1 - 8.0)
+        spawn_telegraph(mut w, TS_CIRCLE, tx, ty, 0.0, 0.0, 64.0, 0.0, ST_PETAL, 0.7, 0, 2, 0, 0.0)
+        spawn_fx(mut w, FX_CAST_RING, tx, ty, 0.0, 0.0, 0.5, 64.0, 0.0, 0.0, 0.0)
+        add_delayed(mut w, DK_LOTUS, tx, ty, 64.0, 0.0, 0.7, 24.0 * mul, 2.0, 0.0, 0.0, 0.0, 0)
+    } else if id == SK_BLADE_FLURRY {
+        let base = std.f32.atan2(ay, ax)
+        for i: u64 in 0..3 {
+            let off = (i.to_f32() - 1.0) * 0.22
+            let ang = base + off
+            let cx = std.f32.cos(ang)
+            let cy = std.f32.sin(ang)
+            add_projectile(mut w, 0, PK_MIRROR_BLADE, px + cx * 22.0, py + cy * 22.0, cx * 430.0, cy * 430.0, 10.0, 14.0 * mul, 2, 0.7, 1.0, 80.0, 0.0, 1, 0, 4.0)
+        }
+        spawn_fx(mut w, FX_MIRROR_BURST, px + ax * 34.0, py + ay * 34.0, 0.0, 0.0, 0.26, 36.0, 0.0, 4.0, 0.0)
+        fx_slash_arc(mut w, px, py, ax, ay, 78.0, 1.1, 4.0)
+        w.shake = maxf(w.shake, 0.35)
+    } else if id == SK_THUNDER_SEAL {
+        let xs: [f32; 3] = [0.0, 0.0, 0.0]
+        let ys: [f32; 3] = [0.0, 0.0, 0.0]
+        let mask: u64 = 0
+        let found: u64 = 0
+        for k: u64 in 0..3 {
+            let (pid, tx, ty, _tr, _dd) = nearest_target_index(w, px, py, 180.0, mask)
+            if pid != 255 {
+                if pid < 32 { mask |= 1u64 << pid } else { mask |= 1u64 << 32 }
+                xs[k] = tx
+                ys[k] = ty
+                found += 1
+            }
+        }
+        if found == 0 {
+            xs[0] = clampf(px + ax * 110.0, FLOOR_X0 + 20.0, FLOOR_X1 - 20.0)
+            ys[0] = clampf(py + ay * 80.0, FLOOR_Y0 + 12.0, FLOOR_Y1 - 8.0)
+            found = 1
+        }
+        let has_storm = skill_has(w, SK_STORM_SEAL)
+        for k: u64 in 0..found {
+            spawn_telegraph(mut w, TS_CIRCLE, xs[k], ys[k], 0.0, 0.0, 46.0, 0.0, ST_PETAL, 0.35, 0, 2, 0, 0.0)
+            add_delayed(mut w, DK_THUNDER, xs[k], ys[k], 46.0, 0.0, 0.35, 20.0 * mul, 1.0, 0.0, 0.0, 0.0, 0)
+            if has_storm {
+                spawn_telegraph(mut w, TS_CIRCLE, xs[k], ys[k], 0.0, 0.0, 46.0, 0.0, ST_PETAL, 0.59, 0, 2, 0, 0.0)
+                add_delayed(mut w, DK_THUNDER2, xs[k], ys[k], 46.0, 0.0, 0.59, 9.0 * mul, 1.0, 0.0, 0.0, 0.0, 0)
+            }
+        }
+        w.shake = maxf(w.shake, 0.4)
+    } else if id == SK_STAR_NEEDLE {
+        let base = std.f32.atan2(ay, ax)
+        for i: u64 in 0..3 {
+            let off = (i.to_f32() - 1.0) * 0.10
+            let ang = base + off
+            let cx = std.f32.cos(ang)
+            let cy = std.f32.sin(ang)
+            add_projectile(mut w, 0, PK_NEEDLE, px + cx * 22.0, py + cy * 22.0, cx * 520.0, cy * 520.0, 7.0, 12.0 * mul, 3, 0.8, 1.0, 60.0, 0.0, 1, 0, 4.0)
+        }
+        fx_slash_arc(mut w, px, py, ax, ay, 70.0, 0.7, 4.0)
+        spawn_fx(mut w, FX_MIRROR_BURST, px + ax * 26.0, py + ay * 26.0, 0.0, 0.0, 0.24, 28.0, 0.0, 4.0, 0.0)
+    } else if id == SK_CINDER_FAN {
+        let base = std.f32.atan2(ay, ax)
+        for i: u64 in 0..5 {
+            let off = (i.to_f32() - 2.0) * 0.18
+            let ang = base + off
+            let cx = std.f32.cos(ang)
+            let cy = std.f32.sin(ang)
+            add_projectile(mut w, 0, PK_CINDER, px + cx * 18.0, py + cy * 18.0, cx * 300.0, cy * 300.0, 9.0, 10.0 * mul, 1, 0.8, 1.0, 70.0, 1.5, 1, 0, 3.0)
+        }
+        spawn_fx(mut w, FX_FOXFIRE_BURST, px + ax * 22.0, py + ay * 22.0, 0.0, 0.0, 0.32, 30.0, 0.0, 3.0, 0.0)
+        w.shake = maxf(w.shake, 0.35)
+    } else if id == SK_MIRROR_BULWARK {
+        let p2 = w.player
+        p2.shield += 1
+        p2.shield_t = maxf(p2.shield_t, 1.5)
+        w.player = p2
+        spawn_fx(mut w, FX_MIRROR_BURST, px, py, 0.0, 0.0, 0.38, 82.0, 0.0, 4.0, 0.0)
+        fx_ring(mut w, FX_SHOCK_RING, px, py, 82.0, 4.0, 0.32)
+        area_hit_targets(mut w, px, py, 82.0, 14.0 * mul, 1.0, 280.0, DF_SKILL, 4.0)
+        w.shake = maxf(w.shake, 0.5)
+    }
+
+    // Mirror Barrage duo: every art cast also fires a bonus blade.
+    if skill_has(w, SK_MIRROR_BARRAGE) {
+        let p3 = w.player
+        add_projectile(mut w, 0, PK_MIRROR_BLADE, p3.x + ax * 26.0, p3.y + ay * 26.0, ax * 430.0, ay * 430.0, 10.0, 10.0, 1, 0.6, 1.0, 80.0, 0.0, 1, 0, 4.0)
+    }
+    add_bloom(mut w, 4.0)
+    true
+}
+
+// ── Delayed effects ─────────────────────────────────────────────────────────
+
+priv fn update_delayed(mut w: World, dt: f32) {
+    for i: u64 in 0..MAX_DELAYED {
+        let dd = w.delayed[i]
+        if dd.active == 0 { continue }
+        let nt = dd.t + dt
+        if nt < 0.0 {
+            w.delayed[i].t = nt
+            continue
+        }
+        w.delayed[i].t = nt
+        if dd.kind == DK_LOTUS {
+            if nt >= dd.dur {
+                w.delayed[i].active = 0
+                area_hit_targets(mut w, dd.x, dd.y, dd.r, dd.dmg, dd.poise, 120.0, DF_SKILL, 5.0)
+                spawn_fx(mut w, FX_LOTUS_BURST, dd.x, dd.y, 0.0, 0.0, 0.44, dd.r, 0.0, 0.0, 0.0)
+                spawn_fx(mut w, FX_PETAL_NOVA, dd.x, dd.y, 0.0, 0.0, 0.42, dd.r, 0.0, 0.0, 0.0)
+                fx_ring(mut w, FX_SHOCK_RING, dd.x, dd.y, dd.r, 0.0, 0.32)
+                w.shake = maxf(w.shake, 0.5)
+            }
+        } else if dd.kind == DK_PLUM {
+            if nt >= dd.dur {
+                w.delayed[i].active = 0
+                area_hit_targets(mut w, dd.x, dd.y, dd.r, dd.dmg, dd.poise, 60.0, DF_SKILL, 4.0)
+                spawn_fx(mut w, FX_PETAL_NOVA, dd.x, dd.y, 0.0, 0.0, 0.38, dd.r, 0.0, 0.0, 0.0)
+                fx_ring(mut w, FX_SHOCK_RING, dd.x, dd.y, dd.r, 0.0, 0.28)
+            }
+        } else if dd.kind == DK_THUNDER || dd.kind == DK_THUNDER2 {
+            if nt >= dd.dur {
+                w.delayed[i].active = 0
+                let bloom_g = if dd.kind == DK_THUNDER { 4.0 } else { 2.0 }
+                area_hit_targets(mut w, dd.x, dd.y, dd.r, dd.dmg, dd.poise, if dd.kind == DK_THUNDER { 100.0 } else { 70.0 }, DF_SKILL, bloom_g)
+                spawn_fx(mut w, FX_THUNDER, dd.x, dd.y, 0.0, 0.0, 0.36, dd.r, 0.0, 2.0, 0.0)
+                fx_ring(mut w, FX_GOLD_RING, dd.x, dd.y, dd.r, 2.0, 0.26)
+                fx_hit_spark(mut w, dd.x, dd.y - 8.0, 14.0, 2.0)
+                w.shake = maxf(w.shake, if dd.kind == DK_THUNDER { 0.55 } else { 0.35 })
+            }
+        } else if dd.kind == DK_FOXFIRE {
+            if nt >= dd.dur {
+                w.delayed[i].active = 0
+                add_zone(mut w, ZK_FOXFIRE, dd.x, dd.y, dd.r, dd.poise, dd.a, 0, dd.dmg, 0.0, 0.0, 1, 0.0)
+                spawn_fx(mut w, FX_FOXFIRE_BURST, dd.x, dd.y, 0.0, 0.0, 0.32, dd.r, 0.0, 3.0, 0.0)
+            }
+        } else if dd.kind == DK_RING {
+            if nt >= dd.dur {
+                w.delayed[i].active = 0
+            } else {
+                let k = clampf(nt / dd.dur, 0.0, 1.0)
+                let cur_r = dd.r * k
+                let p = w.player
+                let d = dist(p.x, p.y, dd.x, dd.y)
+                if dd.target == 0 && std.f32.abs(cur_r - d) <= 13.0 + PLAYER_R * 0.5 {
+                    let res = hit_player(mut w, dd.dmg, dd.x, dd.y, false, 0, 0)
+                    if res != 0 {
+                        w.delayed[i].target = 1
+                        fx_ring(mut w, FX_SHOCK_RING, p.x, p.y, 36.0, 1.0, 0.25)
+                    }
+                }
+            }
+        } else if dd.kind == DK_ELITE_SLAM {
+            if nt >= dd.dur {
+                w.delayed[i].active = 0
+                let ti = dd.target
+                if ti < 32 && w.enemies[ti.to_u64()].active != 0 {
+                    let p = w.player
+                    let tx = clampf(p.x, FLOOR_X0 + 16.0, FLOOR_X1 - 16.0)
+                    let ty = clampf(p.y, FLOOR_Y0 + 8.0, FLOOR_Y1 - 8.0)
+                    let windup = dd.poise
+                    spawn_telegraph(mut w, TS_CIRCLE, tx, ty, 0.0, 0.0, dd.r, 0.0, ST_RED, windup, 3, 0, ti, 0.0)
+                    add_delayed(mut w, DK_ENEMY_CIRCLE, tx, ty, dd.r, 0.0, windup, dd.dmg, 0.0, 0.0, 0.0, 0.0, 0)
+                }
+            }
+        } else if dd.kind == DK_SPAWN_CIRCLE {
+            if nt >= dd.dur {
+                w.delayed[i].active = 0
+                let windup = dd.poise
+                spawn_telegraph(mut w, TS_CIRCLE, dd.x, dd.y, 0.0, 0.0, dd.r, 0.0, dd.a.to_u32(), windup, dd.b.to_u32(), 1, 0, 0.0)
+                add_delayed(mut w, DK_ENEMY_CIRCLE, dd.x, dd.y, dd.r, 0.0, windup, dd.dmg, 0.0, 0.0, 0.0, 0.0, 0)
+            }
+        } else if dd.kind == DK_ENEMY_CIRCLE {
+            if nt >= dd.dur {
+                w.delayed[i].active = 0
+                let p = w.player
+                if dist(p.x, p.y, dd.x, dd.y) <= dd.r + 4.0 {
+                    let _ = hit_player(mut w, dd.dmg, dd.x, dd.y, false, 0, 0)
+                }
+                spawn_fx(mut w, FX_INK_SPLASH, dd.x, dd.y, 0.0, 0.0, 0.32, dd.r, 0.0, 4.0, 0.0)
+                fx_ring(mut w, FX_SHOCK_RING, dd.x, dd.y, dd.r, 1.0, 0.28)
+                w.shake = maxf(w.shake, 0.3)
+            }
+        } else if dd.kind == DK_WAVE {
+            if nt >= dd.dur {
+                w.delayed[i].active = 0
+                add_projectile(mut w, 1, dd.target, dd.x, dd.y, dd.a, dd.b, dd.r, dd.dmg, 1, dd.c, 0.0, 0.0, 0.0, 0, 0, 0.0)
+            }
+        }
+    }
+}

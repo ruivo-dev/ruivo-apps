@@ -1,0 +1,1101 @@
+namespace kagami
+
+priv fn clamp_player(mut w: World) {
+    w.player.x = clamp_floor_x(w.player.x, PLAYER_R)
+    w.player.y = clamp_floor_y(w.player.y, PLAYER_R)
+}
+
+priv fn separate_player(mut w: World) {
+    let p = w.player
+    if p.state == PS_DASH || p.state == PS_FLIP || p.state == PS_DEAD { return }
+    let px = p.x
+    let py = p.y
+    for i: u64 in 0..MAX_ENEMIES {
+        let e = w.enemies[i]
+        if e.active != 0 && e.state != ES_RISE {
+            let dx = px - e.x
+            let dy = (py - e.y) * 1.3
+            let d = std.f32.sqrt(dx * dx + dy * dy)
+            let min = PLAYER_R + e.r - 2.0
+            if d < min && d > 0.01 {
+                let push = (min - d) * 0.18
+                px += dx / d * push
+                py += dy / d * push / 1.3
+            }
+        }
+    }
+    let b = w.boss
+    if b.present != 0 && b.state != BS_DEAD {
+        let dx = px - b.x
+        let dy = (py - b.y) * 1.3
+        let d = std.f32.sqrt(dx * dx + dy * dy)
+        let min = PLAYER_R + b.r - 2.0
+        if d < min && d > 0.01 {
+            let push = (min - d) * 0.30
+            px += dx / d * push
+            py += dy / d * push / 1.3
+        }
+    }
+    w.player.x = clamp_floor_x(px, PLAYER_R)
+    w.player.y = clamp_floor_y(py, PLAYER_R)
+}
+
+priv fn attack_range_mul(w: World, kind: u32) -> f32 {
+    let r = reach_mul(w) * weapon_reach_mul(w)
+    if kind == AK_CLEAVE {
+        r *= 1.0 + 0.06 * skill_lv(w, SK_CLEAVE_MASTERY).to_f32()
+    }
+    r
+}
+
+priv fn start_attack_kind(mut w: World, kind: u32, dirx: f32, diry: f32, can_riposte: bool) -> bool {
+    let def = atk_def_w(w, kind)
+    if def.dur <= 0.0 { return false }
+    let d = std.f32.sqrt(dirx * dirx + diry * diry)
+    let ux = if d > 0.001 { dirx / d } else { w.player.aim_x }
+    let uy = if d > 0.001 { diry / d } else { w.player.aim_y }
+    let p = w.player
+    p.aim_x = ux
+    p.aim_y = uy
+    if ux < -0.01 { p.face = -1.0 } else if ux > 0.01 { p.face = 1.0 }
+    p.state = PS_ATTACK
+    p.state_t = 0.0
+    p.state_dur = def.dur
+    p.atk_kind = kind
+    p.atk_t = 0.0
+    p.atk_dur = def.dur
+    p.atk_act0 = def.act0
+    p.atk_act1 = def.act1
+    p.atk_active = 0
+    p.atk_aim_x = ux
+    p.atk_aim_y = uy
+    p.hit_mask = 0
+    p.hit_boss = 0
+    p.atk_dir_fx = 0
+    p.atk_crit = 0
+    p.atk_riposte = 0
+    p.atk_lunge_done = 0.0
+    p.cleave_repeat = 0
+    p.charge_t = 0.0
+    p.charge_held = 0
+    p.attack_held_heavy = 0
+    p.vx = 0.0
+    p.vy = 0.0
+    if can_riposte && p.riposte_t > 0.0 {
+        p.atk_riposte = 1
+        p.atk_crit = 1
+        p.riposte_t = 0.0
+    }
+    if kind == AK_LIGHT1 {
+        p.chain_step = 1
+        p.combo_t = 0.72
+    } else if kind == AK_LIGHT2 {
+        p.chain_step = 2
+        p.combo_t = 0.72
+    } else if kind == AK_LIGHT3 {
+        p.chain_step = 0
+        p.combo_t = 0.72
+    } else {
+        p.chain_step = 0
+        p.combo_t = 0.0
+    }
+    if kind == AK_CLEAVE {
+        p.cleave_repeat_t = 0.42
+    }
+    w.player = p
+    true
+}
+
+priv fn start_dash(mut w: World, dirx: f32, diry: f32) -> bool {
+    let p0 = w.player
+    if p0.dash_charges < 1 || p0.state == PS_DEAD || p0.state == PS_HURT { return false }
+    let d = std.f32.sqrt(dirx * dirx + diry * diry)
+    let ux = if d > 0.001 { dirx / d } else { p0.aim_x }
+    let uy = if d > 0.001 { diry / d } else { p0.aim_y }
+    let p = w.player
+    p.dash_dir_x = ux
+    p.dash_dir_y = uy
+    p.last_dash_x = ux
+    p.last_dash_y = uy
+    p.aim_x = ux
+    p.aim_y = uy
+    if ux < -0.01 { p.face = -1.0 } else if ux > 0.01 { p.face = 1.0 }
+    p.dash_charges -= 1
+    if p.dash_recharge_t <= 0.0 {
+        p.dash_recharge_t = dash_recharge_of(w)
+    }
+    p.state = PS_DASH
+    p.state_t = 0.0
+    p.state_dur = 0.15
+    p.dash_t = 0.0
+    p.atk_kind = AK_DASH
+    p.atk_t = 0.0
+    p.atk_dur = 0.15
+    p.atk_active = 0
+    p.atk_dir_fx = 0
+    p.atk_riposte = 0
+    p.atk_crit = 0
+    p.hit_mask = 0
+    p.hit_boss = 0
+    p.perfect_dodged = 0
+    p.dash_atk_buf = 0.0
+    p.post_dash_t = 0.0
+    p.charge_t = 0.0
+    p.charge_held = 0
+    p.cast_skill_id = -1
+    p.vx = 0.0
+    p.vy = 0.0
+    let do_fox = p.foxfire_t > 0.0
+    let fox_lv = skill_lv(w, SK_FOXFIRE_STEP).to_f32()
+    let fx_x = p.x
+    let fx_y = p.y
+    if do_fox { p.foxfire_t = 0.0 }
+    w.player = p
+    if do_fox {
+        add_zone(mut w, ZK_FOXFIRE, fx_x, fx_y, 34.0, 3.0, 0.45, 0, 4.0 + 2.0 * fox_lv, 0.0, 0.0, 1, 0.0)
+        spawn_fx(mut w, FX_FOXFIRE_BURST, fx_x, fx_y, 0.0, 0.0, 0.3, 34.0, 0.0, 3.0, 0.0)
+    }
+    spawn_fx(mut w, FX_DASH_PUFF, fx_x, fx_y, -ux, -uy, 0.3, 0.0, 0.0, 4.0, 0.0)
+    w.events |= EV_DASH
+    w.zoom = maxf(w.zoom, 0.06)
+    true
+}
+
+priv fn start_parry(mut w: World) -> bool {
+    let p = w.player
+    if p.parry_cd > 0.0 || p.state == PS_DEAD { return false }
+    p.state = PS_PARRY
+    p.state_t = 0.0
+    p.state_dur = 0.28
+    p.parry_t = 0.0
+    p.parry_cd = 0.44
+    p.atk_kind = AK_PARRY
+    p.atk_t = 0.0
+    p.atk_dur = 0.28
+    p.atk_active = 0
+    p.buf_parry = 0.0
+    p.vx = 0.0
+    p.vy = 0.0
+    w.player = p
+    true
+}
+
+priv fn start_flip(mut w: World) -> bool {
+    let p = w.player
+    if p.flip_cd > 0.0 || p.state == PS_DEAD { return false }
+    p.form = if p.form == 0 { 1 } else { 0 }
+    p.flip_cd = 1.0
+    p.flip_t = 0.12
+    p.state = PS_FLIP
+    p.state_t = 0.0
+    p.state_dur = 0.12
+    p.atk_kind = AK_FLIP
+    p.atk_t = 0.0
+    p.atk_dur = 0.12
+    p.atk_active = 0
+    p.buf_flip = 0.0
+    let form = p.form
+    let px = p.x
+    let py = p.y
+    w.player = p
+    w.events |= EV_FORM_SWAP
+    let col = if form == 1 { 3.0 } else { 0.0 }
+    spawn_fx(mut w, FX_CAST_RING, px, py, 0.0, 0.0, 0.26, 48.0, 0.0, col, 0.0)
+    fx_ring(mut w, FX_SHOCK_RING, px, py, 40.0, col, 0.24)
+    // Round 15b: Flip Burst boon — the form swap itself is a petal nova.
+    if skill_has(w, SK_FLIP_BURST) {
+        let fl = clamp_u32(skill_lv(w, SK_FLIP_BURST), 0, 2).to_f32()
+        spawn_fx(mut w, FX_PETAL_NOVA, px, py, 0.0, 0.0, 0.34, 58.0, 0.0, 0.0, 0.0)
+        fx_ring(mut w, FX_SHOCK_RING, px, py, 56.0, 0.0, 0.24)
+        area_hit_targets(mut w, px, py, 58.0, 14.0 + 6.0 * (fl - 1.0), 1.5, 150.0, DF_SKILL, 3.0)
+        add_bloom(mut w, 8.0)
+    }
+    w.zoom = maxf(w.zoom, 0.06)
+    true
+}
+
+// Patron verb boons — Dash slot: petal burst (KIKU) or bell toll (WIDOW)
+// when a dash finishes.
+priv fn verb_dash_burst(mut w: World, x: f32, y: f32) {
+    if skill_has(w, SK_PETAL_STEP) {
+        spawn_fx(mut w, FX_PETAL_NOVA, x, y, 0.0, 0.0, 0.34, 52.0, 0.0, 0.0, 0.0)
+        fx_ring(mut w, FX_SHOCK_RING, x, y, 50.0, 0.0, 0.26)
+        area_hit_targets(mut w, x, y, 52.0, 12.0, 1.5, 140.0, DF_SKILL, 3.0)
+    }
+    if skill_has(w, SK_BELL_STEP) {
+        spawn_fx(mut w, FX_BELL_TOLL, x, y, 0.0, 0.0, 0.36, 56.0, 0.0, 2.0, 0.0)
+        fx_ring(mut w, FX_SHOCK_RING, x, y, 54.0, 2.0, 0.26)
+        area_hit_targets(mut w, x, y, 58.0, 8.0, 4.0, 220.0, DF_SKILL, 3.0)
+    }
+}
+
+priv fn basic_cast(mut w: World) -> bool {
+    let p0 = w.player
+    if p0.cast_cd > 0.0 || p0.state == PS_DEAD { return false }
+    let p = w.player
+    p.cast_cd = 1.0 * w.cast_cd_mul * (if w.weapon == 1 { 0.9 } else { 1.0 })
+    p.buf_cast = 0.0
+    w.player = p
+    let _ = soft_aim_player(mut w, 260.0)
+    let p2 = w.player
+    let ax = p2.aim_x
+    let ay = p2.aim_y
+    let ink = p2.form == 1
+    let pierce = if ink { 2 } else { 1 }
+    let auxc = if ink { 3.0 } else { 0.0 }
+    let aux1: f32 = if ink { 1.0 } else { 0.0 }
+    if skill_has(w, SK_PETAL_CAST) {
+        // KIKU verb: three petal blades in a fan (9 dmg each).
+        for i: u64 in 0..3 {
+            let off = (i.to_f32() - 1.0) * 0.22
+            let cs = std.f32.cos(off)
+            let sn = std.f32.sin(off)
+            let dx = ax * cs - ay * sn
+            let dy = ax * sn + ay * cs
+            add_projectile(mut w, 0, PK_BLADE, p2.x + dx * 24.0, p2.y + dy * 24.0, dx * 430.0, dy * 430.0, 10.0, 9.0, pierce, 0.78, 1.0, 80.0, 0.0, 0, 0, aux1)
+        }
+    } else if skill_has(w, SK_TWIN_CAST) {
+        // MIRROR verb: two narrow piercing mirror blades (15 dmg, +1 pierce).
+        for i: u64 in 0..2 {
+            let off = (i.to_f32() - 0.5) * 0.15
+            let cs = std.f32.cos(off)
+            let sn = std.f32.sin(off)
+            let dx = ax * cs - ay * sn
+            let dy = ax * sn + ay * cs
+            add_projectile(mut w, 0, PK_MIRROR_BLADE, p2.x + dx * 24.0, p2.y + dy * 24.0, dx * 450.0, dy * 450.0, 11.0, 15.0, pierce + 1, 0.82, 1.0, 90.0, 0.0, 0, 0, aux1)
+        }
+    } else if skill_has(w, SK_BELL_CAST) {
+        // WIDOW verb: one heavy piercing bell wave (26 dmg).
+        add_projectile(mut w, 0, PK_BELL_WAVE, p2.x + ax * 24.0, p2.y + ay * 24.0, ax * 350.0, ay * 350.0, 15.0, 26.0, 3, 1.0, 2.0, 140.0, 0.0, 0, 0, 0.0)
+        spawn_fx(mut w, FX_BELL_TOLL, p2.x, p2.y, 0.0, 0.0, 0.3, 40.0, 0.0, 2.0, 0.0)
+    } else {
+        add_projectile(mut w, 0, PK_BLADE, p2.x + ax * 24.0, p2.y + ay * 24.0, ax * 430.0, ay * 430.0, 12.0, 16.0, pierce, 0.82, 1.0, 90.0, 0.0, 0, 0, auxc)
+    }
+    w.events |= EV_CAST
+    spawn_fx(mut w, FX_CAST_RING, p2.x, p2.y, 0.0, 0.0, 0.2, 28.0, 0.0, auxc, 0.0)
+    let p3 = w.player
+    if p3.state == PS_IDLE || p3.state == PS_FLIP || p3.state == PS_CAST {
+        p3.state = PS_CAST
+        p3.state_t = 0.0
+        p3.state_dur = 0.12
+        p3.atk_kind = AK_CAST
+        p3.atk_t = 0.0
+        p3.atk_dur = 0.12
+        p3.atk_active = 0
+    }
+    w.player = p3
+    w.zoom = maxf(w.zoom, 0.03)
+    true
+}
+
+// Resolve melee cone hits for the current swing (hit masks prevent repeats).
+priv fn resolve_attack_hits(mut w: World, def: AtkDef) {
+    let kind = w.player.atk_kind
+    let range_v = def.range * attack_range_mul(w, kind)
+    let base_ang = std.f32.atan2(w.player.atk_aim_y, w.player.atk_aim_x)
+    let flags: u32 = 0
+    if def.light_chain != 0 { flags |= DF_LIGHT }
+    if def.heavy != 0 { flags |= DF_HEAVY }
+    if def.cleave != 0 { flags |= DF_CLEAVE }
+    if def.dash_atk != 0 { flags |= DF_DASH }
+    if w.player.atk_riposte != 0 { flags |= DF_CRIT }
+    let poise = def.poise * weapon_poise_mul(w, kind)
+    let atk_dmg = if kind == AK_CLEAVE && w.player.cleave_repeat != 0 { def.dmg * 0.80 } else { def.dmg }
+    let kb = def.kb
+    let px = w.player.x
+    let py = w.player.y
+    let aim_x = w.player.atk_aim_x
+    let aim_y = w.player.atk_aim_y
+    for i: u64 in 0..MAX_ENEMIES {
+        let e = w.enemies[i]
+        if e.active != 0 && e.hp > 0.0 && (w.player.hit_mask & (1u64 << i)) == 0 {
+            let dx = e.x - px
+            let dy = e.y - py
+            let d = std.f32.sqrt(dx * dx + dy * dy)
+            if d - e.r <= range_v {
+                let ang_ok = if d < 0.001 { true } else { std.f32.abs(angle_diff(std.f32.atan2(dy, dx), base_ang)) <= def.arc * 0.5 + 0.06 }
+                if ang_ok {
+                    w.player.hit_mask |= (1u64 << i)
+                    let ux = if d > 0.001 { dx / d } else { aim_x }
+                    let uy = if d > 0.001 { dy / d } else { aim_y }
+                    let _ = damage_enemy(mut w, i, atk_dmg, poise, kb, ux, uy, flags, 0.0)
+                }
+            }
+        }
+    }
+    let b = w.boss
+    if b.present != 0 && b.state != BS_DEAD && b.state != BS_PHASE && w.player.hit_boss == 0 {
+        let dx = b.x - px
+        let dy = b.y - py
+        let d = std.f32.sqrt(dx * dx + dy * dy)
+        if d - b.r <= range_v {
+            let ang_ok = if d < 0.001 { true } else { std.f32.abs(angle_diff(std.f32.atan2(dy, dx), base_ang)) <= def.arc * 0.5 + 0.06 }
+            if ang_ok {
+                w.player.hit_boss = 1
+                let ux = if d > 0.001 { dx / d } else { aim_x }
+                let uy = if d > 0.001 { dy / d } else { aim_y }
+                let _ = damage_boss(mut w, atk_dmg, poise, kb, ux, uy, flags, 0.0)
+            }
+        }
+    }
+}
+
+priv fn attack_start_fx(mut w: World, kind: u32, def: AtkDef) {
+    let p = w.player
+    let range_v = def.range * attack_range_mul(w, kind)
+    let color: f32 = if p.form == 1 { 3.0 } else { 0.0 }
+    let heavy = def.heavy != 0
+    // aux encodes weapon (bits 2-3: 0 katana, 1 tessen, 2 odachi), finisher
+    // (bit 1: L3) and heavy (bit 0) so the sheet FX layer can vary per weapon.
+    let auxv: f32 = (if heavy { 1.0 } else { 0.0 }) + (if kind == AK_LIGHT3 { 2.0 } else { 0.0 }) + p.weapon.to_f32() * 4.0 + (if kind == AK_LIGHT2 { 8.0 } else { 0.0 }) + (if kind == AK_DASHATK { 16.0 } else { 0.0 })
+    if kind == AK_CLEAVE {
+        let ring_col: f32 = if p.form == 1 { 3.0 } else if p.weapon == 1 { 4.0 } else if p.weapon == 2 { 2.0 } else { 1.0 }
+        spawn_fx(mut w, FX_SLASH_ARC, p.x, p.y, p.atk_aim_x, p.atk_aim_y, 0.24, range_v, def.arc, if p.form == 1 { 3.0 } else { ring_col }, (if heavy { 1.0 } else { 0.0 }) + w.player.weapon.to_f32() * 4.0)
+        spawn_fx(mut w, FX_SLASH_RING, p.x, p.y, 0.0, 0.0, 0.24, range_v * 0.72, 0.0, ring_col, 0.0)
+    } else {
+        spawn_fx(mut w, FX_SLASH_ARC, p.x, p.y, p.atk_aim_x, p.atk_aim_y, if kind == AK_DASHATK { 0.22 } else if heavy { 0.2 } else { 0.17 }, range_v, def.arc, color, auxv)
+    }
+    if kind == AK_LIGHT3 && skill_has(w, SK_TWIN_FANG) {
+        let lv = skill_lv(w, SK_TWIN_FANG).to_f32()
+        let dmg = 10.0 + 5.0 * (lv - 1.0)
+        add_projectile(mut w, 0, PK_BLADE, p.x + p.atk_aim_x * 30.0, p.y + p.atk_aim_y * 30.0, p.atk_aim_x * 430.0, p.atk_aim_y * 430.0, 18.0, dmg, 99, 0.45, 1.0, 90.0, 0.0, 1, 0, 0.0)
+    }
+    if kind == AK_LIGHT3 && w.weapon == 1 {
+        let p2 = w.player
+        if p2.dash_charges < p2.dash_max {
+            p2.dash_charges += 1
+            if p2.dash_charges >= p2.dash_max { p2.dash_recharge_t = 0.0 }
+            w.player = p2
+        }
+    }
+    // Patron verb boons — Attack slot.
+    let aux1: f32 = if p.form == 1 { 1.0 } else { 0.0 }
+    if kind == AK_LIGHT1 || kind == AK_LIGHT2 || kind == AK_LIGHT3 {
+        if skill_has(w, SK_PETAL_EDGE) {
+            add_projectile(mut w, 0, PK_LOTUS_SEED, p.x + p.atk_aim_x * 26.0, p.y + p.atk_aim_y * 26.0, p.atk_aim_x * 460.0, p.atk_aim_y * 460.0, 8.0, 7.0, 1, 0.44, 0.5, 60.0, 0.0, 0, 0, 0.0)
+        }
+        if kind == AK_LIGHT3 && skill_has(w, SK_BELL_EDGE) {
+            spawn_fx(mut w, FX_BELL_TOLL, p.x, p.y, 0.0, 0.0, 0.38, 64.0, 0.0, 2.0, 0.0)
+            fx_ring(mut w, FX_SHOCK_RING, p.x, p.y, 60.0, 2.0, 0.3)
+            area_hit_targets(mut w, p.x, p.y, 64.0, 14.0, 3.0, 180.0, DF_SKILL, 4.0)
+        }
+    }
+    if kind == AK_HEAVY || kind == AK_CLEAVE {
+        if skill_has(w, SK_MIRROR_EDGE) {
+            add_projectile(mut w, 0, PK_MIRROR_BLADE, p.x + p.atk_aim_x * 28.0, p.y + p.atk_aim_y * 28.0, p.atk_aim_x * 520.0, p.atk_aim_y * 520.0, 12.0, 12.0, 3, 0.55, 1.5, 80.0, 0.0, 0, 0, aux1)
+        }
+    }
+    if kind == AK_DASHATK && skill_has(w, SK_MIRROR_STEP) {
+        add_projectile(mut w, 0, PK_MIRROR_BLADE, p.x + p.atk_aim_x * 28.0, p.y + p.atk_aim_y * 28.0, p.atk_aim_x * 560.0, p.atk_aim_y * 560.0, 13.0, 14.0, 4, 0.55, 1.5, 90.0, 0.0, 0, 0, aux1)
+        spawn_fx(mut w, FX_MIRROR_BURST, p.x, p.y, 0.0, 0.0, 0.26, 40.0, 0.0, 4.0, 0.0)
+    }
+}
+
+priv fn try_buffered_skills(mut w: World) -> bool {
+    for i: u64 in 0..3 {
+        if w.player.buf_skill[i] > 0.0 {
+            let sid = w.player.skill_ids[i]
+            if sid >= 0 {
+                let id = sid.to_u32()
+                if skill_lv(w, id) > 0 && w.player.skill_cds[i] <= 0.0 {
+                    w.player.buf_skill[i] = 0.0
+                    if cast_skill(mut w, i.to_u32()) { return true }
+                }
+            }
+        }
+    }
+    false
+}
+
+priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f32, dt: f32) {
+    if w.player.state == PS_DEAD {
+        w.player.dead_t += dt
+        w.player.state_t += dt
+        if w.player.dead_t >= 0.85 && w.scene != SCENE_DEAD {
+            w.scene = SCENE_DEAD
+        }
+        w.player.vx = 0.0
+        w.player.vy = 0.0
+        return
+    }
+
+    // ── Buffers & timers ────────────────────────────────────────────────────
+    let p = w.player
+    p.buf_light = maxf(0.0, p.buf_light - dt)
+    p.buf_heavy = maxf(0.0, p.buf_heavy - dt)
+    p.buf_dash = maxf(0.0, p.buf_dash - dt)
+    p.buf_parry = maxf(0.0, p.buf_parry - dt)
+    p.buf_cast = maxf(0.0, p.buf_cast - dt)
+    p.buf_flip = maxf(0.0, p.buf_flip - dt)
+    for i: u64 in 0..3 { p.buf_skill[i] = maxf(0.0, p.buf_skill[i] - dt) }
+    if (press & IN_LIGHT) != 0 { p.buf_light = 0.32 }
+    if (press & IN_HEAVY) != 0 { p.buf_heavy = 0.32 }
+    if (press & IN_DASH) != 0 { p.buf_dash = 0.32 }
+    if (press & IN_PARRY) != 0 { p.buf_parry = 0.32 }
+    if (press & IN_CAST) != 0 { p.buf_cast = 0.32 }
+    if (press & IN_FLIP) != 0 { p.buf_flip = 0.32 }
+    if (press & IN_SKILL1) != 0 { p.buf_skill[0] = 0.32 }
+    if (press & IN_SKILL2) != 0 { p.buf_skill[1] = 0.32 }
+    if (press & IN_SKILL3) != 0 { p.buf_skill[2] = 0.32 }
+
+    p.inv = maxf(0.0, p.inv - dt)
+    p.hurt_t = maxf(0.0, p.hurt_t - dt)
+    p.parry_cd = maxf(0.0, p.parry_cd - dt)
+    p.flip_cd = maxf(0.0, p.flip_cd - dt)
+    p.flip_t = maxf(0.0, p.flip_t - dt)
+    p.parry_success_t = maxf(0.0, p.parry_success_t - dt)
+    p.cast_cd = maxf(0.0, p.cast_cd - dt)
+    p.riposte_t = maxf(0.0, p.riposte_t - dt)
+    p.hit_flash = maxf(0.0, p.hit_flash - dt * 5.0)
+    p.perfect_dodge_t = maxf(0.0, p.perfect_dodge_t - dt)
+    p.post_dash_t = maxf(0.0, p.post_dash_t - dt)
+    p.cleave_repeat_t = maxf(0.0, p.cleave_repeat_t - dt)
+    p.magick_max = magick_max_of(w)
+    if p.magick > p.magick_max { p.magick = p.magick_max }
+    if p.magick < p.magick_max { p.magick = minf(p.magick_max, p.magick + magick_regen_of(w) * dt) }
+    p.sprinting = 0
+    if p.cast_skill_t > 0.0 {
+        p.cast_skill_t -= dt
+        if p.cast_skill_t <= 0.0 { p.cast_skill_id = -1 }
+    }
+    if p.shield_t > 0.0 {
+        p.shield_t -= dt
+        if p.shield_t <= 0.0 { p.shield_t = 0.0; p.shield = 0 }
+    }
+    if p.foxfire_t > 0.0 {
+        p.foxfire_t -= dt
+        if p.foxfire_t <= 0.0 { p.foxfire_t = 0.0 }
+    }
+    if p.bloom_t > 0.0 {
+        p.bloom_t -= dt
+        if p.bloom_t <= 0.0 { p.bloom_t = 0.0 }
+    }
+    if p.combo_t > 0.0 {
+        p.combo_t -= dt
+        if p.combo_t <= 0.0 { p.combo_t = 0.0; p.chain_step = 0 }
+    }
+    for i: u64 in 0..3 {
+        if p.skill_cds[i] > 0.0 { p.skill_cds[i] = maxf(0.0, p.skill_cds[i] - dt) }
+    }
+
+    // Dash charges / max
+    let dm = dash_max_of(w)
+    if dm > p.dash_max {
+        p.dash_charges += dm - p.dash_max
+    }
+    p.dash_max = dm
+    if p.dash_charges > dm { p.dash_charges = dm }
+    if p.dash_charges < p.dash_max {
+        if p.dash_recharge_t <= 0.0 { p.dash_recharge_t = dash_recharge_of(w) }
+        let rmul = if p.bloom_t > 0.0 { 1.3 } else { 1.0 }
+        p.dash_recharge_t -= dt * rmul
+        if p.dash_recharge_t <= 0.0 {
+            p.dash_recharge_t = 0.0
+            p.dash_charges += 1
+            if p.dash_charges < p.dash_max { p.dash_recharge_t = dash_recharge_of(w) }
+        }
+    } else {
+        p.dash_recharge_t = 0.0
+    }
+
+    // Moonrise auto-trigger
+    if p.bloom >= 100.0 && p.bloom_t <= 0.0 {
+        p.bloom = 0.0
+        p.bloom_t = 5.5 + 0.5 * clamp_u32(skill_lv(w, SK_MOON_SIPHON), 0, 3).to_f32()
+        w.player = p
+        w.events |= EV_MOONRISE
+        spawn_text(mut w, TX_CALLOUT, p.x, p.y - 86.0, TXT_MOONRISE, 2.0, 0.9)
+        spawn_fx(mut w, FX_MOONRISE, p.x, p.y, 0.0, 0.0, 0.55, 150.0, 0.0, 0.0, 0.0)
+        fx_ring(mut w, FX_SHOCK_RING, p.x, p.y, 150.0, 0.0, 0.5)
+        fx_flash(mut w, 255.0, 227.0, 234.0, 0.18)
+        w.slowmo = maxf(w.slowmo, 0.12)
+        w.zoom = maxf(w.zoom, 0.14)
+        if skill_has(w, SK_MOON_VOW) {
+            let _ = heal_player(mut w, 1.0)
+        }
+        p = w.player
+    }
+
+    // ── Movement input ──────────────────────────────────────────────────────
+    let dxb: f32 = (if (held & IN_RIGHT) != 0 { 1.0 } else { 0.0 }) - (if (held & IN_LEFT) != 0 { 1.0 } else { 0.0 })
+    let dyb: f32 = (if (held & IN_DOWN) != 0 { 1.0 } else { 0.0 }) - (if (held & IN_UP) != 0 { 1.0 } else { 0.0 })
+    let mx = dxb
+    let my = dyb
+    if std.f32.abs(mx) + std.f32.abs(my) < 0.01 {
+        if std.f32.abs(ax_in) + std.f32.abs(ay_in) > 0.05 {
+            mx = ax_in
+            my = ay_in
+        }
+    }
+    let mlen = std.f32.sqrt(mx * mx + my * my)
+    let moving = mlen > 0.05
+    let nx = if moving { mx / mlen } else { 0.0 }
+    let ny = if moving { my / mlen } else { 0.0 }
+    if moving {
+        // Aim/face follow movement while free; attack, dash, parry and
+        // hurt states keep their locked aim/facing.
+        if p.state == PS_IDLE || p.state == PS_FLIP || p.state == PS_CAST || p.state == PS_CHARGE {
+            p.aim_x = nx
+            p.aim_y = ny
+            if nx < -0.01 { p.face = -1.0 } else if nx > 0.01 { p.face = 1.0 }
+        }
+        p.moving = 1
+        p.run_t += dt
+    } else {
+        p.moving = 0
+        p.run_t = 0.0
+    }
+
+    // ── Global cancels: dash ────────────────────────────────────────────────
+    if p.buf_dash > 0.0 && p.dash_charges > 0 {
+        let can = false
+        if p.state == PS_IDLE || p.state == PS_FLIP || p.state == PS_CAST || p.state == PS_CHARGE {
+            can = true
+        } else if p.state == PS_ATTACK && p.atk_t >= 0.02 {
+            can = true
+        } else if p.state == PS_PARRY && p.parry_success_t <= 0.0 {
+            can = true
+        }
+        if can {
+            p.buf_dash = 0.0
+            w.player = p
+            let ddx = if moving { nx } else { p.aim_x }
+            let ddy = if moving { ny } else { p.aim_y }
+            let _ = start_dash(mut w, ddx, ddy)
+            clamp_player(mut w)
+            return
+        }
+    }
+
+    if p.bloom_t > 0.0 && p.bloom >= 100.0 {
+        // handled above when not moonrise
+    }
+    w.player = p
+
+    // ── State: DASH ─────────────────────────────────────────────────────────
+    if p.state == PS_DASH {
+        let q = w.player
+        let prog = clampf(q.state_t / 0.15, 0.0, 1.0)
+        let sp = 930.0 * (1.0 - 0.42 * prog)
+        q.x = clamp_floor_x(q.x + q.dash_dir_x * sp * dt, PLAYER_R)
+        q.y = clamp_floor_y(q.y + q.dash_dir_y * sp * dt, PLAYER_R)
+        q.dash_t += dt
+        q.state_t += dt
+        q.dash_atk_buf = maxf(0.0, q.dash_atk_buf - dt)
+        if q.buf_light > 0.0 || q.buf_heavy > 0.0 {
+            q.dash_atk_buf = 0.32
+            q.buf_light = 0.0
+            q.buf_heavy = 0.0
+        }
+        if q.state_t >= q.state_dur {
+            q.state = PS_IDLE
+            q.state_t = 0.0
+            q.state_dur = 0.0
+            q.atk_kind = AK_NONE
+            q.atk_t = 0.0
+            q.atk_dur = 0.0
+            q.atk_active = 0
+            q.post_dash_t = 0.16
+            if moving {
+                let sp2 = 264.0 * (if q.form == 0 { 1.08 } else { 1.0 }) * weapon_move_mul(w)
+                q.vx = nx * sp2
+                q.vy = ny * sp2
+            } else {
+                q.vx = 0.0
+                q.vy = 0.0
+            }
+            w.player = q
+            verb_dash_burst(mut w, q.x, q.y)
+            if q.dash_atk_buf > 0.0 {
+                q.dash_atk_buf = 0.0
+                let ddx = q.last_dash_x
+                let ddy = q.last_dash_y
+                if moving {
+                    ddx = nx
+                    ddy = ny
+                } else {
+                    let (ux, uy, found) = auto_aim_dir(w, q.x, q.y, 240.0, 0.0, 4.0)
+                    if found { ddx = ux; ddy = uy }
+                }
+                w.player = q
+                let _ = start_attack_kind(mut w, AK_DASHATK, ddx, ddy, true)
+                let p2 = w.player
+                if (held & IN_HEAVY) != 0 { w.player.attack_held_heavy = 1 }
+                let _ = p2
+            } else {
+                w.player = q
+            }
+        } else {
+            w.player = q
+        }
+        separate_player(mut w)
+        return
+    }
+
+    // ── State: ATTACK ───────────────────────────────────────────────────────
+    if p.state == PS_ATTACK {
+        let q = w.player
+        let kind = q.atk_kind
+        let def = atk_def_w(w, kind)
+        let prev_t = q.atk_t
+        q.state_t += dt
+        q.atk_t += dt
+
+        // Hades cancel rule: Dash is the universal cancel and may interrupt
+        // an attack at any time. Other actions (cast / arts / parry / flip)
+        // wait for the recovery cancel window below so every swing carries
+        // wind-up, contact and recovery weight instead of chaining freely.
+        if q.buf_dash > 0.0 && q.dash_charges > 0 {
+            q.buf_dash = 0.0
+            w.player = q
+            let ddx = if moving { nx } else { q.aim_x }
+            let ddy = if moving { ny } else { q.aim_y }
+            let _ = start_dash(mut w, ddx, ddy)
+            separate_player(mut w)
+            return
+        }
+
+        // Heavy hold -> cleave upgrade
+        if kind == AK_HEAVY {
+            if (held & IN_HEAVY) != 0 {
+                q.charge_t = minf(1.0, q.charge_t + dt)
+                q.charge_held = 1
+                q.attack_held_heavy = 1
+                if q.charge_t >= cleave_upgrade_threshold(w) && q.atk_t < 0.21 && q.magick >= omega_cost_of(w) {
+                    // Hades II Omega Special: hold Special (heavy) to convert
+                    // the swing into a spinning cleave, spending Magick.
+                    q.magick -= omega_cost_of(w)
+                    if skill_has(w, SK_OMEGA_WARD) {
+                        let wl = clamp_u32(skill_lv(w, SK_OMEGA_WARD), 0, 2).to_f32()
+                        if q.shield < 1 { q.shield = 1 }
+                        q.shield_t = maxf(q.shield_t, 2.5 + 0.8 * (wl - 1.0))
+                    }
+                    let carried = minf(0.14, q.atk_t + 0.02)
+                    q.atk_kind = AK_CLEAVE
+                    q.atk_t = carried
+                    q.state_t = carried
+                    q.atk_dur = 0.56
+                    q.state_dur = 0.56
+                    q.charge_held = 1
+                    q.attack_held_heavy = 1
+                    q.cleave_repeat = 0
+                    // Cadence counts from the carried attack time (virtual cleave start).
+                    q.cleave_repeat_t = maxf(0.0, 0.42 - carried)
+                    q.hit_mask = 0
+                    q.hit_boss = 0
+                    q.atk_dir_fx = 0
+                    q.atk_lunge_done = 0.0
+                    let base_ang = std.f32.atan2(q.aim_y, q.aim_x)
+                    let (ux, uy, found) = auto_aim_dir(w, q.x, q.y, 195.0, base_ang, 2.1)
+                    if found {
+                        q.aim_x = ux
+                        q.aim_y = uy
+                        q.atk_aim_x = ux
+                        q.atk_aim_y = uy
+                        if ux < -0.01 { q.face = -1.0 } else if ux > 0.01 { q.face = 1.0 }
+                    }
+                    kind = AK_CLEAVE
+                    def = atk_def_w(w, AK_CLEAVE)
+                    q.atk_act0 = def.act0
+                    q.atk_act1 = def.act1
+                    w.player = q
+                    fx_ring(mut w, FX_SHOCK_RING, q.x, q.y, 46.0, 3.0, 0.28)
+                    w.zoom = maxf(w.zoom, 0.07)
+                }
+            } else {
+                q.charge_held = 0
+            }
+        } else if kind == AK_CLEAVE {
+            if (held & IN_HEAVY) != 0 {
+                q.charge_t = minf(1.0, q.charge_t + dt)
+                q.charge_held = 1
+                q.attack_held_heavy = 1
+            } else {
+                q.charge_held = 0
+            }
+        }
+        // Cleave repeat while holding heavy: cadence 0.36 s, ×0.80 damage,
+        // re-aimed at nearest target in the normal ±66° / 195 px cone.
+        if kind == AK_CLEAVE && (held & IN_HEAVY) != 0 && q.atk_t >= 0.30 && q.cleave_repeat_t <= 0.0 && q.magick >= omega_cost_of(w) {
+            q.magick -= omega_cost_of(w)
+            if skill_has(w, SK_OMEGA_WARD) {
+                let wl = clamp_u32(skill_lv(w, SK_OMEGA_WARD), 0, 2).to_f32()
+                if q.shield < 1 { q.shield = 1 }
+                q.shield_t = maxf(q.shield_t, 2.5 + 0.8 * (wl - 1.0))
+            }
+            q.atk_kind = AK_CLEAVE
+            q.atk_t = 0.0
+            q.state_t = 0.0
+            q.atk_dur = 0.56
+            q.state_dur = 0.56
+            q.hit_mask = 0
+            q.hit_boss = 0
+            q.atk_dir_fx = 0
+            q.atk_riposte = 0
+            q.atk_crit = 0
+            q.cleave_repeat = 1
+            q.cleave_repeat_t = 0.42
+            q.attack_held_heavy = 1
+            let base_ang = std.f32.atan2(q.aim_y, q.aim_x)
+            let (ux, uy, found) = auto_aim_dir(w, q.x, q.y, 195.0, base_ang, 2.1)
+            if found {
+                q.aim_x = ux
+                q.aim_y = uy
+                q.atk_aim_x = ux
+                q.atk_aim_y = uy
+                if ux < -0.01 { q.face = -1.0 } else if ux > 0.01 { q.face = 1.0 }
+            }
+            kind = AK_CLEAVE
+            def = atk_def_w(w, AK_CLEAVE)
+            q.atk_act0 = def.act0
+            q.atk_act1 = def.act1
+        }
+
+        // Snap lunge: the step happens inside the active window as an
+        // ease-out burst (peak speed on the contact frame), never a slide.
+        if def.lunge > 0.0 && q.atk_t >= def.act0 && q.atk_t <= def.act1 {
+            let span = maxf(0.001, def.act1 - def.act0)
+            let u = clampf((q.atk_t - def.act0) / span, 0.0, 1.0)
+            let step = def.lunge * weapon_lunge_mul(w) * 2.0 * (1.0 - u) * (dt / span)
+            q.x = clamp_floor_x(q.x + q.atk_aim_x * step, PLAYER_R)
+            q.y = clamp_floor_y(q.y + q.atk_aim_y * step, PLAYER_R)
+        }
+        q.atk_active = if q.atk_t >= def.act0 && q.atk_t <= def.act1 { 1 } else { 0 }
+
+        // Active start: swing event + slash FX
+        if q.atk_dir_fx == 0 && q.atk_t >= def.act0 {
+            q.atk_dir_fx = 1
+            if kind == AK_CLEAVE {
+                w.events |= EV_SWING_CLEAVE
+            } else if kind == AK_LIGHT1 || kind == AK_LIGHT2 || kind == AK_LIGHT3 {
+                w.events |= EV_SWING_LIGHT
+            } else {
+                w.events |= EV_SWING_HEAVY
+            }
+            w.player = q
+            attack_start_fx(mut w, kind, def)
+            q = w.player
+        }
+        w.player = q
+        let prev_for_hit = if q.atk_t >= def.act0 && prev_t < def.act1 { q.atk_t } else { -1.0 }
+        if q.atk_t >= def.act0 && prev_t < def.act1 && (kind != AK_CLEAVE || prev_t >= 0.0) {
+            resolve_attack_hits(mut w, def)
+            q = w.player
+        }
+        let _ = prev_for_hit
+
+        // Hades-style dash-cancel: once the active window opens, a dash charge
+        // may cancel any attack recovery. Dash charges gate the loop and it
+        // keeps the attack -> dash -> dash-attack rhythm fluid.
+        if q.buf_dash > 0.0 && q.dash_charges > 0 && q.atk_t >= def.act0 {
+            q.buf_dash = 0.0
+            w.player = q
+            let ddx = if moving { nx } else { q.aim_x }
+            let ddy = if moving { ny } else { q.aim_y }
+            let _ = start_dash(mut w, ddx, ddy)
+            separate_player(mut w)
+            return
+        }
+
+        // Chain / cancel after active window.
+        // Heavy is a committed finisher: it cannot chain out (light / parry /
+        // skill / flip) until its full 0.38 s recovery ends, closing the
+        // light<->heavy cancel loop; other attacks must also finish their
+        // recovery before cancelling INTO heavy (checked below).
+        if q.atk_t >= def.act1 && (kind != AK_HEAVY || q.atk_t >= def.dur) {
+            if q.buf_cast > 0.0 && q.cast_cd <= 0.0 {
+                q.buf_cast = 0.0
+                q.state = PS_IDLE
+                q.state_t = 0.0
+                q.state_dur = 0.0
+                q.atk_kind = AK_NONE
+                q.atk_t = 0.0
+                q.atk_dur = 0.0
+                q.atk_active = 0
+                w.player = q
+                if basic_cast(mut w) {
+                    separate_player(mut w)
+                    return
+                }
+                q = w.player
+            }
+            if q.buf_skill[0] > 0.0 || q.buf_skill[1] > 0.0 || q.buf_skill[2] > 0.0 {
+                w.player = q
+                if try_buffered_skills(mut w) {
+                    separate_player(mut w)
+                    return
+                }
+                q = w.player
+            }
+            if q.buf_flip > 0.0 && q.flip_cd <= 0.0 {
+                q.buf_flip = 0.0
+                w.player = q
+                let _ = start_flip(mut w)
+                separate_player(mut w)
+                return
+            }
+            if q.buf_parry > 0.0 && q.parry_cd <= 0.0 {
+                q.buf_parry = 0.0
+                w.player = q
+                let _ = start_parry(mut w)
+                separate_player(mut w)
+                return
+            }
+            if q.buf_dash > 0.0 && q.dash_charges > 0 {
+                q.buf_dash = 0.0
+                w.player = q
+                let ddx = if moving { nx } else { q.aim_x }
+                let ddy = if moving { ny } else { q.aim_y }
+                let _ = start_dash(mut w, ddx, ddy)
+                separate_player(mut w)
+                return
+            }
+            // Heavy from chain — a chained heavy waits out the full 0.38 s
+            // recovery (no cancel into itself) so hold-cleave stays the higher
+            // sustained option (~177 vs ~168 DPS).
+            if q.buf_heavy > 0.0 && kind != AK_CLEAVE && (kind != AK_HEAVY || q.atk_t >= def.dur) {
+                let next_kind = AK_HEAVY
+                let lx = q.aim_x
+                let ly = q.aim_y
+                let (ux, uy, found) = auto_aim_dir(w, q.x, q.y, 170.0, 0.0, 4.0)
+                if found {
+                    lx = ux
+                    ly = uy
+                } else if moving {
+                    lx = nx
+                    ly = ny
+                }
+                q.buf_heavy = 0.0
+                w.player = q
+                let _ = start_attack_kind(mut w, next_kind, lx, ly, true)
+                if (held & IN_HEAVY) != 0 { w.player.attack_held_heavy = 1 }
+                separate_player(mut w)
+                return
+            }
+            // Light chain
+            if q.buf_light > 0.0 && kind != AK_DASHATK && kind != AK_CLEAVE {
+                let next_kind = AK_LIGHT1
+                if kind == AK_LIGHT1 { next_kind = AK_LIGHT2 }
+                else if kind == AK_LIGHT2 { next_kind = AK_LIGHT3 }
+                else if kind == AK_LIGHT3 { next_kind = AK_LIGHT1 }
+                else if kind == AK_HEAVY { next_kind = AK_LIGHT1 }
+                else { next_kind = AK_NONE }
+                if next_kind != AK_NONE {
+                    let lx = q.aim_x
+                    let ly = q.aim_y
+                    let (ux, uy, found) = auto_aim_dir(w, q.x, q.y, 170.0, 0.0, 4.0)
+                    if found {
+                        lx = ux
+                        ly = uy
+                    } else if moving {
+                        lx = nx
+                        ly = ny
+                    }
+                    q.buf_light = 0.0
+                    w.player = q
+                    let _ = start_attack_kind(mut w, next_kind, lx, ly, true)
+                    separate_player(mut w)
+                    return
+                }
+            }
+        }
+
+        // Attack end
+        if q.atk_t >= def.dur {
+            q.state = PS_IDLE
+            q.state_t = 0.0
+            q.state_dur = 0.0
+            q.atk_kind = AK_NONE
+            q.atk_t = 0.0
+            q.atk_dur = 0.0
+            q.atk_active = 0
+            q.hit_mask = 0
+            q.hit_boss = 0
+            q.charge_t = 0.0
+            q.charge_held = 0
+            q.attack_held_heavy = 0
+            q.atk_riposte = 0
+            q.atk_crit = 0
+            q.cleave_repeat = 0
+        }
+        w.player = q
+        separate_player(mut w)
+        return
+    }
+
+    // ── State: PARRY ────────────────────────────────────────────────────────
+    if p.state == PS_PARRY {
+        let q = w.player
+        q.state_t += dt
+        q.parry_t += dt
+        let f = minf(1.0, 20.0 * dt)
+        q.vx += (0.0 - q.vx) * f
+        q.vy += (0.0 - q.vy) * f
+        q.x = clamp_floor_x(q.x + q.vx * dt, PLAYER_R)
+        q.y = clamp_floor_y(q.y + q.vy * dt, PLAYER_R)
+        if q.buf_dash > 0.0 && q.dash_charges > 0 && q.state_t >= 0.05 {
+            q.buf_dash = 0.0
+            let ddx = if moving { nx } else { q.aim_x }
+            let ddy = if moving { ny } else { q.aim_y }
+            w.player = q
+            let _ = start_dash(mut w, ddx, ddy)
+            separate_player(mut w)
+            return
+        }
+        if q.state_t >= q.state_dur {
+            q.state = PS_IDLE
+            q.state_t = 0.0
+            q.state_dur = 0.0
+            q.parry_t = 0.0
+            q.atk_kind = AK_NONE
+            q.atk_t = 0.0
+            q.atk_dur = 0.0
+            q.atk_active = 0
+        }
+        w.player = q
+        separate_player(mut w)
+        return
+    }
+
+    // ── State: HURT ─────────────────────────────────────────────────────────
+    if p.state == PS_HURT {
+        let q = w.player
+        q.state_t += dt
+        let decay = std.f32.exp(-5.0 * dt)
+        q.vx *= decay
+        q.vy *= decay
+        q.x = clamp_floor_x(q.x + q.vx * dt, PLAYER_R)
+        q.y = clamp_floor_y(q.y + q.vy * dt, PLAYER_R)
+        if q.state_t >= q.state_dur {
+            q.state = PS_IDLE
+            q.state_t = 0.0
+            q.state_dur = 0.0
+            q.hurt_t = 0.0
+            q.vx = 0.0
+            q.vy = 0.0
+            q.atk_kind = AK_NONE
+            q.atk_t = 0.0
+            q.atk_dur = 0.0
+        }
+        w.player = q
+        separate_player(mut w)
+        return
+    }
+
+    // ── Movement states: IDLE / FLIP / CAST / CHARGE ────────────────────────
+    let q0 = w.player
+    if q0.state == PS_FLIP {
+        q0.state_t += dt
+        if q0.state_t >= q0.state_dur {
+            q0.state = PS_IDLE
+            q0.state_t = 0.0
+            q0.state_dur = 0.0
+            q0.atk_kind = AK_NONE
+            q0.atk_t = 0.0
+            q0.atk_dur = 0.0
+        }
+    } else if q0.state == PS_CAST {
+        q0.state_t += dt
+        if q0.state_t >= q0.state_dur {
+            q0.state = PS_IDLE
+            q0.state_t = 0.0
+            q0.state_dur = 0.0
+            if q0.atk_kind == AK_CAST {
+                q0.atk_kind = AK_NONE
+                q0.atk_t = 0.0
+                q0.atk_dur = 0.0
+            }
+        }
+    }
+    // Hades II Sprint: hold Dash while moving to sprint (no charge cost;
+    // chained straight out of a dash for a fluid burst -> run).
+    let sprinting = (held & IN_DASH) != 0 && moving && q0.state == PS_IDLE
+    q0.sprinting = if sprinting { 1 } else { 0 }
+    let speed = 264.0 * (if sprinting { SPRINT_MUL } else { 1.0 }) * (if q0.form == 0 { 1.08 } else { 1.0 }) * weapon_move_mul(w)
+    let tx = if moving { nx * speed } else { 0.0 }
+    let ty = if moving { ny * speed } else { 0.0 }
+    let f = minf(1.0, 46.0 * dt)
+    q0.vx += (tx - q0.vx) * f
+    q0.vy += (ty - q0.vy) * f
+    q0.x = clamp_floor_x(q0.x + q0.vx * dt, PLAYER_R)
+    q0.y = clamp_floor_y(q0.y + q0.vy * dt, PLAYER_R)
+    w.player = q0
+
+    // Actions (priority)
+    if q0.buf_skill[0] > 0.0 || q0.buf_skill[1] > 0.0 || q0.buf_skill[2] > 0.0 {
+        if try_buffered_skills(mut w) {
+            separate_player(mut w)
+            return
+        }
+    }
+    if q0.buf_flip > 0.0 && q0.flip_cd <= 0.0 {
+        let _ = start_flip(mut w)
+        separate_player(mut w)
+        return
+    }
+    if q0.buf_parry > 0.0 && q0.parry_cd <= 0.0 {
+        let _ = start_parry(mut w)
+        separate_player(mut w)
+        return
+    }
+    if q0.buf_cast > 0.0 && q0.cast_cd <= 0.0 {
+        let _ = basic_cast(mut w)
+        separate_player(mut w)
+        return
+    }
+    // Dash attack window after dash
+    if q0.post_dash_t > 0.0 && (q0.buf_light > 0.0 || q0.buf_heavy > 0.0) {
+        let ddx = q0.last_dash_x
+        let ddy = q0.last_dash_y
+        if moving {
+            ddx = nx
+            ddy = ny
+        } else {
+            let (ux, uy, found) = auto_aim_dir(w, q0.x, q0.y, 240.0, 0.0, 4.0)
+            if found { ddx = ux; ddy = uy }
+        }
+        let q1 = w.player
+        q1.buf_light = 0.0
+        q1.buf_heavy = 0.0
+        q1.post_dash_t = 0.0
+        w.player = q1
+        let _ = start_attack_kind(mut w, AK_DASHATK, ddx, ddy, true)
+        if (held & IN_HEAVY) != 0 { w.player.attack_held_heavy = 1 }
+        separate_player(mut w)
+        return
+    }
+    // Heavy
+    if q0.buf_heavy > 0.0 {
+        let q1 = w.player
+        q1.buf_heavy = 0.0
+        let bx = if moving { nx } else { q1.aim_x }
+        let by = if moving { ny } else { q1.aim_y }
+        let base_ang = std.f32.atan2(by, bx)
+        let (ux, uy, found) = auto_aim_dir(w, q1.x, q1.y, 195.0, base_ang, 2.1)
+        let tdx = if found { ux } else { bx }
+        let tdy = if found { uy } else { by }
+        w.player = q1
+        let _ = start_attack_kind(mut w, AK_HEAVY, tdx, tdy, true)
+        if (held & IN_HEAVY) != 0 { w.player.attack_held_heavy = 1 }
+        separate_player(mut w)
+        return
+    }
+    // Light chain
+    if q0.buf_light > 0.0 {
+        let q1 = w.player
+        q1.buf_light = 0.0
+        let idx = if q1.combo_t > 0.0 { q1.chain_step } else { 0 }
+        let kind = if idx == 1 { AK_LIGHT2 } else if idx == 2 { AK_LIGHT3 } else { AK_LIGHT1 }
+        let bx = if moving { nx } else { q1.aim_x }
+        let by = if moving { ny } else { q1.aim_y }
+        let base_ang = std.f32.atan2(by, bx)
+        let (ux, uy, found) = auto_aim_dir(w, q1.x, q1.y, 195.0, base_ang, 2.1)
+        let tdx = if found { ux } else { bx }
+        let tdy = if found { uy } else { by }
+        w.player = q1
+        let _ = start_attack_kind(mut w, kind, tdx, tdy, true)
+        separate_player(mut w)
+        return
+    }
+    separate_player(mut w)
+}

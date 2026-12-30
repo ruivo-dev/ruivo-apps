@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Blood Summit Rush — seven mountains, four modes and a wingsuit descent whose entire simulation is compiled from Blood to WebAssembly, rendered with a Three.js HDR render layer.">
+  <meta name="theme-color" content="#070a12">
+  <title>Blood Summit Rush — 7 Peaks · 4 Modes</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <canvas id="gl" aria-label="Blood Summit Rush game canvas"></canvas>
+
+  <div id="boot" class="boot" role="status" aria-live="polite">
+    <span class="boot-kicker">BLOOD // SUMMIT RUSH</span>
+    <span class="boot-title">WAKING THE MOUNTAIN</span>
+    <div class="boot-track"><span id="boot-fill"></span></div>
+    <span id="boot-sub" class="boot-sub">Fetching the WebAssembly core…</span>
+  </div>
+
+  <!-- ================================================================ HUD -->
+  <div id="hud" class="hud hidden" aria-label="Flight instruments">
+    <div class="hud-top">
+      <div class="hud-brand">
+        <span class="hb-blood">BLOOD</span><span class="hb-slash">//</span><span class="hb-name">SUMMIT RUSH</span>
+        <span id="hud-map" class="hud-pill">THE PEAK</span>
+        <span id="hud-mode" class="hud-pill mode-pill">DESCENT</span>
+      </div>
+
+      <div class="hud-center">
+        <div id="race-strip" class="race-strip hidden">
+          <span id="race-pos" class="race-pos">P6/6</span>
+          <span id="race-gap" class="race-gap">—</span>
+        </div>
+        <div id="ghost-chip" class="ghost-chip hidden"><span>GHOST</span><b id="ghost-delta">0.0s</b></div>
+        <div id="sector-chip" class="sector-chip hidden"></div>
+        <div id="finish-cue" class="finish-cue hidden">FINISH AHEAD</div>
+      </div>
+
+      <div class="hud-tools">
+        <div class="telemetry">
+          <span id="tel-sim">SIM — µs</span>
+          <span id="tel-fps">60 FPS</span>
+          <span id="tel-res">RES 1.00×</span>
+        </div>
+        <button id="btn-hud-mute" class="icon-btn" type="button" aria-label="Toggle sound" aria-pressed="true">♪</button>
+        <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause">II</button>
+      </div>
+    </div>
+
+    <div class="hud-left">
+      <div class="speed-box">
+        <span class="hud-label">Speed</span>
+        <div class="speed-read"><span id="h-speed">0</span><small>KM/H</small></div>
+        <div class="speed-bar"><span id="speed-fill"></span><i class="stall-mark" title="stall speed"></i></div>
+      </div>
+
+      <div class="alt-box">
+        <span class="hud-label">Altitude</span>
+        <div class="alt-read"><b id="h-alt">0</b><small>M</small></div>
+      </div>
+
+      <div id="low-tag" class="low-tag hidden">LOW LINE <b id="prox-mult">×1.0</b></div>
+
+      <div class="recover-box">
+        <div class="recover-head"><span class="hud-label">Stamina</span><span id="recover-text">READY</span></div>
+        <div class="recover-track"><span id="recover-fill"></span></div>
+      </div>
+    </div>
+
+    <div class="hud-right">
+      <div class="score-box">
+        <span class="hud-label">Score</span>
+        <b id="h-score">0</b>
+      </div>
+      <div class="stat-row"><span>DIST</span><b id="h-dist">0</b><small>M</small></div>
+      <div class="stat-row"><span>RINGS</span><b id="h-rings">0</b></div>
+      <div class="stat-row"><span>TIME</span><b id="h-time">0.0</b><small>S</small></div>
+      <div id="combo" class="combo hidden"><b id="combo-num">×2</b><small>CHAIN</small></div>
+    </div>
+
+    <div class="hud-bottom">
+      <div id="avalanche-wrap" class="avalanche-wrap hidden">
+        <div class="meter-head"><span id="avalanche-label">AVALANCHE</span><b id="avalanche-gap">150 m</b></div>
+        <div class="avalanche-track"><span id="avalanche-fill"></span></div>
+      </div>
+      <div class="surge-wrap">
+        <div class="meter-head"><span id="surge-label">FLOW SURGE</span><b id="surge-pct">0%</b></div>
+        <div class="surge-track"><span id="surge-fill"></span></div>
+      </div>
+      <div class="line-row">
+        <span class="hud-label">Ring line</span>
+        <div id="line-dots" class="line-dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+    </div>
+
+    <div id="controls-legend" class="hud-legend">
+      <span><kbd>↓</kbd><kbd>↑</kbd> pitch</span>
+      <span><kbd>←</kbd><kbd>→</kbd> bank</span>
+      <span><kbd>SPACE</kbd> tuck</span>
+      <span><kbd>SHIFT</kbd> flare</span>
+      <span><kbd>Q</kbd><kbd>E</kbd> roll</span>
+      <span><kbd>Z</kbd><kbd>C</kbd> flip</span>
+      <span><kbd>ESC</kbd> pause</span>
+    </div>
+
+    <div id="rival-tags" class="rival-tags" aria-hidden="true"></div>
+
+    <div id="flash" class="flash" aria-live="polite"></div>
+    <div id="hint" class="hint hidden" aria-live="polite"></div>
+
+    <div id="joystick" class="joystick hidden" aria-hidden="true"><div id="joystick-knob" class="joystick-knob"></div></div>
+
+    <div id="touch-actions" class="touch-actions" aria-label="Touch flight controls">
+      <div class="touch-cluster touch-left">
+        <button id="t-tuck" class="tbtn hold primary" type="button">TUCK</button>
+        <button id="t-flare" class="tbtn hold" type="button">FLARE</button>
+      </div>
+      <div class="touch-cluster touch-right">
+        <button id="t-roll-l" class="tbtn" type="button">⟲ ROLL</button>
+        <div class="touch-stack">
+          <button id="t-flip-u" class="tbtn small" type="button">FLIP ↑</button>
+          <button id="t-flip-d" class="tbtn small" type="button">FLIP ↓</button>
+        </div>
+        <button id="t-roll-r" class="tbtn" type="button">ROLL ⟳</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================================================================ MENU -->
+  <div id="menu" class="overlay overlay-menu">
+    <div class="menu-scrim" aria-hidden="true"></div>
+    <main class="menu-shell">
+      <header class="menu-head">
+        <div class="brand-block">
+          <p class="eyebrow"><span class="pulse-dot"></span> BLOOD-LANG × WEBASSEMBLY × WEBGL2 <span class="dim">· 7 PEAKS / 4 MODES</span></p>
+          <h1 class="wordmark">
+            <span class="wordmark-blood">BLOOD</span>
+            <span class="wordmark-main">SUMMIT <em>RUSH</em></span>
+          </h1>
+          <p class="hook">Fly the mountain. <b>Don't kiss it.</b></p>
+        </div>
+
+        <div class="menu-side">
+          <div class="menu-metrics" aria-label="Career records">
+            <div><span>BEST SCORE</span><b id="best-score">0</b></div>
+            <div><span>BEST DIST</span><b id="best-dist">0 m</b></div>
+            <div><span>RUNS</span><b id="best-runs">0</b></div>
+          </div>
+          <div class="menu-tools">
+            <button id="btn-settings-open" class="pill-btn" type="button" aria-haspopup="dialog" aria-controls="settings">⚙ SETTINGS</button>
+            <button id="btn-sound" class="icon-btn" type="button" aria-label="Toggle sound" aria-pressed="true">♪</button>
+          </div>
+        </div>
+      </header>
+
+      <section class="menu-section map-section" aria-labelledby="pick-map-label">
+        <div class="section-head">
+          <div class="section-title"><span class="section-index">01</span><h2 id="pick-map-label">CHOOSE THE LINE</h2></div>
+          <div class="challenge-chips" aria-label="Daily and weekly challenges">
+            <button id="btn-daily" class="challenge-chip daily" type="button"></button>
+            <button id="btn-weekly" class="challenge-chip weekly" type="button"></button>
+          </div>
+        </div>
+
+        <div id="map-rail" class="map-rail" role="group" aria-labelledby="pick-map-label"></div>
+
+        <div class="map-detail">
+          <div class="map-detail-copy">
+            <p id="map-tagline" class="map-tagline"></p>
+            <div class="map-chips">
+              <span id="map-hazard" class="meta-chip hazard-chip"></span>
+              <span id="map-landmark" class="meta-chip landmark-chip"></span>
+            </div>
+          </div>
+          <div class="map-record">
+            <div class="record-head"><span>COURSE BEST</span><b id="map-best-score">0</b></div>
+            <div class="record-track"><span id="map-best-fill"></span></div>
+            <p id="map-record-note" class="record-note">No runs yet</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="menu-section mode-section" aria-labelledby="mode-label">
+        <div class="section-head">
+          <div class="section-title"><span class="section-index">02</span><h2 id="mode-label">PICK YOUR RUN</h2></div>
+          <p id="mode-desc" class="mode-desc" aria-live="polite"></p>
+        </div>
+        <div id="mode-row" class="mode-row" role="group" aria-labelledby="mode-label">
+          <button class="mode-btn is-on" data-mode="1" type="button" aria-pressed="true">
+            <span class="mode-glyph" aria-hidden="true">↟</span>
+            <span class="mode-copy"><b>Descent</b><small>Peak to valley · ghost · medals</small></span>
+          </button>
+          <button class="mode-btn" data-mode="2" type="button" aria-pressed="false">
+            <span class="mode-glyph" aria-hidden="true">≋</span>
+            <span class="mode-copy"><b>Survival</b><small>Outrun the wall from metre zero</small></span>
+          </button>
+          <button class="mode-btn" data-mode="3" type="button" aria-pressed="false">
+            <span class="mode-glyph" aria-hidden="true">⚑</span>
+            <span class="mode-copy"><b>Race</b><small>Six pilots · live splits · podium</small></span>
+          </button>
+          <button class="mode-btn" data-mode="4" type="button" aria-pressed="false">
+            <span class="mode-glyph" aria-hidden="true">◎</span>
+            <span class="mode-copy"><b>Zen</b><small>No crashes · no avalanche · no records</small></span>
+          </button>
+        </div>
+      </section>
+
+      <footer class="menu-foot">
+        <div class="launch-row">
+          <button id="btn-start" class="btn-launch" type="button">
+            <span class="launch-kicker" id="launch-kicker">READY ON THE PEAK</span>
+            <span class="launch-label" id="launch-label">LAUNCH <i>↟</i></span>
+          </button>
+          <div class="launch-meta">
+            <p id="launch-info" class="launch-info"></p>
+            <p class="menu-legend">
+              <span><kbd>↓</kbd><kbd>↑</kbd> or <kbd>S</kbd><kbd>W</kbd> dive / pull up</span>
+              <span><kbd>←</kbd><kbd>→</kbd> or <kbd>A</kbd><kbd>D</kbd> bank</span>
+              <span><kbd>SPACE</kbd> tuck · <kbd>SHIFT</kbd> flare</span>
+              <span><kbd>Q</kbd><kbd>E</kbd> roll · <kbd>Z</kbd><kbd>C</kbd> flip · double-tap steer</span>
+            </p>
+          </div>
+        </div>
+        <div class="tech-line">
+          <span class="pulse-dot"></span>
+          <span>SIM <b id="boot-sim">—</b></span>
+          <span class="sep">·</span>
+          <span>RENDER <b id="boot-res">—</b></span>
+          <span class="sep">·</span>
+          <span>CORE <b id="boot-wasm">Blood 0.0.25 · — KB</b></span>
+          <span class="sep">·</span>
+          <span>THREE.JS RENDER LAYER · ONE WASM CORE</span>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <!-- ================================================================ SUMMARY -->
+  <div id="over" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="over-title">
+    <div class="panel over-panel">
+      <p id="over-eyebrow" class="eyebrow">RUN COMPLETE</p>
+      <div class="over-head">
+        <div class="over-headline">
+          <h2 id="over-title">VALLEY RUNOUT</h2>
+          <p id="over-note" class="over-note"></p>
+        </div>
+        <div id="over-medal" class="medal">
+          <span id="over-medal-label">NO MEDAL</span>
+          <small id="over-medal-sub">FINISH TO EARN ONE</small>
+        </div>
+      </div>
+
+      <div id="over-newbest" class="newbest hidden">NEW PERSONAL BEST</div>
+
+      <div class="score-hero">
+        <span>FINAL SCORE</span>
+        <b id="over-score">0</b>
+        <small id="over-best">BEST 0</small>
+      </div>
+
+      <div class="result-grid">
+        <div><span>DISTANCE</span><b id="over-dist">0 m</b></div>
+        <div><span>TOP SPEED</span><b id="over-top">0 km/h</b></div>
+        <div><span>RINGS</span><b id="over-rings">0</b></div>
+        <div><span>TIME</span><b id="over-time">0.0 s</b></div>
+        <div><span>BEST TRICK</span><b id="over-trick">0</b></div>
+        <div><span>LANDMARKS</span><b id="over-landmarks">0</b></div>
+      </div>
+
+      <ul id="over-highlights" class="highlights"></ul>
+
+      <div class="over-actions">
+        <button id="btn-again" class="btn-primary" type="button">FLY AGAIN <span>↟</span></button>
+        <button id="btn-menu" class="btn-ghost" type="button">MENU</button>
+      </div>
+      <p class="over-foot-hint"><kbd>R</kbd> fly again · <kbd>ESC</kbd> menu</p>
+    </div>
+  </div>
+
+  <!-- ================================================================ PAUSE -->
+  <div id="pause" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+    <div class="panel pause-panel">
+      <p class="eyebrow">PAUSED</p>
+      <h2 id="pause-title">CATCH YOUR BREATH</h2>
+      <p id="pause-meta" class="pause-meta"></p>
+      <div class="stack">
+        <button id="btn-resume" class="btn-primary" type="button">RESUME <span>▶</span></button>
+        <button id="btn-restart" class="btn-ghost" type="button">RESTART RUN</button>
+        <button id="btn-pause-settings" class="btn-ghost" type="button" aria-haspopup="dialog" aria-controls="settings">SETTINGS</button>
+        <button id="btn-pause-motion" class="btn-ghost" type="button" aria-pressed="false">REDUCE MOTION: OFF</button>
+        <button id="btn-quit" class="btn-ghost" type="button">QUIT TO MENU</button>
+      </div>
+      <p class="pause-hint"><kbd>Esc</kbd> resume · <kbd>R</kbd> restart · or press <b>Start</b> on a gamepad</p>
+    </div>
+  </div>
+
+  <!-- ================================================================ SETTINGS -->
+  <div id="settings" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="panel settings-panel">
+      <div class="settings-head">
+        <div>
+          <p class="eyebrow">SETTINGS</p>
+          <h2 id="settings-title">TUNE YOUR FLIGHT</h2>
+        </div>
+        <button id="btn-settings-x" class="icon-btn" type="button" aria-label="Close settings">×</button>
+      </div>
+      <div class="settings-grid">
+        <label class="set-row" for="set-sens">
+          <span class="set-head">Steering sensitivity <output id="set-sens-val" for="set-sens">1.00×</output></span>
+          <input id="set-sens" data-set="sens" type="range" min="0.5" max="1.6" step="0.05" value="1">
+        </label>
+        <label class="set-check" for="set-invert">
+          <input id="set-invert" data-set="invertPitch" type="checkbox">
+          <span>Invert pitch axis <small>(↑ dives, ↓ climbs)</small></span>
+        </label>
+        <label class="set-row" for="set-fov">
+          <span class="set-head">Field of view offset <output id="set-fov-val" for="set-fov">0°</output></span>
+          <input id="set-fov" data-set="fov" type="range" min="-8" max="10" step="1" value="0">
+        </label>
+        <label class="set-row" for="set-dist">
+          <span class="set-head">Camera distance <output id="set-dist-val" for="set-dist">1.00×</output></span>
+          <input id="set-dist" data-set="dist" type="range" min="0.75" max="1.4" step="0.05" value="1">
+        </label>
+        <label class="set-row" for="set-shake">
+          <span class="set-head">Shake &amp; rumble <output id="set-shake-val" for="set-shake">100%</output></span>
+          <input id="set-shake" data-set="shake" type="range" min="0" max="1.5" step="0.1" value="1">
+        </label>
+        <label class="set-row" for="set-volume">
+          <span class="set-head">Master volume <output id="set-volume-val" for="set-volume">80%</output></span>
+          <input id="set-volume" data-set="volume" type="range" min="0" max="1" step="0.05" value="0.8">
+        </label>
+        <label class="set-check" for="set-motion">
+          <input id="set-motion" data-set="reducedMotion" type="checkbox">
+          <span>Reduce motion <small>(calmer FOV, roll, shake and speed FX)</small></span>
+        </label>
+      </div>
+      <div class="over-actions settings-actions">
+        <button id="btn-settings-close" class="btn-primary" type="button">DONE</button>
+        <button id="btn-settings-reset" class="btn-ghost" type="button">RESET DEFAULTS</button>
+      </div>
+      <p class="settings-note"><b>Fixed controls:</b> <kbd>↓/↑</kbd> or <kbd>S/W</kbd> pitch · <kbd>←/→</kbd> or <kbd>A/D</kbd> bank · <kbd>Space</kbd> tuck · <kbd>Shift</kbd> flare · <kbd>Q/E</kbd> roll · <kbd>Z/C</kbd> flip · <kbd>Esc</kbd> pause. Changes save automatically.</p>
+    </div>
+  </div>
+
+  <div class="rotate-hint" aria-hidden="true">
+    <span>⟳</span>
+    <p>Rotate for the wide view</p>
+  </div>
+
+  <noscript><p class="noscript">Blood Summit Rush needs JavaScript and WebGL2 to load its WebAssembly core.</p></noscript>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

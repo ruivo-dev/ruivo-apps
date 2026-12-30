@@ -3,6 +3,949 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Emberwake 0.6.1 — Quiet Threshold (2026-12-30)
+
+- **Calm main menu**: the first screen is now just the title, tagline, three record numbers, **ENTER THE COURT**, and two quiet doors — **SANCTUM** and **HOW TO PLAY** — plus the sound toggle. The live court fills the right side of the screen again instead of sitting under panels.
+- **Drawers instead of a wall**: the Sanctum (aspect, Vow, Cinder offerings, Chronicle) and the How-to-play panel (controls, reactions, Vowguard and Pyre notes, tech line) slide in over the arena one at a time, dimming the menu with a scrim; the scrim, close button, `Esc` or `Enter` dismisses them. Opening the chronicle from the Sanctum returns you to the open Sanctum.
+- **Gentle nudges**: a Cinder badge on the Sanctum button and one quiet line under the buttons (affordable offerings, or a first-time pointer to HOW TO PLAY).
+- QA 49/49 with new checks for the closed-by-default drawers, How-to-play open/Escape close, and closing the Sanctum before entering the court.
+
+## Emberwake 0.6.0 — Gifts of the Patrons (2026-12-30)
+
+- **Boon draft redesign**: the between-chamber draft is now a proper beat — three ornate patron cards with corner-bracket frames, a glowing medallion (spinning rune ring + patron glyph), an oversized patron watermark, a patron-coloured top rail and a hover sheen. Hover/focus lifts and lights the card while the other two dim.
+- **New card content**: every boon gains a one-line flavour quote and 2–3 effect tags (`FINISHER · BURN · 2.5 s`); numbers in the effect text are bolded (`+25%`, `1.2 s`). Duo boons add a `RARE` chip, an animated prismatic top rail, a gold medallion and a `DUO · FORGE + STORM` patron line.
+- **Carried boons**: the draft lists the boons the run already holds as a `CARRIED` chip row beneath the subtitle.
+- **Screen dressing**: embers drift up through the overlay, the title carries an ember-gold gradient and glow, the HUD hides while the court stays visible behind a lighter blur, and cards enter in a stagger (reduced-motion safe). Landscape phones get a compact three-column draft; portrait screens stack.
+- **QA**: new check that every draft shows three complete cards with flavour, tags and carried boons, and the draft screenshot now waits for the entrance animation. 47/47.
+
+## Emberwake 0.5.0 — Living Court (2026-12-30)
+
+- **Hero reactions and footwork**: procedural hit-flinch on the authored hero (root recoil, spine/chest/head snap, braced arms, planted lead leg, guard drop), strafe aim (hips and chest turn toward the aim while the legs keep the run direction) and heel-to-toe foot roll on the planted gait.
+- **Combat text**: reaction callouts (`MELT`, `OVERLOAD`, `SUPERCONDUCT`) are bordered pills drawn above plain numbers, merge repeated reactions on the same target, and clear nearby numbers; plain numbers sit beyond the target away from the hero, merge within 0.32 s, are capped per screen and shrink on touch; player damage pins to the hero's left shoulder; kill score floats above the pack.
+- **Spell identity**: Frost = cyan shard ring with radial spikes and blue mist; Ember = tall pillar with dark smoke puffs; Chain Lightning = vertical sky-strike ribbons (violet corona, blue mid, white core) with longer restrike decals.
+- **Telegraphs**: wide boss lanes read as two rails around a dimmed channel, large circles keep a thin ring with fewer spokes, wide cones fill less, and brightness falls with size so boss zones no longer white out the court.
+- **Per-act arenas**: Act I water moat with kerbs, broken piers, slabs and rune strips; Act II hexagonal rime inlay rings and nested ice arches; Act III iron gear ring with teeth, molten radial channels and slotted pylons; per-act floor sigils (flame wheel, snowflake, storm gear), pillar heights and camera yaw/distance. Braziers are clamped to amber.
+- **Boss chambers**: eight rune obelisks and twin pulsing rune rings (tinted teal, violet or amber per boss) frame every boss fight.
+- **Adaptive score**: lookahead-scheduled WebAudio music with calm bell, combat pulse and boss brass/choir layers crossfaded by fight state, plus a low-health tremolo.
+- **Story and touch**: the story interlude hides the HUD and touch controls behind a darker blurred backdrop with an opaque card; the touch stick shows directional arrows and an active glow.
+- QA 46/46, now running on hardware GL on macOS so the screenshots show the real live FPS badge; boss and story shots wait out the banner/card transitions. Isolated render cost 3.2 ms median at 1920×1200 with all round-4 geometry.
+
+## Emberwake 0.4.2 — Readable Steel (2026-12-29)
+
+- **Foot planting**: the run root height is compensated analytically from the leg pose (shortest leg's 2-bone shortening), so the stance foot stays on the floor; measured stance-foot variation 11.4 cm → 2.2 cm, matching the idle. Stride frequency now follows ground speed to stop skating.
+- **Telegraphs**: cones, circles and lines gain a tapered far end, a bright center spine, swept hatching behind the lead edge and radial spokes, so enemy and boss attacks read as shaped zones instead of flat additive quads.
+- **Vowbreak**: adds a camera/FOV punch to the existing flash, shake and slow-mo.
+- **Per-act dressing**: larger silhouettes — leaning drowned ruin arches over pools, tall rime ice spires, and foundry chimneys with glowing throats, vent slots and gold bands.
+- QA 46/46; 60 fps at full scale (p50/p95/p99 16.7/16.7/16.8 ms) in all five Metal GPU scenes at 1920×1200.
+
+## Emberwake 0.4.1 — Living Hero (2026-12-28)
+
+- **Idle & locomotion overhaul**: the hero now idles in a low ready guard with a slow weight shift, breathing, head scan and cape drape; the run has a two-footfall stride with contact-synced bob, knee lift, pelvis/chest counter-rotation, opposite arm swing, a tucked sword arm, turn banking and a start/stop settle. The guard fades out during swings/casts/dash so key-posed actions stay clean.
+- **Boss framing**: wider boss camera (focus shifted toward the boss, lifted target, fov 30) so every boss silhouette and weapon stays in frame; the duplicate floating nameplate is removed; large emissive boss surfaces are dimmed out of bloom white-out.
+- **Per-act arena identity**: drowned pools and broken slabs (Act I), rime ice shard clusters (Act II) and glowing foundry vents (Act III) around the rim, toggled with the act theme.
+- **Combat text**: damage-number lanes 3 → 5 and a longer merge window so stacked hits stay readable.
+- **Mobile HUD**: the non-interactive desktop ability bar is hidden on touch, leaving only the real touch buttons.
+- QA 46/46 with refreshed screenshots.
+
+## Emberwake 0.4.0 — Heavy Blades (2026-12-28)
+
+- **Key-posed heavy sword combo**: the hero's three basic attacks are rebuilt as authored anticipation → snap → follow-through swings driven by the Blood swing clock. Sever (diagonal cross-body cut), Rising backhand (low-to-high return cut) and Ruinous cleave (arching overhead slam) move the whole body: root yaw/pitch/roll/lunge, torso twist, both arms, hand blade angle, planted legs and cape drag.
+- **Heavier third hit**: `attack_contact/dur/lunge` for the cleave go 0.19/0.62/1.5 → 0.25/0.76/1.95 so the overhead wind-up reads before the slam lands; core tests stay 25/25.
+- **Sword trail & contact FX**: the trail ribbon is sub-sampled 5× per frame and aged continuously into a smooth crescent (brighter and longer for the cleave); contact spawns edge sparks on fast cuts and a floor-slam pulse (dust ring, shock-pulse + scorch decal, embers, light flash, camera/FOV kick) for the cleave.
+- **Hero model**: the sword is rebuilt as a heavier cleaver — broader blade with glowing fuller, thicker spine, larger swept guard wings, bigger pommel gem and blade collar — and the cape gains a gold-bezelled ember sigil and studs so the hero reads from the gameplay camera behind him.
+- **Fixes**: the authored root now uses `YXZ` rotation so yaw/pitch/roll compose correctly; trail UVs carry true sample age instead of per-segment feathering.
+- QA 46/46; 60 fps in all five Metal GPU test scenes at 1920×1200.
+
+## Emberwake 0.3.0 — Author 3D Pass (2026-12-28)
+
+- **Blender-authored cast**: hero, three bosses and five enemy kinds rebuilt as rigged, skinned GLBs (14–36k tris each) with procedural bone animation, per-instance state tinting, aspect recolours, ice bursts and trail, keeping the procedural rigs as fallback.
+- **Readability**: warm fresnel rim on characters, brighter floor and dark outer basin/sky fade, larger HUD ability labels and stat pill, solid phase pill, merged damage-number lanes, reactions cleared and drawn last.
+- **Boss fights**: tighter boss camera with focus shift and lift, blocking pillars fade, larger bosses, floating nameplate; Warden closed great-helm + bigger shield, Regent ember furnace heart + ragged cloak; Thrall cowl + shield, Brute slab shoulders, larger eye-crest Vowguard shield, brighter Hound and Hexer.
+- **Story art**: in-engine act plates on story cards and hub chronicle tiles.
+- QA 46/46; 60 fps in all five Metal GPU test scenes at 1920×1200.
+
+## KAGAMI 8.0.0 — Mirror Pact (2026-12-28)
+
+- **Branching rooms**: arena gates now branch into BLOCK/room choices —
+  Shrine BOON vs REST, Bamboo **SHOP** (3 relics with new **gilt** currency)
+  vs MOON, Sanctum **EVENT** (2 narrative events with choices) vs SPIRIT;
+  boss stages dual boon pools. Arenas add a third wave; run clear grants
+  gilt; UI + SR for shop/event scenes.
+- **Boons 2.0**: 32 skills (15 active / 17 passive) incl. Star Needle,
+  Cinder Fan, Mirror Bulwark, Keen Edge, Flow State, Moon Vow, Dash Fang,
+  Parry Tempo and 3 duo boons (Tempest Bloom, Mirror Barrage, Storm Seal);
+  owner/rarity metadata + card tint; duo gating in drafts; icons aliased.
+- **Dojo onboarding**: 6-step player-paced tutorial (move → light chain →
+  heavy/hold cleave → dash/parry → cast/form → telegraph legend).
+- **Telegraph grammar**: gold = parryable, teal = projectile/deflect, red =
+  dodge-only across enemies/bosses; legend in map/pause/dojo.
+- **Weapon identities & boss armor**: fan lights slow + light3 resets dash;
+  odachi heavy/cleave +50% poise; light-chain hits deal 65% to unbroken
+  bosses; console readback warnings cut 300–800 → 0; ART_VERSION 80.
+- QA 137/137; footer `v8.0 · MIRROR PACT`.
+
+## KAGAMI 7.9.0 — Reliable (2026-12-28)
+
+- **Combat P1s**: HEAVY wind-up 0.38s + CLEAVE hold threshold 0.15s (tap
+  stays HEAVY); hold-repeat cleave gains 0.25s recovery gap (sustained hold
+  below light DPS); boss facing follows tracking tells and freezes at lock;
+  ghost-telegraph cancellation added for stagger-immune/Kasa shield-break/
+  Glass Bell paths and stunned boss owners; dash exit obeys held movement;
+  Sakura Guard 4.1/4.2/4.3s (≤63% lv3 uptime); per-skill truthful effects.
+- **Animation**: restored full-silhouette hero slash/rise/sweep cutouts
+  (reverted over-aggressive arc cleanup); removed followCleave recovery
+  teleports; up/down strips recover on rise/slam poses; flip drops cast
+  sparkle; fallback notice relocated + keyboard-native buttons;
+  willReadFrequently readback canvases; ART_VERSION 79.
+- **UX**: tutorial Q-cast advances; OS reduced-motion is a runtime overlay
+  (keeps raw prefs, locks/reverts rows, freezes ending/hub/telegraph motion);
+  BUILD shows HP/weapon/per-skill rank effects/effective cooldowns and full
+  passive meanings (9-passive fit); draft effect lines wrap inside cards;
+  ASCII minus; small-hint overlap/coarse portrait fixes; SR copy fixes.
+  QA 134/134; footer `v7.9 · RELIABLE`.
+
+## KAGAMI 7.8.0 — True Aim (2026-12-28)
+
+- **Combat P0**: buffered light chains re-aim from movement/nearest target
+  (no cone lock); light-only bots now clear all arenas and all 3 bosses;
+  dash attack re-aims after passing a close target.
+- **Heavy input**: heavy press during recovery buffered; HOLD CLEAVE repeats
+  cleave; late hold can no longer upgrade into a double hit; enemy kill/
+  stagger cancels source telegraphs (no ghost hits); facing locks during
+  commits; Bell Widow cycles all moves at melee range.
+- **Balance**: Sakura Guard duration always below cooldown; fan/odachi
+  retuned as sidegrades; cleave knockback/lunge keeps single-target in range.
+- **Animation**: cleaned baked white arcs from hero slash/rise/sweep;
+  vertical strips exit on follow-through (no base snap); distinct heavyD;
+  light2/heavy horizontal contact poses; all holds >=1 60Hz tick; wind-up
+  drawings no longer pop to strike mid-windup; art fallback RELOAD ART notice.
+- **UX**: inset visible focus ring; state-aware screen-reader live region with
+  selected rows/build/draft/tutorial/gates/boss/ending/dead; truthful BUILD
+  inspector (effective cooldowns, passive descriptions, weapon/Mirror,
+  dynamic footer, 9-passive overflow); draft rank deltas; player-paced
+  tutorial with Enter; OS reduced-motion precedence + shake-off kick; honest
+  coarse-landscape keyboard notice. QA 127/127; footer `v7.8 · TRUE AIM`.
+
+## KAGAMI 7.7.0 — Attuned (2026-12-28)
+
+- **Animation P0 fixes**: directional attack selector corrected (up/down/45°
+  aims use `*U`/`*D`; cleave included with authored vertical strips); light
+  combo chain carry-over shows prior follow-through instead of popping to
+  upright base; generated cleave uses sweep pose (removes baked ring stacking).
+- **Combat economy**: light chain 11/13/18, heavy 68, cleave 78, dash 68 →
+  measured DPS light 147.4 < dash 153.0 < heavy 178.5 < cleave 185.8; enemy
+  windup knockback frozen to 0 + lunge direction locked; QA windup-drift
+  contract.
+- **Art pack**: deferred hot-swap on menu/hub (no mid-run style swap), one
+  retry for transient image failures, 18 s timeout, ART_VERSION 77.
+- **UX**: two-panel pause with BUILD inspector (3 arts + passives);
+  reduced-motion disables shake; Tab no longer hijacked; focus-visible ring;
+  #sr-status live region; steel1 contrast raised; desktop portrait hint;
+  tutorial/ending copy fixed. QA 114/114, 0 errors; `?noart` clean; footer
+  `v7.7 · ATTUNED`.
+
+## KAGAMI 7.6.0 — On Model (2026-12-28)
+
+- **Hero/Thief foot-pivot normalization**: every generated pose is shifted at
+  load (opaque bbox + bottom-20% centroid → HERO_AX/AY) so idle→slash→lunge
+  no longer teleports the body 15–25 px or changes apparent scale.
+- **Attack sheets redrawn**: light1/2/3 use wind-up → contact → `follow-sweep`
+  / `follow-cleave` carry drawings; heavy uses slam → follow-slam; cleave uses
+  cleave → follow-cleave → follow-sweep; dash uses lunge → follow-lunge.
+  Removed stretched smear frames; frame counts/hold-sheet sync unchanged.
+- **Art pipeline research doc** (`docs/kagami/art-pipeline-research.md`):
+  Retro Diffusion / PixelLab reference-locked animation, Aseprite MCP /
+  sprite-forge ingest, Slynyrd/Neverknights timing, Spine/cutout rigs and
+  video-to-sprite workflows with costs/tradeoffs.
+- **Directional attacks**: `hero-lunge.png` flipped to face right; up/down
+  attack strips (rise/slam) selected by aim; recovery ends on follow-through
+  drawings; light3 no longer reuses the light1 slash pose.
+- **All-or-nothing art pack**: 44 images validated before switching; failed
+  images keep the coherent Pen pack (no mixed AI/Pen sessions).
+- **Combat feel**: cleave hold carries elapsed time (contact ~0.11s from
+  press, dmg 58/range 110/poise 4); dash attack 40 dmg/100 range/poise 3;
+  parry has no startup dead zone; cone-limited auto-aim (±66°); enemy/boss
+  knockback frozen during wind-ups (telegraphs stay aligned); no full-body
+  attack ghosts; player slash arcs draw over actors.
+- **UX**: small-window notice bottom/hidden in portrait, 960×540 threshold;
+  blocked-JS message not overwritten; tutorial 15s equal prompts incl. 1-3
+  ARTS; pause/map copy restored; QA 111/111; footer `v7.6 · ON MODEL`.
+
+## KAGAMI 7.5.1 — Safe boot follow-up (2026-12-27)
+
+- **Removed top-level await** from main.js (SyntaxError on older Safari/
+  WebViews) and **stopped blocking boot on image downloads**: game starts
+  immediately with procedural art and streams generated art in background,
+  refreshing caches when loaded (per-image 8s timeout). Slow PNGs delayed 4s:
+  playable title at 1.2s. Watchdog raised to 10s.
+- QA 111/111; footer `v7.5.1 · SAFE`.
+
+## KAGAMI 7.5.0 — Safe (2026-12-27)
+
+- **Boot watchdog** (from 7.4.1): loading card, error/rejection/timeout
+  detection showing the real error + RELOAD GAME button, noscript fallback,
+  canvas-context guard; ready hook hides it synchronously.
+- **Rotate overlay only for coarse-pointer portrait devices**; desktop
+  portrait windows show game.
+- **Ending save Continue** labelled `ENDING · THE MOON REMEMBERS`.
+- **Max-HP HUD** wraps to 2 rows above 8 petals in fixed 146 px plate (no
+  boss-plate overlap up to 15 HP); small-window notice below 900×520;
+  tutorial wave pill `TUTORIAL · READY`; unified control copy; brighter
+  MOONRISE idle label.
+- **Combat 7.4 judge fixes**: BREAK vuln single-sourced at +30% (was double
+  1.35×1.3 = +76%); Nekomata locks pounce lane/landing at windup, moves
+  there with no re-homing, resolves hit only at contact; residual Y-scale
+  removed from Return Stroke/Twin Fang; boss +1 heal shows `+1 PETAL`.
+- QA 111/111; footer `v7.5 · SAFE`.
+
+## KAGAMI 7.4.1 — Boot-safe hotfix (2026-12-27)
+
+- **No more silent black screen**: loading status card in index.html, global
+  error/rejection watchdog (6 s timeout) showing the real error + RELOAD GAME
+  button, `<noscript>` fallback, canvas-context guard; hidden synchronously
+  once main.js is ready.
+- **Rotate overlay only on coarse-pointer portrait devices** (desktop portrait
+  windows now show the game); verified boot across fresh/reduced/portrait/
+  small/old-save/corrupt-save/blocked-JS contexts.
+- QA 111/111; footer `v7.4.1 · TRUE`.
+
+## KAGAMI 7.4.0 — True (2026-12-27)
+
+- **Ranged aim bug fixed**: removed Y-speed compression from enemy projectiles
+  and boss wave/fan/return/spite shots; vertical targets are now hit and
+  telegraphs match paths.
+- **Nekomata pounce**: exact full-distance 150px lunge curve, trigger range 92
+  (was 128 vs ~77 reach), chase want 84; QA asserts >=70px strike travel.
+- **Boss dash telegraphs** clamped to the same floor endpoint as the dash
+  (no 33–68px edge overrun).
+- **BREAK tuning**: poise 170 with 2/10/14 gains (light spam no longer fills
+  it), 1.5 s stun, +30% damage while broken, 1.35 s banner; boss clears heal
+  +1 petal for post-boss recovery.
+- **UX**: tutorial plate moved clear of route strip with clearer copy; rotate
+  overlay all portrait viewports; arena WAVE indicator; always-visible
+  MOONRISE label; map info wrap; hub descent hint.
+- **QA 111/111**, 0 errors; `?noart` clean; footer `v7.4 · TRUE`; docs
+  redesign-7.4.md, architecture, standard, backlog KG-082.
+
+## KAGAMI 7.3.0 — Clarity (2026-12-27)
+
+- **AOE/parry grammar**: dodge-only hazards now crimson (232,62,82) vs pale
+  yellow parry gold; stronger 2px hatch + cross-hatch, half fill alpha, true
+  × marks at four cardinals outside the ring; tutorial teaches RED × = DODGE.
+- **Boss HUD**: 332 px boss plate with GUARD label inside beside a 6px
+  segmented poise bar; GUARD BROKEN banner sits under the plate (no boss-head
+  occlusion) and hides the callout while active; duplicate mid-arena style
+  rank popup removed; reduced hit-flash tint so boss identity stays readable.
+- **Yokai polish**: richer Tengu Gale (long hooked nose, beard tufts, ribbed
+  leaf fan + gust trails, robe folds) and Nekomata (fur tufts, claws, mane,
+  tail bands, collar/bell); spawns moved clear of hero start; Nekomata 0.70.
+- **Hub**: compact side-anchored message panels keep hero visible.
+- **QA 108/108**, 0 errors; footer `v7.3 · CLARITY`; docs redesign-7.3.md,
+  architecture, standard, backlog KG-081.
+
+## Lumen Drift 0.42.1 — Model re-score polish (2026-12-27)
+
+- Landmark crag overlays disabled: the spire/massif caps still read as
+  floating origami slabs above the heightfield peaks in judge captures; the
+  module/API stays for a future ground-integrated rock pass.
+- Sky rays keep a 13.5u camera-clearance bubble (lateral + lift push) so close
+  approachable fly-bys never slice a wing across shrines, bridges or the lens.
+- Same four judges re-scored v0.42.0 model rubric: **4.6 → 6.5** (Art 4.9→6.4,
+  Creatures 5.1→7.3, Flora 3.5→4.8, Tech 4.7→7.5). Mossback scale verified
+  constant (1.395–1.416×) at 40u/20u/10u/6u with no vanish. Remaining gap is
+  surface paint/UV craft, free-camera photo inspect and mobile budget proof.
+
+## Lumen Drift 0.42.0 — Model Overhaul (2026-12-27)
+
+Second judge round (model-quality audit, overall 4.6/10; reports in
+`docs/judging/lumen-drift/models/`), driven by user feedback that the 3D
+models still read as cheap primitives and that the "dinosaurs" shrink when
+approached.
+
+- **Dinosaur shrink bug fixed:** removed the distance-based scale/cull in
+  `updateColossus`; mossbacks keep constant authored scale at every distance
+  and stay active across a persistent ±132u window (no sector pop). Hero
+  scale raised to ~1.25–1.45 for a 18–20u neck height.
+- **Creature rebuild (`creature-models.js` + `fauna.js`):**
+  - Mossback: lofted chest/rump body, shoulder hump, jointed legs with
+    knee/hock/foot pad/toes, 7-ring neck with spine plates/ruff, sculpted
+    skull with brow, eyes, muzzle, hinged jaw + dark mouth, leaf ears, ridged
+    swept horns, overlapping carapace plates, mushroom/vine growths, tail
+    chain; shader rig for walk, graze (head lowers, jaw chews), ear/tail follow.
+  - Grazers: chest/haunch volumes, 3-part jointed legs + hooves, sculpted
+    head/muzzle/jaw/eyes/ears/horns, gait/graze shader rig, larger herds with
+    spacing.
+  - Sky ray: 8-point ring body, closed cambered wings with leading-edge spar,
+    wing-finger ribs + scalloped trailing margin, eyes/mouth/gills/cephalic
+    lobes, 3-wide ribbon tendrils, painted belly markings; world-anchored
+    approachable soaring circuits.
+  - Fish and skimmers rebuilt with eyes/fins/bodies; fixed ribbon `aFlex`
+    index-vs-parameter bug that had blown ray geometry up after launch.
+- **Flora rebuild:** parasol trees as branched three-tier canopies of
+  overlapping scalloped pads with visible limb scaffold and 3D lanterns; wide
+  planar riff-fan trees with 3D ribs and forked stems; visible spiral
+  fiddlehead croziers with leaflet fronds; geometry-led groundcover clumps
+  (no card slabs); 3 sculpted rock families; 2048px painted-card atlas with
+  fine broken ink outlines and richer gouache passes.
+- **Props rebuild:** lofted gull-wing Kite with camber/thickness, ribs, flaps
+  and feather winglets; one recessed central ringed drive + two smaller
+  flared outboard bells with dark throats/petal cowls; framed teardrop canopy
+  with pilot silhouette; strapped crate, tarp, lantern, tether details;
+  volumetric soft beacon sky-beam shader; extra joinery/masonry/railings/
+  banners/lamps on pavilion, twin-rib bridge and observatory; authored crag
+  overlays on spire/massif landmarks (mesa crag disabled after it read as
+  floating slabs).
+- **Integration fixes:** eco gouache shader no longer samples/discards atlas
+  on solid meshes (dedicated solid material for roots/rocks); overhead root
+  gates retired (they were the "dotted sky arcs" reported as wind VFX);
+  pluralised "1 Light" chip.
+- **QA:** new `scripts/test-models.mjs` (1950 checks incl. constant colossus
+  scale across approach, anchors, budgets), `scripts/test-props.mjs`, smoke
+  0 errors, meta/controls/onboarding/world/explore green, before/after
+  screenshots under `docs/judging/lumen-drift/models/`.
+
+## KAGAMI 7.2.0 — Edge (2026-12-27)
+
+- **BREAK interrupt**: guard break clears boss telegraphs, rings, boss
+  projectiles and boss zones (keeps player shots), zeroes stance/dash, freezes
+  boss updates for the 1.25 s stun, blocks poise accumulation while stunned;
+  new full-width GUARD BROKEN banner + segmented GUARD meter under boss HP.
+- **Dash geometry**: removed *0.62 y compression on boss dash endpoints;
+  per-dash durations (0.22/0.24/0.20) drive interpolation.
+- **One ground-hazard language**: MIRROR BURST is `aoe` + unparryable; Bell
+  toll rings are dodge-only with orange rim X marks; AOE telegraphs add hatch
+  fill + perimeter X marks; tutorial teaches gold parry vs orange × dodge.
+- **Truthful previews**: SPIRIT preview includes target/+8 Moon/+1 petal;
+  MOON preview scales with Moon Siphon; Fox Vigor cap 15 and mid-run pickup
+  heals the new petal.
+- **Readability**: damage/heavy/crit/RIPOSTE lanes clear of HP bars; compact
+  hub panels; shorter gate-clear plate; portrait phones show rotate overlay.
+- **QA 108/108**, 0 errors; footer `v7.2 · EDGE`; docs redesign-7.2.md,
+  architecture, standard, backlog KG-080.
+
+## KAGAMI 7.1.0 — Gale & Claw (2026-12-27)
+
+- **Two new yokai archetypes** (7 total): **Tengu Gale** (wind-crow ranged
+  archer, 3-projectile gale spread, 52 HP, bespoke procedural sprite strip)
+  and **Nekomata** (twin-tailed fast pouncer, 152 speed, 34 HP, heterochromia
+  amber/jade eyes, bespoke strip). 4 idle / 4 chase / 7 windup / 5 strike
+  frames each; rim-lit and scaled to the roster.
+- **Wave placements** across all three acts (Shrine/Bamboo/Sanctum), all
+  verified on painted floor shapes.
+- **QA 108/108**, 0 errors; `?noart` clean; footer `v7.1 · GALE`; docs
+  redesign-7.1.md, architecture, standard, backlog KG-079.
+
+## KAGAMI 7.0.0 — Guard (2026-12-27)
+
+- **Dodge-only ground AOEs**: oni slam, Bell Widow toss/echo, Ink Crane
+  storm and Mirror Thief rain/hail ignore parry (`parryable:false`); new
+  orange `aoe` telegraph with X caution mark distinguishes them.
+- **Boss poise BREAK**: non-dot hits build boss poise (light 4 / heavy 8 /
+  crit 12, threshold 130); break stuns 1.25 s with BREAK callout, ring,
+  hitstop; resets on phase change. Boss HP 3000/4000/5000.
+- **Fixes**: Mirror Thief stance ring radius matches trigger (46+p.r);
+  SPIRIT gate heals +1 petal, deterministic target + previewed skill name;
+  Fox Vigor +1 max petal per rank; Moon Siphon extends Moonrise +0.5 s/rank;
+  boss dashes clamp to stage floor shape; death card shows true DEPTH;
+  ending reload restores persisted lastMoon payout.
+- **QA 107/107**, 0 errors; `?noart` clean; footer `v7.0 · GUARD`; docs
+  redesign-7.0.md, architecture, standard, backlog KG-078.
+
+## KAGAMI 6.9.1 — Rite follow-up (2026-12-27)
+
+- **Safe tutorial**: tutorial strip now gates wave spawns and enemy/boss/
+  hazard ticks for its full duration on stage 0; completion only while alive
+  (idle newcomer takes 0 damage, then wave 1 enters).
+- **Hub**: anchors moved farther in front (gate 236 / arsenal 254 / mirror
+  and Kiku 298); weapon and SPEND MOON labels moved to the top stack; Kiku
+  hub message shows her pixel portrait.
+- **Gates**: dwell raised to 0.8 s with a fill ring (no accidental crossing
+  commits); Enter still commits immediately.
+- **Title**: menu plate auto-sizes to label + sub (CONTINUE overflow fixed),
+  4-item rows compact to 28 px, footer scrim, seal moved clear of wordmark.
+- **?noart**: paintBg uses 640x360 fallback at (0,0) and clears frames;
+  no ghost HUD; title plate always drawn.
+- **Readability**: enemy damage numbers above HP bars; sumi/kasa rim light
+  brightened. QA 103/103, 0 errors; docs redesign-6.9.1.md.
+
+## KAGAMI 6.9.0 — Rite (2026-12-27)
+
+- **First-run + Hades loop**: safe stage intro (waves/enemies/bosses frozen
+  until banner clears; stageIntro clamped); tutorial strip now renders;
+  death and ending return to Mirror Hall; NEW RUN guarded by abandon-confirm
+  modal when a run is active; Settings returns to Pause; cold open/tutorial
+  persist; canvas fills any viewport without cropping; prefers-reduced-motion
+  default; missing glyphs (— & •) added; draft tap bleed fixed.
+- **Hub staging**: solid station footprints + front stand-off anchors +
+  depth sorting; opaque ENTER prompt plate; Kiku reacts to clears; title
+  shows persistent Moon/Clears; Mirror pips outlined; title menu opaque.
+- **Art/UI**: new 7x9 heavy display font for all major titles; crisp
+  area-coverage+palette-snap sprite bake (no smooth downscale); damage-number
+  merge/stacking; boss callouts on a fixed plate under boss bar; bespoke
+  Kiku/Thief/Hina 64x64 dialogue portraits; rebuilt map, death card and
+  ending moon-mirror scene; opaque boss intro band.
+- **Content/balance**: 21 skills (4 new actives + 5 new passives, all with
+  icons); boss HP 1400/1800/2300; no free clear heal (REST +3 petals, MOON
+  +2 petals/+20 Moon); eliteClaims reset per run; floor seam overlap fix;
+  snapshot array iteration fixes boss-kill projectile crash; Moon Siphon,
+  Fox Vigor, Quick Draw, Cleave Mastery, Thorn Petals effects.
+- **QA 103/103**, 0 errors; `?noart` clean; docs `redesign-6.9.md`,
+  architecture, standard, backlog KG-077; footer `v6.9 · RITE`.
+
+## Lumen Drift 0.41.1 — Re-score pass (2026-12-27)
+
+- Wind VFX rebuilt: 3 narrow silk streaks + fewer motes hugging the river
+  surface, faded well before the camera and hidden on title/photo (kills the
+  dotted orbital arcs flagged in re-score).
+- Megafauna camera clearance: mossbacks fade in between 18-36u and sit closer
+  to the cliff-foot glades; sky-rays fly further ahead/higher and smaller, so
+  they frame views instead of blocking the lens.
+- HUD truth: top chip now reads Lights (gathered total, not carried cargo);
+  first-load canyon-wall warning suppressed for the opening 8 seconds.
+- Hangar: Account & save collapsed by default (Skins tab fits 900px, no inner
+  scroll); smoke suite opens it explicitly.
+- Boot/console hygiene: scene shaders precompiled while the painted veil is up;
+  veil lifts on the first painted frame. Fresh profiles skip the pointless
+  cloud GET that logged a 404; returning profiles still pull/merge.
+- Mix loudness: master raised 0.52 -> 1.5 (~+9 dB, limiter-protected).
+- Mobile: smaller minimap/objective cards and wrapping tip strip; day grade
+  saturation tamed slightly.
+- QA: smoke, first-minute (desktop+touch), gameplay-fixes browser, and
+  before/after sweep all green with zero page errors or request failures.
+
+## Lumen Drift 0.41.0 — The Painted Valley (2026-12-27)
+
+Four-judge overhaul (baseline combined 3.4/10; reports in
+`docs/judging/lumen-drift/`).
+
+- **Art/render**: rebuilt palette + unified atmosphere (day/night/storm drives
+  sky, terrain, ship, fog and post together); gouache sky with layered cloud
+  decks, fine stars and storm wall; world-space strata, moss shelves, wet
+  banks, deep teal river and inked terrain seams; filmic split-tone post with
+  high bloom threshold, paper grain and ink edge; ship glows tamed, scavenger
+  skiff detail, curated establishing title vista; reduced-motion support.
+- **World/assets**: lit gouache materials and painted botanical card atlas;
+  rebuilt parasol trees, ribbed fans, fiddlehead ferns, reeds and region
+  species (crystal geodes, amber fungus, wetland lilies); dense groundcover,
+  long-neck reed grazers, lantern jellies, skimmer flocks, sky-ray and
+  mossback megafauna; protected beacons as ribbed lantern-trees with sky
+  beams; grounded pod pavilions, twin-rib river spans and overgrown ruins;
+  organic visitor craft.
+- **Gameplay/flight**: reachable river lantern chains (100% inside corridor,
+  straight cruise collects 20+), active-beacon 3-shrine chapters that pay +12
+  once, physical 17u delivery, single objective source; zero-input drift 0,
+  level-flight trim, Hover = altitude hold + drift stop that still glides,
+  speed-driven FOV, soft corridor pushback, 34u ceiling, bridge underpass
+  clearance; storm warning/gust/clear events drive weather, scatter, camera
+  shove and HUD; opening trail works after a 5s wait at 60fps and 20fps.
+- **Audio**: new adaptive procedural director — wind/river/rain/rumble beds,
+  per-region pad chords and sparse pentatonic plucks, speed-tied engine,
+  collect/delivery/payout/gong/visitor cues and storm cues through a
+  compressor/limiter; existing mix/mute controls preserved.
+- **UX/shell**: cinematic field-journal title with Daily/About drawers; new
+  field-instrument HUD with labelled Carried lights vs Lumen, single toast
+  lane styling and type floor; mobile menu sheet and popover fixes (no
+  overflow 320-1440, clean 844x390 landscape); illustrated hangar (ship skins,
+  trails, region postcards, upgrade icons/levels, explicit action buttons,
+  collapsible account/save); pause/settings sheet on Esc with sensitivity,
+  invert Y, reduce motion/flashes, shake, quality and audio; focus-trapped
+  modals, inert background and focus restore; loading veil covers shader
+  compile and the adaptive scaler ignores the 1.8s boot hitch; photo mode FOV
+  slider + mobile gesture hint.
+- **Fixes**: `meta.collectFragment is not a function` (field notes now record
+  and pay), ghost first shrine, bridge ribs teleporting the ship, 414ms boot
+  scaler collapse.
+- **QA**: smoke green; onboarding/controls/meta/world/explore tests green;
+  first-minute desktop + touch green; gameplay-fixes pure + browser green;
+  responsive sweep 1440/1280/390/360/320/844x390 zero overflow; before/after
+  screenshots under `docs/judging/lumen-drift/`.
+
+## KAGAMI 6.8.0 — Grounded (2026-12-27)
+
+- **Grounded actors (no more models on roofs)**: per-stage walkable floor
+  shapes (`STAGE_FLOORS` in art.js) for all three regions + bosses + hub;
+  `clampToStageFloor` / `inStageFloor` drive player/enemy clamps, wave
+  spawns and hub movement; five off-floor spawns remapped; QA asserts every
+  wave spawn sits on painted floor and roof points clamp inward.
+- **Gate staging rework**: full walk-in torii portals (upswept kasagi,
+  shimenawa/shide, hanging lanterns, stone plinths, portal shaft + motes,
+  light pool/ring, medallion, text-sized label plate), near highlight +
+  dwell ring + ENTER prompt.
+- **Route map**: three tinted act bands behind the nodes.
+- **Hub art**: redrawn Descent torii, ornate moon mirror, three-weapon
+  arsenal rack with current-blade glow, seated fox Kiku with bib/bell/tail/
+  ofuda; new 64×64 pixel-night-halo Kiku portrait (removed old raster);
+  title moon/lantern pulse + drifting mist; ending mended-mirror moon disc.
+- **QA 95/95**, 0 errors; `?noart` clean; footer `v6.8 · GROUNDED`;
+  docs `redesign-6.8.md`, architecture, standard, backlog KG-076.
+
+## KAGAMI 6.7.0 — Hall (2026-12-27)
+
+- **Mirror Hall hub**: walkable full-screen inter-run hub (title ENTER HALL)
+  with four stations — DESCENT torii gate (starts cold open once / run),
+  MIRROR pedestal (Mirror of Night overlay), ARSENAL rack (cycles weapons),
+  KIKU fox-mask NPC (rotating tips); WASD movement, nearest highlight +
+  ENTER prompt, message panel, ESC title; plates auto-size; Moon/clears/blade
+  status. `newGame()` enters hub preserving meta; `startRunFromHub()`.
+- **Weapons**: meta.weapon Katana / Tessen Fan (0.8 dmg, 0.94 reach, +8%
+  move) / Odachi (1.35 dmg, 1.12 reach, 1.2 kb, 0.96 move) applied through
+  weaponized attack-def clones while preserving frame data/holds; persists
+  via save and Arsenal rack.
+- **6.6 P1 fixes**: ending idempotency (`endingPending` kept through card,
+  `endingPaid` prevents double pay; reload during ending replays card;
+  dismiss clears; legacy migration); MIRRORED only counters within melee
+  reach (ranged hits pass through); ring hit band matches drawn thickness;
+  stagger immunity covers parry/Glass Bell; eliteClaims no longer reset on
+  death/retryRun; dot ticks skip mark/stagger multipliers; gate ENTER key
+  commits; progress.tutorialDone persisted; title MIRROR sub shows clears.
+- **QA 95/95**, 0 errors; docs `redesign-6.7.md`, architecture, standard,
+  backlog KG-075; footer `v6.7 · HALL`; 6.7 features sheet.
+
+## KAGAMI 6.6.0 — Resonance (2026-12-27)
+
+- **P0/P1 correctness**: ending payout moved to settleClear (+80 Moon,
+  clears++, run reset, `endingPending` saved) — reload resumes ending, never
+  double-pays; Foxfire single pool + dot ticks skip hitstop/kick/shake/
+  text/stagger; enemy rings hit-test drawn ellipse; boss dash lanes widened
+  (Widow 86, Crane 86, Thief 76); Mirror Thief MIRRORED range-limited;
+  stagger immunity 1.8 s; elite Moon claims once per slot (`eliteClaims`);
+  Thief P1 adds BLADE RAIN; boss slow removed; mark 1.1 s; style bloom via
+  gainBloom; Cast HUD uses Cast Focus cd; SPIRIT toast fixed; tutorial waits
+  for stage intro + marks done; gate prompt `ENTER`.
+- **Bespoke Mirror Thief + follow-through frames**: 4 generated green-screen
+  Thief cutouts (base/slash/cast/dash, 224×144) build her full boss strip
+  set; 4 hero follow-through cutouts (slam/cleave/sweep/lunge) replace affine
+  carry/settle frames in heavy/cleave/light3/dash-attack while preserving
+  frame counts and hold sheets; cold-open uses procedural pixel fox Kiku.
+- **Produced audio**: 7 offline-composed 20–24 s WAV loops (title, shrine,
+  bamboo, sanctum, boss, boss_p2, ending) with koto/flute/taiko/bass/pads +
+  circular reverb; WebAudio sample engine with convolver reverb send,
+  crossfades, preload, per-track ambience beds, synth fallback; ~4.8 MB.
+- **Visual polish**: draft name hierarchy fixed, enemy HP bars closer to
+  sprites, QA action shots cleaned/repositioned.
+- **QA 92/92**, 0 errors; docs `redesign-6.6.md`, architecture, standard,
+  backlog KG-074; footer `v6.6 · RESONANCE`; 6.6 features sheet and reel.
+
+## KAGAMI 6.5.0 — Ascent (2026-12-27)
+
+- **P0 fixes**: projectile cull uses FLOOR bounds (top-band shots/casts no
+  longer vanish); gate dwell matches the drawn ellipse (44×28, 0.2 s);
+  telegraphs resolve after player input + dash i-frames start at stateT 0 +
+  body separation skipped during dash/flip; route strip/map/petal HUD
+  collisions fixed and HUD hidden under overlays; final-boss clear persists
+  `clearedStage` and reloads into the ending; thief dialogue `seen` saved;
+  draft wraps by choice count; boss draft subtitle generic.
+- **Balance/feel**: cleave 135°/102 range/46 dmg/active [0.13,0.23]; light3
+  30, dash-attack 28; parry [0.02,0.14] total .28 cd .44, Mirror Eye 0.18 s
+  at rank 2, riposte 1.6×, stun/stagger .7/.95 s; flip cd 1.0/AoE 6/mark
+  1.1 s; bloom `gainBloom` applies Sakura +15% everywhere and ×0.3 during
+  Moonrise; Sakura dash-exit speed; trimmed lunges + stronger light knockback;
+  elite Chochin 4-lane fan; Kasa facing-vector shield; Mirror Image hits
+  twice; Foxfire 3 s matching desc; single Glass Bell sfx; R bloom binding
+  removed; gate reward toasts.
+- **Navigation/meta**: boss clears offer two Boon gates (active-biased vs
+  passive-biased) with first-card previews; arena clears offer Boon vs
+  REST/MOON/SPIRIT; Mirror expanded to 5 rows with **Cast Focus** (-15% cast
+  cd per rank, 60/100) and **Second Wind** (once/run revive at 4 petals,
+  120); Mirror overlay re-laid; contextual first-run onboarding prompts +
+  pause controls legend.
+- **Visual**: scaled actor sprites alpha-thresholded + 5-bit posterized
+  (no blurry fringes, thief purple preserved); 3-band contact shadows; boss
+  scales Widow .90 / Crane .86 / Thief 1.02 with floor pool + orbiting mirror
+  shards; ink-outlined grounded gates + clear plate; HUD accent cleanup,
+  style word, route strip fix; map overlay clean; compact cold-open panel.
+- **QA 86/86**, 0 errors; docs `redesign-6.5.md`, architecture, standard,
+  backlog KG-073; footer `v6.5 · ASCENT`; 6.5 features sheet and reel.
+
+## KAGAMI 6.4.0 — Descent (2026-12-27)
+
+- **Full-screen court**: six new floor-first 736×414 arena plates (Shrine
+  blue flagstones, crimson bell court, Bamboo mossy courtyard/ink ring, Sanctum
+  violet mirror floor, obsidian/silver mirror rings); playable `FLOOR` now
+  592×284 (73% of the 640×360 canvas, `x24..616 y56..340`); all waves remapped
+  and bosses repositioned; static full-arena camera (no ±22/±8 pan; only
+  whole-pixel kick/shake).
+- **Hades-style navigation**: after every non-final clear, two walk-in torii
+  gates appear — **BOON** (3-card draft) and region reward (**REST** +2 petals
+  +8 Moon / **MOON** +20 Moon +1 petal / **SPIRIT** skill level-up +8 Moon).
+  Hold inside a gate ring for 0.25 s to commit. Gates state persists
+  (`clearedStage`, pre-rolled `pendingDraft`) across reloads; no chamber
+  replay. **Route map** on M/Tab freezes the sim, shows the 6-node descent,
+  current/cleared/boss nodes, gate rewards and full controls; compact route
+  strip bottom-left in play.
+- **Combat feel**: free **Q Cast** instant piercing blade (16 dmg, 1.0 s cd,
+  parry refunds to ready); **F Form** stance swap now matters (Sakura +8%
+  move/+15% bloom, Ink +15% damage/cast pierce 2); **Moonrise** auto-triggers
+  at 100 bloom (5.5 s, kills chain petal blasts; no R key); snappier timings
+  (move 234, dash 840/0.14/0.42, light 0.16/0.17/0.26, heavy 0.34, cleave 0.40,
+  hurt 0.14, parry [0,0.16] total 0.24, parry/cast cancel attack startup);
+  moving auto-aim cone (±0.65 rad) instead of backward snap; hitstop/kick/
+  shake cut roughly half; light 13/15/28; cleave 48 in a 302° directional
+  tapered brush sweep (no full hoop); elite variants (1.6× HP, gold ring,
+  +4 Moon; elite Kasa/Chochin/Koi/Oni with extra lanes/double slam); enemy
+  speeds +15%.
+- **Declutter**: compact HUD (petals + Moonrise bar only; 86×38 style chip;
+  slim skill strip; bottom-left Cast/Stance kit); HUD hidden on draft/dead;
+  merged per-target damage numbers and single status label; removed STAGGER/
+  BLOCK words, cleave inner rings/pixelBurst, light orbit grit, light attack
+  ghosts; fewer particles/ambient motes; flash cap 0.05; 10px low-health
+  vignette; pixelised Kiku dialogue portrait; map/legend replaces tutorial
+  strip.
+- **QA 81/81**, 0 console errors (new contracts: 73% floor + static camera,
+  gates + reload resume + walk-in dwell, map overlay freeze, right-gate Moon/
+  Spirit rewards, Q cast/cooldown/parry refund, Moonrise auto, Ink +15%,
+  elite HP, directional cleave arc, updated hold/impact/auto-aim contracts).
+  Docs `redesign-6.4.md`, architecture, combat standard, backlog KG-072;
+  footer `v6.4 · DESCENT`; before/after arenas sheet, features sheet and
+  10 s Descent reel in `qa-shots/`.
+
+## KAGAMI 6.3.1 — Hunt fixes (2026-12-27)
+
+Follow-up judge pass (combat 7.0/10, visuals 8.0/10) closed the remaining
+exploits and loop bugs.
+
+- **Ranged AI fixed**: Chochin/Koi had no `strike` duration, so after firing
+  once they froze in `strike` forever and held the only ranged token
+  (blocking every other ranged foe). Both attacks now have a 0.12 s release
+  beat with a defensive fallback, return to `recover`/cooldown and fire
+  repeated volleys; ranged token counts the short release beat.
+- **Run/save integrity**: `damagePlayer` and Mirror Heart heals persist
+  `progress.hp` immediately, so reloading mid-stage keeps damaged HP; the
+  clear heal is once per stage (`healedStage`) and the draft (`pendingDraft`)
+  is persisted at the moment of clear, closing the post-clear restart/refresh
+  heal exploit. Clearing clears telegraphs/projectiles/zones first; dead/
+  post-clear guards added to draft/ending transitions; boss phase transitions
+  and death also clear `zones`/`ringsV`/`timers`; Crane dive's delayed inkpool
+  checks `bossCanFollow`.
+- **Honest RETURN STROKE**: the Crane's P2 return wave fires down the locked
+  telegraph direction (was using the pre-lock aim) from a collinear spawn
+  offset; sweep/feather spawn offsets are collinear too. QA tests post-lock
+  angle error (<0.03 rad) and cross-track offset (<1.5 px) after moving the
+  keeper following lock.
+- **Parry truth**: the guard now draws a full 360° ring (matching the hit
+  rule) plus the brighter facing crescent; the riposte window chains heavy
+  and buffered skills as well as light.
+- **Bosses/polish**: removed Mirror Thief's extra `cycle++` in stance (no more
+  skipped sequence entries); HUD foe counter includes rising foes; ending
+  shows `MOON SHARDS +80 · MOON HELD`; footer `v6.3.1`.
+- **QA 72/72**, 0 console errors (new contracts: repeated ranged volleys +
+  no strike freeze, reload keeps damaged HP, draft resume keeps once-only
+  heal, RETURN STROKE post-lock truth). Live smoke verified.
+
+## KAGAMI 6.3.0 — Hunt (2026-12-27)
+
+- **Run stakes + Mirror of Night**: HP now carries chamber to chamber
+  (`progress.hp`; arena clear +1, boss +2); death ends the run, banks
+  `12 + 4×stage` Moon Shards (max 32), resets stage/skills/lv/hp and saves a
+  fresh run; clearing the game awards **+80 Moon** and `clears`. Drafts persist
+  (`progress.pendingDraft`) so reloading mid-draft resumes the same 3 cards;
+  pause Restart Fight keeps actual current HP (no free heal). New title
+  **MIRROR** overlay (`MIRROR_UPGRADES`): Petal Vitality (+1 max petal, 4
+  ranks 40/80/120/160), Mirror Eye (+0.02 s parry window, 50/90 — mirrored in
+  the parry crescent/frames), Opening Hand (fresh run starts with a seeded
+  random active skill, 90). Meta persists across New Game and reloads; old v4
+  saves normalize with default meta.
+- **Crisp 1:1 stage + smaller cast + more space**: removed the 1.12
+  fractional zoom and fractional depthScale; world is pixel-exact 1:1 over
+  **736×414** plates (pan/kick are whole pixels). New scale ladder — hero
+  ~64 px, Sumi 1.12, Chochin .82, Kasa .72, Koi .95, Oni .66, Bell Widow .84
+  (~140 px), Ink Crane .80, Mirror Thief .76 — with collision radii sized to
+  the art, a larger `FLOOR` (52..588 × 168..336, +20% area) and remapped wave
+  spawns (Sanctum W2 split so the two Oni arrive in separate waves). Scaled
+  actor sprites are down-baked once (high-quality resample cache) and drawn
+  1:1 to end nearest-neighbour row dropout. Plates regraded + de-speckled at
+  736×414: brighter stage colour than 6.1, quieter glints than first 6.3 (QA
+  band mean 36–70 / std 12–46 / detail 2.5–8.2).
+- **Presentation**: crisp scanline shadows (no AA ellipse), no gradient
+  vignette, outlined floating text; HUD lacquer plates with compact labels,
+  dynamic petal spacing/width (fits 12 petals clear of the boss plate),
+  framed boss bar with 25% ticks + per-boss transition names; draft cards
+  with exact 2× icon medallion, auto-fit names, chevron cursor; brighter
+  title menu rows + outlined logo; dead screen summary card with Moon total
+  and ESC hint.
+- **Combat balance & honesty**: mobs are multi-hit and scale with
+  `region.hpMul` (Sumi 20/2, Chochin 18/1, Koi 26/2, Kasa 46/3, Oni 118/5);
+  dash back to 1 base charge (+Wind Step), recharge .46 s; flip loses
+  i-frames and dodge rewards; enemies/bosses take turns (ranged cap 1
+  windup); projectile telegraph origins now equal the spawn point, widths
+  equal `2*(r+14)`, projectiles draw at collision y (no -8 visual offset),
+  RETURN STROKE flies at a fixed 230 px/s; arc slack .22→.06 rad, Kasa charge
+  lane 64 px; Mirror Thief stance duration matches its tell and counters via
+  `damagePlayer`; boss AI waits out the intro banner, phase transitions clear
+  telegraphs/rings/projectiles/zones, BELL ECHO re-aims at the keeper's
+  current spot, `boss_p2` track; raised audio tell volumes, 118→88 Hz
+  heartbeat, separate `playerdie` cue, clear chime; `;` glyph + Wind Step
+  comma fix; draft no longer offers level-3 cards when thin.
+- **Authored hero attack art**: new generated cutouts `hero-sweep`,
+  `hero-slam`, `hero-cleave`, `hero-lunge` (Bing green-screen → existing
+  hero_process pipeline) wired into light3 / heavy / cleave / dash-attack
+  and their smear frames; active-swing afterimages resolve the actual attack
+  frame, only spawn when the lunge displaced the keeper, and use a lower
+  alpha; cleave VFX is a full-circle vermilion/gold crescent under actors
+  plus a quiet ground ring.
+- **QA 71/71**, 0 console errors (new contracts: draft reload resume, Opening
+  Hand, Mirror Eye 0.20 s parry, glyph coverage, ranged turn-taking,
+  projectile telegraph origin, pause-restart HP, clear-vs-death Moon, plus
+  all 6.3 contracts: 736×414 plates, multi-hit mobs + hpMul + 1-charge dash,
+  authored hero cutouts, HP carry 5→6, death banking + run reset, ending
+  meta + Mirror purchase, Crane velocity-matched lanes). Docs
+  `redesign-6.3.md`, architecture, combat standard, backlog KG-070; title
+  footer `v6.3 · RUN`; author/rebuild of before/after arenas sheet, features
+  sheet and 60 fps reel in `qa-shots/`.
+
+## KAGAMI 6.2.0 — Fluid (2026-12-27)
+
+- **Input & movement feel**: isotropic top-down movement (vertical speed no
+  longer ×0.72/0.82), tighter accel/stop (damp 22), dash carries momentum
+  into held movement instead of stopping dead, dash i-frames widened to
+  0.01–0.14 s, input buffer .19 → .26 s, camera follow tightened (damp 10),
+  flip shortened .24 → .18 s with cooldown 1.05 → 0.75 s.
+- **Instant heavy + hold-to-cleave**: pressing heavy now swings HEAVY
+  immediately (no charge stance / key-release wait); holding heavy through
+  the 0.13 s wind-up upgrades the same swing into CLEAVE before heavy's
+  active frame (never double-hits). Tutorial strip updated.
+- **Dash cancel flexibility**: dash now cancels attack startups from t≥.02 s
+  (was active[0]−.02) as well as cast/parry/idle; cast recovery cut .20 →
+  .14 s and cancels into light/heavy/flip/parry after .06 s; dash attack
+  softly re-aims at the nearest foe.
+- **Soft auto-aim everywhere**: every light chain link, heavy, cleave, dash
+  attack and skill cast snaps to the nearest target in reach (170–280 px)
+  even while moving; moving attacks no longer swing in the run direction
+  and whiff (QA: moving left → aim right, enemy 999→987).
+- **Less stop-start**: regular enemy kills no longer trigger slow-motion
+  (was .22 s per kill; boss/death slow-mo kept); hitstop retuned for flow:
+  light .042 s, heavy .082 s, crit .105 s, kills .06 s, parry .09 s.
+- **QA 61/61**, 0 console errors (5 new fluid contracts + updated impact
+  thresholds): instant heavy tap, hold-upgrade without hitting on heavy,
+  two-tick dash cancel, moving soft-aim hit, cast recovery/cancel timing,
+  no slow-mo on regular kills. Docs `redesign-6.2.md`, architecture,
+  combat standard, backlog KG-069; title footer `v6.2 · FLUID`; before/after
+  input strips + 60 fps fluid reel in `qa-shots/`.
+
+## KAGAMI 6.1.0 — Clarity (2026-12-27)
+
+- **Regraded top-down arena plates**: all six arena/boss backdrops
+  re-processed from the 1248×832 sources — 3×3 median denoise, radial depth
+  blur (0.35 px floor → 0.85 px perimeter/top), saturation ×0.74, contrast
+  ×0.90, exposure ×0.88, radial navy wash 10→30%, 40-colour quantise.
+  High-frequency luma detail drops 4–5× (9.6–18.3 → 2.2–3.9), luma spread
+  roughly halves (clarity QA contract: mean ≤ 50, std ≤ 28, hf ≤ 4.5).
+  Title key art untouched.
+- **Layer separation**: 6% background-only veil drawn after the plate so
+  ambient, telegraphs, actors and VFX stay full-bright; ambient density
+  reduced (petals 26→15, leaves 20→12, motes 28→16).
+- **QA 56/56**, 0 console errors (new readability contract over the six
+  generated plates); `?noart` clean; `ART_VERSION` 61; footer
+  `v6.1 · CLARITY`. Docs `redesign-6.1.md`, architecture, combat standard,
+  backlog KG-068; before/after clarity sheet + 11.7 s clarity reel in
+  `qa-shots/`.
+
+## KAGAMI 6.0.0 — Top-Down (2026-12-27)
+
+- **High-angle top-down arena art**: all six arena/boss backdrops regenerated
+  with Bing Image Creator (MAI-Image-2.6-Flash) as top-down 3/4 painted
+  courts — shrine + bell court, bamboo clearing + moonlit torii ring, mirror
+  hall + shattered sanctum — cropped 16:9, downscaled to 640×360, quantised
+  to 56 colours. `ART_VERSION` 60; procedural `?noart` fallbacks unchanged.
+- **Top-down follow camera**: `game.cam` damped look-ahead toward the keeper
+  and facing (clamped ±22 / ±8 world px, forced to 0 under reduced motion);
+  `drawPlay` applies a 1.12 base crop + follow pan + impact zoom punch, so
+  the painted arena always fills the 640×360 frame. New soft cinematic
+  vignette before HUD.
+- **Arena floor & waves**: `FLOOR` becomes a taller top-down court
+  (`x 74..566, y 178..330`, height 124→152, area +15%); all region wave
+  spawns remapped across it (`x 92..548, y 190..318`).
+- **Grounded actors**: two-step contact shadows (soft outer pool + denser
+  core), subtle depth scale (0.94→1.06 by floor y), enemy health pips
+  (`hpShowT`, 1.8 s) above damaged foes.
+- **Hades-style chamber dressing**: arena waves enter through spawn sigils
+  (`castRing` floor sheet + inward ring + dust per spawn), chamber/wave/foe
+  readout under the bloom gauge (`CHAMBER 1/6 · WAVE 1/2 · 5 FOES`),
+  `CHAMBER CLEAR` (+ `+1 PETAL`) callout on clear, lighter draft veil so the
+  arena stays visible behind boon cards.
+- **QA 55/55**, 0 console errors (new contracts: 7 painted backgrounds;
+  floor/wave bounds; follow camera clamp + reduced motion; spawn sigils +
+  health pips). Docs `redesign-6.0.md`, architecture, combat standard,
+  backlog KG-067. Title footer `v6.0 · TOP-DOWN`; before/after arena sheet
+  and 11.7 s top-down reel in `qa-shots/`.
+
+## KAGAMI 5.2.0 — Duel (2026-12-27)
+
+- **Boss duels rebuilt around commit → lock → second decision** (game-bosses
+  rules): wind-ups now track the keeper for a fraction of the tell, then lock
+  and freeze the telegraph; every move prints a readable callout over the
+  boss and uses move-specific poses/FX.
+- **Bell Widow**: BELL SWING tracks 42% then locks, locks arc and can be
+  parried; phase 2 adds a return **SECOND CUT** 0.32 s later (different arc,
+  tracked 34%) that is cancelled if the first cut is parried. DEEP TOLL adds
+  a `glassBell` mandala VFX and a second sequential ring. GRAVE TOSS in P2
+  leaves a delayed **BELL ECHO** at the locked impact spot. BELL CHARGE gets
+  a dash trail.
+- **Ink Crane**: INK SWEEP releases 2 (P1) / 3 (P2) waves; P2 adds a tracked
+  **RETURN STROKE** after the fan. FEATHER FAN now telegraphs every feather
+  with its own honest line (5 lines per volley); P2 fires a re-aimed
+  **SECOND FAN**. DIVE adds a floor shock ring on landing in P2. INK STORM
+  grows to 8 circles in P2. Crane folds into its dive cutout during dive
+  wind-up.
+- **Mirror Thief**: SHADE/MIRROR DASH adds a delayed **MIRROR BURST** circle
+  in P2; BLADE RAIN adds **MIRROR HAIL** (4 extra circles) in P2; TWIN CUT is
+  now two sequential telegraphed cuts (first locked, **SECOND CUT** tracked)
+  instead of one simultaneous pair; move-specific thief poses (dash, cast,
+  atk2, parry) and `mirrorBurst`/`mirrorCut` VFX.
+- **Boss callouts, VFX & trails**: per-move names above the boss (`lastMove`
+  for tests), `glassBell` on TOLL, `glassShatter` on TOSS blasts,
+  `mirrorBurst`/`mirrorCut` on Thief moves, `petalStorm` on boss death, and
+  dash trail puffs/petals for every boss dash.
+- QA **51/51**, 0 console errors (new contracts: track-then-lock swing;
+  SECOND CUT queued and parry-cancelled; Crane 5-line feather fan + RETURN
+  STROKE; BELL ECHO; sequential Twin Cut). Docs: `redesign-5.2.md`,
+  `boss-moves.md`, architecture/combat standard, backlog KG-066. Title footer
+  `v5.2 · DUEL`; before/after sheet + 15 s boss reel in `qa-shots/`.
+
+## KAGAMI 5.1.0 — Performance (2026-12-27)
+
+- **Hold sheets** (`HINA_HOLDS`): every hero attack now walks an uneven
+  per-drawing hold table instead of uniform sampling — anticipation holds,
+  the pre-contact smear is one short beat, contact spans the exact active
+  window, and carry-through/settle breathe out. Light1/2 7f, light3 9f,
+  heavy 10f, cleave 11f, dashatk 6f; contact still lands on `active[0]` and
+  the last active drawing holds through `active[1]`.
+- **Smear drawings**: opaque, sheared + stretched strike-pose smear frames
+  added right before contact on every hero attack, on every yokai wind-up
+  (last wind-up frame), Bell Widow's wind-up and Ink Crane's dive. No soft
+  glow/ghost substitute for the blow. Enemy/boss wind-ups ease in (`k^1.3`)
+  and strikes snap out then settle (`1-(1-k)^1.7`).
+- **Impact contract**: hitstop tiers light .055 s / heavy .095 s / crit
+  .12 s (boss hits same); hit bodies get recoil squash-and-shove (2 px light,
+  4 px heavy, wider + shorter sprite through the freeze, decays after);
+  impact star shrunk and moved to the contact side so it stays off the
+  body's centre; sparks fly away from the attacker; kill slow-mo raised to
+  .22 and kill hitstop to .08; parry hitstop .10.
+- **Skills/doc reference**: unchanged 5.0 VFX sheets + Style meter. New
+  `docs/kagami/redesign-5.1.md`, architecture + combat animation standard
+  updated, backlog KG-065.
+- QA **46/46**, 0 console errors (new contracts: uneven hold sheets sum to
+  frame data and stay in sync; smear frames on wind-ups; hitstop tiering +
+  recoil + off-centre stars). Title footer `v5.1 · PERFORMANCE`; before/after
+  stills and a 60 fps focused reel in `qa-shots/`.
+
+## KAGAMI 5.0.0 — Style (2026-12-27)
+
+- **VFX sprite sheets**: new `apps/kagami/js/vfx-art.js` bakes 23 anchored
+  multi-frame pixel strips (no network assets): projectiles `ember`, `ink`,
+  `wave`, `feather`, `blade`, `bladeInk`, `tide`; skill/impact sheets
+  `castRing`, `petalStorm`, `glassBell`, `glassShatter`, `chainLink`,
+  `hookHead`, `mirrorCut`, `mirrorBurst`, `foxfirePool`, `foxfireBurst`,
+  `plumMark`, `plumBolt`, `plumBurst`, `inkPool`, `petalGuard`, `guardBreak`.
+  Projectiles are no longer rectangles: they use animated sheets with a 1 px
+  ink rim, hot-core/cool-rim ramps and comet-trail particles.
+- **FX queue + renderer**: `game.fx` with `spawnFx` / `updateFx`, `drawFx` /
+  `vfxDraw` floor/over layers; multi-part sequences for Chain Draw (link chain
+  + animated hook, reel) and Mirror Image (3 cooling attack-pose ghosts +
+  ripple + mirrored cut arcs).
+- **All 8 active skills rebuilt as sequences**: Petal Storm spiral-petal nova;
+  Chain Draw chain+hook+reel; Mirror Image ghost dash + double cut; Glass Bell
+  mandala then shatter burst/stun; Foxfire Step burst + animated trail pools;
+  Ink Tide wave projectile + ink burst; Plum Rain ground sigils + falling
+  bolts + five-petal bursts; Sakura Guard orbiting ward + guard-break FX.
+  Skill hits/guards/kills keep the existing zoom, hitstop and flash.
+- **Style rank meter** (`STYLE_RANKS`): D → C (60, CLEAN) → B (180, BRUTAL) →
+  A (360, ARTFUL) → S (600, SAKURA). Gains on hits, heavies/skills, crits,
+  guards, perfect dodges, parries and kills; decays after 2.4 s idle; taking a
+  hit cuts score to 40%. Rank-up fires ring + zoom + callout + bloom bonus
+  (+ petal storm at S). Top-right HUD box shows rank letter + progress bar.
+- **New game-dev skills installed** under `.opencode/skills/`: 2MeterScale
+  pixel-motion family (9 animation skills, MIT) and our `pixel-vfx-craft`
+  distillation of spritefx/pixelfx craft rules.
+- Title footer `v5.0 · STYLE`; `ART_VERSION` 50; saves (`kagami_v4_save`),
+  controls and story budget unchanged.
+- QA **43/43**, 0 console errors (VFX sheet coverage, all 8 skill FX
+  sequences, projectile trails, style climb/break). Before/after stills and a
+  focused skill/VFX reel in `qa-shots/`; docs `redesign-5.0.md`, architecture,
+  combat animation standard, backlog KG-064.
+
+## KAGAMI 4.6.0 — Tempo (2026-12-27)
+
+- Combat feel pass: snappier frame data (light1 .18s, light2 .19s, light3 .29s,
+  heavy .37s, cleave .43s, dash attack .27s), input/window timings re-tested.
+- Juice: crisp hit-star flashes at every impact, camera zoom punch on hits,
+  parries, boss phases and kills, soft active-swing afterimages behind the
+  blade, perfect-dodge reward (`DODGE` callout + bloom + slow-mo beat) on dash
+  or flip i-frame passes, and new low-sprint dash cutout with trailing ghosts.
+- More animation frames + new hero cutouts: `hero-run-b.png` alternates into an
+  8-frame two-stride run cycle; `hero-dash.png` powers a new 4-frame dash
+  strip; `hero-hurt.png` powers a 4-frame recoil strip. Attack strips expanded:
+  light1/light2 5→7, light3 6→8 (2 active), heavy 7→9 (2 active), cleave 8→10
+  (2 active), dashatk 4→6, cast 4→6, parry 3→4, flip 4→6.
+- Enemy/boss strips expanded: every yokai idle 4→6, windup 5→7, strike 3→5;
+  Bell Widow idle→7, windup→7, strike→5; Ink Crane fly 5→8 (full loop),
+  dive 4→6 (played across the dash). Rage palette clones reuse all frames.
+- QA 39/39, 0 console errors (new hit-juice and perfect-dodge contracts;
+  timing/strip assertions updated); docs `redesign-4.6.md`, architecture note,
+  combat-animation standard, backlog KG-063; before/after captures + focused
+  combat reel in `qa-shots/`.
+
+## KAGAMI 4.5.0 — Night Parade (2026-12-27)
+
+- Rest of the cast now matches the generated hero art: all five yokai
+  (Ink Rat, Lantern Imp, Umbrella Yokai, Koi Spirit, Oni Brute), both bosses
+  (Bell Widow, Ink Crane) and Kiku's dialogue portrait.
+- Assets in `apps/kagami/assets/`: `mon-*-{idle,strike}.png` (5 pairs),
+  `boss-widow-{idle,strike,slam}.png`, `boss-crane-{fly,dive}.png` and
+  `kiku-portrait.png` (64x64). Every cutout is chroma-keyed from Bing Image
+  Creator (MAI-Image-2.6-Flash) green-screen art with despill, anchored fixed
+  canvases, 1 px navy outline and 64-colour palette.
+- `enemies-art.js` / `boss-art.js` build the same strip counts as before from
+  the cutouts via anchored transforms: yokai idle 4 / windup 5 / strike 3 plus
+  chase/run/swim/step/open; Bell Widow idle 5 / windup 5 / strike 3; Ink Crane
+  fly 5 / dive 4. Rage phases are palette clones (widow oxblood/ember, crane
+  steel/jade) preserving silhouette and timing. `?noart` falls back to the
+  previous Pen frames per character.
+- Kiku's dialogue portrait is a pixelised 64x64 generated illustration loaded
+  via `registerKikuPortrait` with the Pen fallback intact.
+- QA 37/37, 0 console errors (new generated-cast size assertion); docs
+  `redesign-4.5.md`, architecture note, backlog KG-062; fresh stills.
+
+## KAGAMI 4.4.0 — The Keeper Redrawn (2026-12-27)
+
+- Main character art completely replaced: seven generated full-body anime
+  pose cutouts (base, run, windup, slash, rise, cast, guard) on a shared
+  224x144 transparent sprite canvas / foot anchor, 104 px body height.
+  Sources came from Bing Image Creator (MAI-Image-2.6-Flash, green-screen
+  prompts), keyed with a per-image corner-sampled chroma matte, despilled,
+  1 px navy outline, 64-colour palette (97 KB total in
+  `apps/kagami/assets/hero-*.png`).
+- Ink form and Mirror Thief are palette swaps of the same generated poses
+  (indigo/jade and violet/rose, skin protected) instead of separate
+  procedural builds.
+- Animation strips keep the 4.3 timeline contract: idle 6, run 8, light1/2 5,
+  light3 6, heavy 7, cleave 8, dashatk/cast/flip 4, parry 3, hurt 2, built
+  from the generated poses plus anchored rotation/scale variants. `?noart`
+  still falls back to the old Pen strips.
+- QA 36/36, 0 console errors (new generated-hero assertion); docs
+  `redesign-4.4.md`, architecture note, backlog KG-061; fresh stills.
+
+## KAGAMI 4.3.0 — Painted Worlds, Real Swings (2026-12-27)
+
+- Generated painted backdrops replace the procedural title and arena bakes:
+  640x360 PNGs in `apps/kagami/assets/` loaded before boot, with the old Pen
+  bakes kept as automatic fallback (`?noart` forces them). Title key art and
+  Shrine come from FLUX.1-schnell (HF Space); the five remaining arenas from
+  Bing Image Creator (MAI-Image-2.6-Flash), cropped to 16:9 and each
+  downscaled/palette-quantised to the game grid.
+- Title screen uses the painted poster (procedural Hina hidden when it is
+  loaded) and an ink plate keeps the menu readable.
+- Combat animation rewrite: multi-frame attack strips (light 5, light3 6,
+  heavy 7, cleave 8, dash attack/cast/flip 4, parry 3, hurt 2, run 8) walked
+  through `[pre-contact | active | post-contact]` segments on the hit clock;
+  contact lands on `active[0]` and holds through `active[1]`, follow-through
+  covers recovery. Enemy wind-ups now 5 poses and strikes 3; Bell Widow
+  wind-up 5 and Ink Crane dive 4.
+- New standard `docs/kagami/combat-animation-standard.md`, docs
+  `redesign-4.3.md`, architecture note; QA 35/35 with 0 console errors
+  (cross-platform Playwright runner), 6 new animation contracts; portal card
+  refreshed; backlog KG-059/KG-060.
+
 ## KAGAMI 4.2.0 — Redrawn (2026-12-23)
 
 - Art overhaul so the game no longer reads like 4.0/4.1 at a glance; image

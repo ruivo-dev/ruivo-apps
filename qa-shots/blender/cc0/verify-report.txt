@@ -1,0 +1,43 @@
+codec base64 fallback: atob and Buffer paths agree (25 bytes)
+pack: 10 models, 19 material slots
+pack totals: tris=8229 verts=5200 base64=146.6KB
+
+MODEL                     TRIS VERTS  JS(KB) SLOTS                    BOUNDS min .. max (x,y,z)                        parts closed/open degen
+------------------------- ----- ----- ------- ------------------------ ------------------------------------------------ ------------ -----
+rock_07                     900   492    14.8 rock:852,snowRoof:48         -0.63,-0.10,-1.20 .. 0.63,0.97,1.20                                                          closed vol=1.68    parts 0+/2open degen=0
+rock_09                     796   550    14.9 rock:650,snowRoof:146        -0.51,-0.10,-1.00 .. 0.51,0.36,1.00                                                          open vol=0.36      parts 0+/2open degen=0
+rock_face_01               1044   785    20.5 rock:814,snowRoof:230        -3.18,-0.10,-2.47 .. 3.18,4.53,2.47                                                          open vol=12.38     parts 0+/2open degen=0
+rock_face_02               1091   655    18.9 rock:1058,snowRoof:33        -2.30,-0.10,-1.79 .. 2.30,4.11,1.79                                                          open vol=7.61      parts 0+/2open degen=0
+moon_rock_02                560   282     8.8 stone:560                    -0.50,-0.10,-0.51 .. 0.50,0.72,0.51                                                          closed vol=0.39    parts 1+/0open degen=0
+moon_rock_04                559   282     8.8 stone:559                    -0.38,-0.10,-0.55 .. 0.38,0.24,0.55                                                          open vol=0.10      parts 0+/1open degen=0
+tree_stump_01               946   734    19.0 bark:736,snowRoof:210        -0.82,-0.10,-0.92 .. 0.82,0.57,0.92                                                          open vol=0.57      parts 0+/2open degen=0
+dry_branches_medium_01      846   504    14.6 bark:779,snowRoof:67         -0.90,-0.10,-1.10 .. 0.90,0.45,1.10                                                          open vol=0.02      parts 0+/2open degen=0
+street_lamp_01              890   552    15.7 metal:762,dark:85,lantern:43 -0.31,-0.10,-0.17 .. 0.31,3.30,0.17                                                          open vol=0.03      parts 0+/3open degen=0
+stone_fire_pit              597   364    10.5 stone:547,dark:46,warning:4  -0.57,-0.10,-0.57 .. 0.57,0.21,0.57                                                          open vol=-0.01     parts 0+/3open degen=0
+
+TEXTURES (512x512 CC0)
+  snow_diff.jpg  14837 bytes  512x512 JPEG
+  snow_nor.jpg   52884 bytes  512x512 JPEG
+  ice_diff.jpg   37203 bytes  512x512 JPEG
+  ice_nor.jpg    8223 bytes  512x512 JPEG
+  total 113147 bytes (110.5 KB) / budget 310 KB
+
+PREVIEWS
+  rock_07.png                    570496 bytes
+  rock_09.png                    571231 bytes
+  rock_face_01.png               601158 bytes
+  rock_face_02.png               596195 bytes
+  moon_rock_02.png               553091 bytes
+  moon_rock_04.png               565727 bytes
+  tree_stump_01.png              594441 bytes
+  dry_branches_medium_01.png     580167 bytes
+  street_lamp_01.png             539039 bytes
+  stone_fire_pit.png             605403 bytes
+  rock_face_01_angle.png         614111 bytes
+  rock_face_02_angle.png         594223 bytes
+  street_lamp_01_closeup.png     494723 bytes
+  stone_fire_pit_top.png         606083 bytes
+  lineup_all.png                 1766292 bytes
+  lineup_scale.png               1391519 bytes
+
+RESULT: PASS — 10 models, 8229 tris, 5200 verts, 146.6KB base64, textures 110.5KB

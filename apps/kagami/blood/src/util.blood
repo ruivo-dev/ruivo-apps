@@ -1,0 +1,549 @@
+namespace kagami
+
+priv fn clampf(v: f32, lo: f32, hi: f32) -> f32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+priv fn minf(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+priv fn maxf(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+
+priv fn signf(v: f32) -> f32 {
+    if v < 0.0 { -1.0 } else if v > 0.0 { 1.0 } else { 1.0 }
+}
+
+priv fn clamp_u32(v: u32, lo: u32, hi: u32) -> u32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+priv fn dist(ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let dx = ax - bx
+    let dy = ay - by
+    std.f32.sqrt(dx * dx + dy * dy)
+}
+
+priv fn dist2f(ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let dx = ax - bx
+    let dy = ay - by
+    std.f32.sqrt(dx * dx + dy * dy)
+}
+
+priv fn angle_diff(a: f32, b: f32) -> f32 {
+    let d = a - b
+    if d > PI { d - TAU } else if d < -PI { d + TAU } else { d }
+}
+
+priv fn seg_dist(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let dx = bx - ax
+    let dy = by - ay
+    let l2 = dx * dx + dy * dy
+    let t0 = if l2 > 0.0001 { ((px - ax) * dx + (py - ay) * dy) / l2 } else { 0.0 }
+    let t = clampf(t0, 0.0, 1.0)
+    let cx = ax + dx * t
+    let cy = ay + dy * t
+    dist(px, py, cx, cy)
+}
+
+priv fn clamp_floor_x(x: f32, r: f32) -> f32 {
+    clampf(x, FLOOR_X0 + r, FLOOR_X1 - r)
+}
+
+priv fn clamp_floor_y(y: f32, r: f32) -> f32 {
+    clampf(y, FLOOR_Y0 + r, FLOOR_Y1 - r)
+}
+
+// ── Deterministic RNG ───────────────────────────────────────────────────────
+
+@overflow(wrap)
+priv fn rng_next(mut w: World) -> u64 {
+    w.rng = w.rng * 6364136223846793005 + 1442695040888963407
+    let x = w.rng
+    let y = x ^ (x >> 33)
+    let z = y * 0xff51afd7ed558ccd
+    z ^ (z >> 29)
+}
+
+priv fn rng_unit(mut w: World) -> f32 {
+    (rng_next(mut w) >> 12).to_f32() / 4503599627370496.0
+}
+
+priv fn rng_range(mut w: World, lo: f32, hi: f32) -> f32 {
+    lo + rng_unit(mut w) * (hi - lo)
+}
+
+priv fn rng_int(mut w: World, n: u64) -> u64 {
+    if n == 0 { 0 } else { rng_next(mut w) % n }
+}
+
+// ── Run derived stats ───────────────────────────────────────────────────────
+
+priv fn skill_lv(w: World, id: u32) -> u32 {
+    if id < SK_MAX { w.levels[id] } else { 0 }
+}
+
+// Round 17: single rank-cap rule shared by drafts, shop, spirit, events and
+// debug grants (0..28 rank 3, duos 29..31 and verb boons 32..40 rank 1,
+// magick/verb boons 41..47 rank 2).
+priv fn skill_cap(id: u32) -> u32 {
+    if id >= 41 && id < SK_MAX { 2 } else if id >= 29 { 1 } else { 3 }
+}
+
+priv fn skill_has(w: World, id: u32) -> bool {
+    skill_lv(w, id) > 0
+}
+
+priv fn slots_used(w: World) -> u32 {
+    let n: u32 = 0
+    for i: u64 in 0..3 {
+        if w.player.skill_ids[i] >= 0 { n += 1 }
+    }
+    n
+}
+
+priv fn reach_mul(w: World) -> f32 {
+    1.0 + 0.22 * skill_lv(w, SK_LONG_REACH).to_f32()
+}
+
+priv fn moon_mul(w: World) -> f32 {
+    1.0 + 0.15 * clamp_u32(skill_lv(w, SK_MOON_SIPHON), 0, 3).to_f32()
+}
+
+priv fn dash_max_of(w: World) -> u32 {
+    2 + (if skill_lv(w, SK_WIND_STEP) >= 1 { 1 } else { 0 })
+}
+
+priv fn dash_recharge_of(w: World) -> f32 {
+    // Round 15: dash recharge 0.62 s (was 0.42) so i-frame uptime is not a
+    // permanent shield; Wind Step shaves 12%/rank.
+    0.62 * (1.0 - 0.12 * skill_lv(w, SK_WIND_STEP).to_f32())
+}
+
+priv fn magick_max_of(w: World) -> f32 {
+    60.0 + 18.0 * clamp_u32(skill_lv(w, SK_DEEP_WELL), 0, 2).to_f32()
+}
+
+priv fn magick_regen_of(w: World) -> f32 {
+    MAGICK_REGEN + 1.5 * clamp_u32(skill_lv(w, SK_DEEP_WELL), 0, 2).to_f32()
+}
+
+priv fn omega_cost_of(w: World) -> f32 {
+    maxf(6.0, OMEGA_COST - 4.0 * clamp_u32(skill_lv(w, SK_OMEGA_EDGE), 0, 2).to_f32())
+}
+
+priv fn weapon_dmg_mul(w: World) -> f32 {
+    if w.weapon == 1 { 0.94 } else if w.weapon == 2 { 1.2 } else { 1.0 }
+}
+
+priv fn weapon_reach_mul(w: World) -> f32 {
+    if w.weapon == 1 { 0.98 } else if w.weapon == 2 { 1.08 } else { 1.0 }
+}
+
+priv fn weapon_kb_mul(w: World) -> f32 {
+    if w.weapon == 1 { 0.9 } else if w.weapon == 2 { 1.1 } else { 1.0 }
+}
+
+priv fn weapon_lunge_mul(w: World) -> f32 {
+    if w.weapon == 1 { 0.9 } else if w.weapon == 2 { 0.78 } else { 1.0 }
+}
+
+priv fn weapon_move_mul(w: World) -> f32 {
+    if w.weapon == 1 { 1.12 } else if w.weapon == 2 { 0.88 } else { 1.0 }
+}
+
+// Heavy/cleave poise identity: katana ×1.15, odachi ×1.5 (fan ×1.0).
+priv fn weapon_poise_mul(w: World, kind: u32) -> f32 {
+    if kind == AK_HEAVY || kind == AK_CLEAVE {
+        if w.weapon == 0 { 1.15 } else if w.weapon == 2 { 1.5 } else { 1.0 }
+    } else {
+        1.0
+    }
+}
+
+priv fn cleave_upgrade_threshold(w: World) -> f32 {
+    if w.weapon == 2 { 0.11 } else { 0.15 }
+}
+
+// Tessen Fan: light chain slows non-boss enemies 0.8 s.
+priv fn fan_light_slow(w: World) -> f32 {
+    if w.weapon == 1 { 0.8 } else { 0.0 }
+}
+
+// Moonfall (flags bit 2 = value 4): enemy hp ×1.25, move speed ×1.05, boss hp ×1.25.
+priv fn moonfall_on(w: World) -> bool { (w.flags & 4) != 0 }
+
+priv fn enemy_speed_mul(w: World) -> f32 {
+    if moonfall_on(w) { 1.05 } else { 1.0 }
+}
+
+priv fn style_rank_of(score: f32) -> u32 {
+    if score >= 600.0 { 4 } else if score >= 360.0 { 3 } else if score >= 180.0 { 2 } else if score >= 60.0 { 1 } else { 0 }
+}
+
+priv fn add_style(mut w: World, amount: f32) {
+    w.style_score += amount
+    w.style_t = 0.0
+    w.style_rank = style_rank_of(w.style_score)
+}
+
+priv fn add_bloom(mut w: World, amount: f32) {
+    let m = if w.player.form == 0 { 1.15 } else { 1.0 }
+    let m2 = if w.player.bloom_t > 0.0 { 0.3 } else { 1.0 }
+    w.player.bloom = clampf(w.player.bloom + amount * m * m2, 0.0, 100.0)
+}
+
+priv fn heal_player(mut w: World, amount: f32) -> f32 {
+    let p = w.player
+    if p.hp >= p.max_hp || amount <= 0.0 { return 0.0 }
+    let before = p.hp
+    let after = minf(p.max_hp, p.hp + amount)
+    w.player.hp = after
+    let gained = after - before
+    if gained > 0.0 {
+        w.events |= EV_HEAL
+        spawn_fx(mut w, FX_HEAL, p.x, p.y, 0.0, 0.0, 0.5, 18.0, 0.0, 0.0, 0.0)
+        spawn_text(mut w, TX_HEAL, p.x, p.y - 64.0, gained, 1.0, 0.8)
+    }
+    gained
+}
+
+priv fn damage_rank(w: World) -> f32 {
+    // global damage multiplier from weapon, keen edge, form and moonrise
+    let p = w.player
+    let keen = 1.0 + 0.08 * skill_lv(w, SK_KEEN_EDGE).to_f32()
+    let form = if p.form == 1 { 1.15 } else { 1.0 }
+    let moon = if p.bloom_t > 0.0 { 1.25 } else { 1.0 }
+    weapon_dmg_mul(w) * keen * form * moon
+}
+
+// ── Attack table helpers ────────────────────────────────────────────────────
+
+@derive(Copy)
+pub struct AtkDef {
+    dur: f32
+    act0: f32
+    act1: f32
+    range: f32
+    arc: f32
+    dmg: f32
+    poise: f32
+    kb: f32
+    lunge: f32
+    ring: u32
+    light_chain: u32
+    heavy: u32
+    cleave: u32
+    dash_atk: u32
+}
+
+priv fn atk_def(kind: u32) -> AtkDef {
+    // Round 8: Hades-style wind-up / contact / recovery. Lunge is total px
+    // travelled during the active window only (snap step, not a slide).
+    if kind == AK_LIGHT1 {
+        AtkDef { dur: 0.28, act0: 0.080, act1: 0.155, range: 68.0, arc: 1.6, dmg: 14.0, poise: 1.0, kb: 150.0, lunge: 16.0, ring: 0, light_chain: 1, heavy: 0, cleave: 0, dash_atk: 0 }
+    } else if kind == AK_LIGHT2 {
+        AtkDef { dur: 0.30, act0: 0.080, act1: 0.150, range: 70.0, arc: 1.65, dmg: 17.0, poise: 1.0, kb: 170.0, lunge: 18.0, ring: 0, light_chain: 1, heavy: 0, cleave: 0, dash_atk: 0 }
+    } else if kind == AK_LIGHT3 {
+        AtkDef { dur: 0.42, act0: 0.105, act1: 0.200, range: 86.0, arc: 2.15, dmg: 28.0, poise: 3.0, kb: 250.0, lunge: 28.0, ring: 0, light_chain: 1, heavy: 1, cleave: 0, dash_atk: 0 }
+    } else if kind == AK_HEAVY {
+        AtkDef { dur: 0.52, act0: 0.190, act1: 0.300, range: 92.0, arc: 2.3, dmg: 40.0, poise: 3.0, kb: 310.0, lunge: 22.0, ring: 0, light_chain: 0, heavy: 1, cleave: 0, dash_atk: 0 }
+    } else if kind == AK_CLEAVE {
+        AtkDef { dur: 0.56, act0: 0.160, act1: 0.280, range: 110.0, arc: 2.35, dmg: 52.0, poise: 4.0, kb: 210.0, lunge: 8.0, ring: 1, light_chain: 0, heavy: 1, cleave: 1, dash_atk: 0 }
+    } else if kind == AK_DASHATK {
+        AtkDef { dur: 0.34, act0: 0.050, act1: 0.150, range: 102.0, arc: 2.45, dmg: 34.0, poise: 3.0, kb: 270.0, lunge: 34.0, ring: 0, light_chain: 0, heavy: 1, cleave: 0, dash_atk: 1 }
+    } else {
+        AtkDef { dur: 0.1, act0: 0.0, act1: 0.0, range: 0.0, arc: 0.0, dmg: 0.0, poise: 0.0, kb: 0.0, lunge: 0.0, ring: 0, light_chain: 0, heavy: 0, cleave: 0, dash_atk: 0 }
+    }
+}
+
+// Round 12: per-weapon frame data. Katana is the authored baseline; the
+// tessen is quicker with a shorter step, the odachi slower/heavier with a
+// longer wind-up. Damage/reach multipliers stay in their existing helpers.
+priv fn atk_def_w(w: World, kind: u32) -> AtkDef {
+    let d = atk_def(kind)
+    if w.weapon == 1 {
+        d.dur *= 0.85
+        d.act0 *= 0.80
+        d.act1 *= 0.85
+        d.lunge *= 0.85
+    } else if w.weapon == 2 {
+        d.dur *= 1.15
+        d.act0 += 0.02
+        d.act1 *= 1.08
+        d.lunge *= 0.80
+    }
+    d
+}
+
+// ── Enemy base stats ────────────────────────────────────────────────────────
+
+priv fn enemy_base_hp(kind: u32) -> f32 {
+    if kind == 0 { 20.0 }
+    else if kind == 1 { 18.0 }
+    else if kind == 2 { 46.0 }
+    else if kind == 3 { 26.0 }
+    else if kind == 4 { 118.0 }
+    else if kind == 5 { 34.0 }
+    else { 52.0 }
+}
+
+priv fn enemy_base_r(kind: u32) -> f32 {
+    if kind == 0 { 11.0 }
+    else if kind == 1 { 12.0 }
+    else if kind == 2 { 15.0 }
+    else if kind == 3 { 12.0 }
+    else if kind == 4 { 20.0 }
+    else if kind == 5 { 12.0 }
+    else { 13.0 }
+}
+
+priv fn enemy_base_speed(kind: u32) -> f32 {
+    if kind == 0 { 142.0 }
+    else if kind == 1 { 72.0 }
+    else if kind == 2 { 74.0 }
+    else if kind == 3 { 66.0 }
+    else if kind == 4 { 52.0 }
+    else if kind == 5 { 152.0 }
+    else { 88.0 }
+}
+
+priv fn enemy_base_poise(kind: u32) -> f32 {
+    // Round 9: light-chain jabs (poise 1) must NOT stun-lock enemies. A full
+    // light chain (1+1+3=5) breaks a trash mob's poise; heavies/dash (3x) and
+    // cleave (4x) break brutes; elites get +2.
+    if kind == 0 { 5.0 }
+    else if kind == 1 { 3.0 }
+    else if kind == 2 { 8.0 }
+    else if kind == 3 { 5.0 }
+    else if kind == 4 { 12.0 }
+    else if kind == 5 { 6.0 }
+    else { 7.0 }
+}
+
+// Telegraph == hitbox single source of truth (round 11).
+priv fn sumi_hit_range() -> f32 { 70.0 + PLAYER_R }
+priv fn sumi_hit_half() -> f32 { 0.45 + 0.06 }
+priv fn body_charge_pad() -> f32 { 8.0 }
+
+priv fn enemy_attack_type(kind: u32) -> u32 {
+    if kind == 1 || kind == 3 || kind == 6 { EA_PROJ }
+    else if kind == 2 { EA_CHARGE }
+    else if kind == 4 { EA_SLAM }
+    else { EA_MELEE }
+}
+
+priv fn enemy_is_melee(kind: u32) -> bool {
+    enemy_attack_type(kind) != EA_PROJ
+}
+
+priv fn enemy_windup(kind: u32) -> f32 {
+    // Round 8: longer, readable tells (Hades-style gleam + ground telegraph).
+    if kind == 0 { 0.46 }
+    else if kind == 1 { 0.70 }
+    else if kind == 2 { 0.76 }
+    else if kind == 3 { 0.74 }
+    else if kind == 4 { 0.96 }
+    else if kind == 5 { 0.42 }
+    else { 0.80 }
+}
+
+priv fn enemy_strike(kind: u32) -> f32 {
+    if kind == 0 { 0.14 }
+    else if kind == 1 { 0.12 }
+    else if kind == 2 { 0.24 }
+    else if kind == 3 { 0.12 }
+    else if kind == 4 { 0.16 }
+    else if kind == 5 { 0.12 }
+    else { 0.12 }
+}
+
+priv fn enemy_recover(kind: u32) -> f32 {
+    // Committed post-attack recovery = the player's punish window.
+    if kind == 0 { 0.62 }
+    else if kind == 1 { 0.75 }
+    else if kind == 2 { 0.95 }
+    else if kind == 3 { 0.75 }
+    else if kind == 4 { 1.15 }
+    else if kind == 5 { 0.62 }
+    else { 0.82 }
+}
+
+priv fn enemy_cd_min(kind: u32) -> f32 {
+    if kind == 0 { 0.95 }
+    else if kind == 1 { 1.6 }
+    else if kind == 2 { 1.4 }
+    else if kind == 3 { 1.8 }
+    else if kind == 4 { 1.7 }
+    else if kind == 5 { 0.95 }
+    else { 1.9 }
+}
+
+priv fn enemy_cd_max(kind: u32) -> f32 {
+    if kind == 0 { 1.5 }
+    else if kind == 1 { 2.3 }
+    else if kind == 2 { 2.0 }
+    else if kind == 3 { 2.5 }
+    else if kind == 4 { 2.3 }
+    else if kind == 5 { 1.5 }
+    else { 2.6 }
+}
+
+priv fn enemy_hp_mul(region_idx: u32) -> f32 {
+    if region_idx == 1 { 1.12 } else if region_idx == 2 { 1.25 } else { 1.0 }
+}
+
+// Nearest target direction within range (distance minus target radius).
+// max_ang >= 3.2 means full 360 degrees. Returns (dir_x, dir_y, found).
+priv fn auto_aim_dir(w: World, px: f32, py: f32, max_range: f32, base_ang: f32, max_ang: f32) -> (f32, f32, bool) {
+    let best = 100000.0
+    let ux = 0.0
+    let uy = 0.0
+    let found = false
+    for i: u64 in 0..MAX_ENEMIES {
+        let e = w.enemies[i]
+        if e.active != 0 && e.hp > 0.0 {
+            let dx = e.x - px
+            let dy = e.y - py
+            let d = std.f32.sqrt(dx * dx + dy * dy)
+            let dd = d - e.r
+            if dd <= max_range && dd < best {
+                let ang = std.f32.atan2(dy, dx)
+                if max_ang >= 3.2 || std.f32.abs(angle_diff(ang, base_ang)) <= max_ang {
+                    best = dd
+                    ux = if d > 0.001 { dx / d } else { 1.0 }
+                    uy = if d > 0.001 { dy / d } else { 0.0 }
+                    found = true
+                }
+            }
+        }
+    }
+    let b = w.boss
+    if b.present != 0 && b.state != BS_DEAD && b.state != BS_PHASE {
+        let dx = b.x - px
+        let dy = b.y - py
+        let d = std.f32.sqrt(dx * dx + dy * dy)
+        let dd = d - b.r
+        if dd <= max_range && dd < best {
+            let ang = std.f32.atan2(dy, dx)
+            if max_ang >= 3.2 || std.f32.abs(angle_diff(ang, base_ang)) <= max_ang {
+                best = dd
+                ux = if d > 0.001 { dx / d } else { 1.0 }
+                uy = if d > 0.001 { dy / d } else { 0.0 }
+                found = true
+            }
+        }
+    }
+    (ux, uy, found)
+}
+
+priv fn nearest_target_index(w: World, px: f32, py: f32, max_range: f32, picked_mask: u64) -> (u32, f32, f32, f32, f32) {
+    // Returns (id, tx, ty, tr, dist); id 0..31 enemy slot, 32 boss, 255 none.
+    let best = 100000.0
+    let id: u32 = 255
+    let bx = 0.0
+    let by = 0.0
+    let br = 0.0
+    for i: u64 in 0..MAX_ENEMIES {
+        let e = w.enemies[i]
+        if e.active != 0 && e.hp > 0.0 && (picked_mask & (1u64 << i)) == 0 {
+            let d = dist(e.x, e.y, px, py)
+            if d - e.r <= max_range && d < best {
+                best = d
+                id = i.to_u32()
+                bx = e.x
+                by = e.y
+                br = e.r
+            }
+        }
+    }
+    let b = w.boss
+    if b.present != 0 && b.state != BS_DEAD && b.state != BS_PHASE && (picked_mask & (1u64 << 32)) == 0 {
+        let d = dist(b.x, b.y, px, py)
+        if d - b.r <= max_range && d < best {
+            best = d
+            id = 32
+            bx = b.x
+            by = b.y
+            br = b.r
+        }
+    }
+    (id, bx, by, br, best)
+}
+
+// Region / wave enemy lists. Entry = kind | (0x100 if elite).
+priv fn wave_len(region_idx: u32, wave: u32) -> u64 {
+    // Round 11: 5/6/6 = 17 kills per chamber (was 25-27 mosh pit).
+    if wave == 0 { 5 } else { 6 }
+}
+
+priv fn wave_entry(region_idx: u32, wave: u32, i: u64) -> u32 {
+    if region_idx == 0 {
+        if wave == 0 {
+            let a: [u32; 5] = [1, 0, 0, 1, 5]
+            a[i]
+        } else if wave == 1 {
+            let a: [u32; 6] = [0x102, 1, 0, 0, 5, 0x105]
+            a[i]
+        } else {
+            let a: [u32; 6] = [4, 0x102, 0x104, 5, 0, 1]
+            a[i]
+        }
+    } else if region_idx == 1 {
+        if wave == 0 {
+            let a: [u32; 5] = [3, 3, 2, 0, 6]
+            a[i]
+        } else if wave == 1 {
+            let a: [u32; 6] = [0, 0, 0, 3, 0x101, 4]
+            a[i]
+        } else {
+            let a: [u32; 6] = [0x104, 6, 3, 3, 5, 2]
+            a[i]
+        }
+    } else {
+        if wave == 0 {
+            let a: [u32; 5] = [3, 0x103, 2, 4, 0]
+            a[i]
+        } else if wave == 1 {
+            let a: [u32; 6] = [0x104, 1, 1, 2, 3, 6]
+            a[i]
+        } else {
+            let a: [u32; 6] = [4, 0x104, 3, 3, 5, 6]
+            a[i]
+        }
+    }
+}
+
+// Boss stats
+priv fn boss_max_hp(kind: u32) -> f32 {
+    // Round 17: retuned to land adaptive boss fights in the 60-90s band.
+    if kind == 0 { 3000.0 } else if kind == 1 { 3800.0 } else { 3900.0 }
+}
+
+priv fn boss_radius(kind: u32) -> f32 {
+    if kind == 2 { 19.0 } else { 23.0 }
+}
+
+// Boon base cooldowns for actives 0..14
+priv fn skill_base_cd(id: u32) -> f32 {
+    if id == 0 { 6.0 }
+    else if id == 1 { 7.0 }
+    else if id == 2 { 5.0 }
+    else if id == 3 { 8.0 }
+    else if id == 4 { 7.0 }
+    else if id == 5 { 6.0 }
+    else if id == 6 { 8.0 }
+    else if id == 7 { 9.0 }
+    else if id == 8 { 5.0 }
+    else if id == 9 { 7.0 }
+    else if id == 10 { 6.0 }
+    else if id == 11 { 8.0 }
+    else if id == 12 { 5.0 }
+    else if id == 13 { 6.0 }
+    else if id == 14 { 8.0 }
+    else { 6.0 }
+}
+
+priv fn skill_is_active(id: u32) -> bool { id <= 14 }
+
+priv fn skill_is_duo(id: u32) -> bool { id == 29 || id == 30 || id == 31 }
+
+priv fn is_elite_entry(entry: u32) -> bool { (entry & 0x100) != 0 }
+priv fn entry_kind(entry: u32) -> u32 { entry & 0xff }

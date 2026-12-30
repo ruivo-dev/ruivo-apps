@@ -1,5 +1,5 @@
-/* KAGAMI shell. Backing store is fixed at 640x360 art pixels; JS only changes
-   the CSS size, always by a whole-number factor so every art pixel stays square. */
+/* KAGAMI 9.0 shell. Backing store is fixed at 640x360; JS fits the canvas to
+   the viewport (pixelated) so widescreen fills without letterbox. */
 
 html, body {
   margin: 0;
@@ -23,3 +23,66 @@ body {
   outline: none;
   background: #070a14;
 }
+#view:focus-visible { outline: 3px solid #f6c453; outline-offset: -5px; box-shadow: inset 0 0 0 2px #070a14; }
+
+#rotate-hint {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 8px;
+  background: #070a14;
+  color: #f6c453;
+  font: 700 18px/1.4 ui-monospace, monospace;
+  letter-spacing: 1px;
+  text-align: center;
+  padding: 24px;
+}
+#rotate-hint span { color: #9db4cc; font-size: 12px; font-weight: 400; }
+@media (orientation: portrait) and (pointer: coarse) {
+  body.portrait #rotate-hint { display: flex; }
+}
+
+/* Boot watchdog: always show something instead of a black canvas. */
+#boot-status {
+  position: fixed; inset: 0; z-index: 25;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; background: #070a14; color: #f6c453; text-align: center; padding: 24px;
+  font: 700 22px/1.3 ui-monospace, 'Courier New', monospace; letter-spacing: 1px;
+}
+#boot-detail { color: #b4c8dc; font-size: 13px; font-weight: 400; letter-spacing: 0; max-width: 440px; }
+#boot-retry {
+  display: none; margin-top: 8px; padding: 10px 18px; cursor: pointer;
+  background: #b82a31; color: #fff8ec; border: 2px solid #f6c453;
+  font: 700 14px/1 ui-monospace, monospace; letter-spacing: 1px;
+}
+#boot-status.fail #boot-title { color: #ff8a86; font-size: 18px; }
+#boot-status.fail #boot-retry { display: inline-block; }
+#boot-status.fail #boot-detail { color: #ffd9b0; }
+#nojs {
+  position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+  background: #070a14; color: #f6c453; padding: 24px; text-align: center;
+  font: 700 16px/1.4 ui-monospace, monospace;
+}
+
+#small-hint {
+  display: none; position: fixed; bottom: 8px; left: 50%; transform: translateX(-50%);
+  z-index: 15; padding: 6px 12px; background: rgba(8,13,26,0.94); color: #f6c453;
+  border: 1px solid rgba(246,196,83,0.6); font: 700 11px/1.2 ui-monospace, monospace;
+  letter-spacing: 0.5px; text-align: center; pointer-events: none; white-space: nowrap;
+}
+#small-hint.coarse { top: 6px; bottom: auto; left: auto; right: 8px; transform: none; max-width: 46vw; white-space: normal; text-align: right; }
+#art-fallback {
+  display: none; position: fixed; right: 10px; top: 10px; z-index: 18; align-items: center; gap: 10px;
+  background: rgba(8,13,26,0.95); color: #f6c453; border: 1px solid rgba(246,196,83,0.65);
+  font: 700 11px/1.2 ui-monospace, monospace; padding: 6px 8px 6px 12px; letter-spacing: 0.5px;
+}
+#art-fallback.show { display: flex; }
+#art-retry {
+  background: #7a1a2a; color: #fff8ec; border: 1px solid #f6c453; padding: 4px 8px; cursor: pointer;
+  font: 700 11px/1.1 ui-monospace, monospace; letter-spacing: 0.5px;
+}
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

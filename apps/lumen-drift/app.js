@@ -4,6 +4,7 @@ import { createWorld, REGION_GLSL, REGION_TINTS } from "./world.js";
 import { createMinimap } from "./minimap.js";
 import { createPhotoMode } from "./photo.js";
 import { createStructures } from "./structures.js";
+import { createLandmarks } from "./landmarks.js";
 import { createGameplay } from "./gameplay.js";
 import { createWind } from "./wind.js";
 import { createFauna } from "./fauna.js";
@@ -16,12 +17,24 @@ import {
   detectQualityTier,
   createStatsOverlay,
 } from "./performance.js";
-import { createOnboarding, guidedBeacon } from "./onboarding.js";
+import { createOnboarding } from "./onboarding.js";
 import { createMetaProgression } from "./meta.js";
 import { createOnline, ghostPose, ghostReplay } from "./online.js";
 import { createPost } from "./post.js";
 import { createWeather } from "./weather.js";
+import { createAudioDirector } from "./audio.js";
+import {
+  ORB_COUNT as COLLECTION_ORB_COUNT,
+  ORB_PICKUP,
+  chainPoint,
+  openingTrailPoint,
+  magnetRadius,
+  withinCorridor,
+} from "./collection.js";
 import { VERSION, LATEST_CHANGES } from "./version.js";
+import { PALETTE_STEP, SEASON_PALETTES, createPaletteState, createAtmosphere } from "./art-palette.js";
+import { createSkyShader } from "./sky-shader.js";
+import { TERRAIN_FRAG } from "./terrain-shader.js";
 
 (async () => {
   "use strict";
@@ -73,7 +86,12 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   // Device detection picks low/mid/high; ?quality=low|mid|high overrides it.
   // "high" is the desktop baseline and renders exactly as before.
   const qualityParam = new URLSearchParams(window.location.search);
-  const qualityOverride = qualityFromSearch(window.location.search);
+  // LD-069: the pause/settings menu persists a quality choice; ?quality= still
+  // wins so QA links and the screenshot harness stay deterministic.
+  const savedSettingsBoot = window.__lumenSettings ? window.__lumenSettings.get() : null;
+  const qualityOverride = qualityFromSearch(window.location.search)
+    || (savedSettingsBoot && savedSettingsBoot.quality && savedSettingsBoot.quality !== "auto"
+      ? savedSettingsBoot.quality : null);
   const qualityTier = qualityOverride || detectQualityTier(detectEnvironment());
   const QUALITY = QUALITY_PRESETS[qualityTier];
   document.body.dataset.quality = qualityTier;
@@ -94,8 +112,18 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     maxDive: 17,
     drag: 0.6,             // baseline damping (1/s): low = long momentum
     brakeDrag: 3.4,        // extra damping while braking
-    hoverDrag: 5.5,        // extra damping while hovering
+    hoverDrag: 5.5,        // drift-stop damping while hovering (no move input)
+    hoverGlideDrag: 1.7,   // lighter damping so W/S/strafe still glide under hover
+    hoverDrive: 0.78,      // thrust authority kept while hovering
     hoverLift: 10,         // how firmly hover pins vertical speed
+    // Level-flight trim / altitude hold: with no vertical input the ship
+    // damps vertical speed and gently returns to its trimmed altitude.
+    altSpring: 2.4,        // restoring acceleration per unit of altitude error
+    altDamp: 3.4,          // vertical damping while auto-trimming
+    trimRate: 3.2,         // how fast trim re-centres on the ship's height
+    carrySlow: 0.012,      // top-speed reduction per carried light (cap ~14%)
+    carrySlowMax: 12,
+    carryTurn: 0.01,       // turn-rate reduction per carried light (cap ~10%)
     throttleDamp: 9,       // input smoothing
     strafeDamp: 9,
     liftDamp: 8,
@@ -110,17 +138,21 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     noseLift: 0.14,        // extra visual pitch from climb rate
     // Terrain safety
     hullClearance: 1.95,
-    ceiling: 22.5,
+    ceiling: 34,           // raised from 22.5 so arches/spires read with verticality
     cushionDist: 6.5,
     cushionDamp: 10,
     // Intro fly-by autopilot
     idleSpeed: 9,
+    // Soft corridor wall
+    wallPush: 16,          // inward acceleration past the corridor edge
+    wallDamp: 5,           // outward velocity bleed (gentle slide, never a freeze)
+    wallYaw: 0.9,          // gentle valley alignment only when not strafing
   };
 
   const CAMERA = {
     backBase: 9.6,         // chase distance behind the ship
     backSpeedComp: 6.5,    // lag compensation per unit of speed
-    height: 2.1,           // above the ship
+    height: 2.4,           // above the ship
     heightPitch: 1.6,      // camera drops as the nose pitches up
     heightDamp: 6.5,
     followDamp: 5.0,
@@ -134,109 +166,122 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     shake: 0.55,           // collect-pulse shake multiplier
     fovBase: 72,           // landscape field of view
     fovMobile: 86,         // portrait field of view
-    fovBoost: 9,           // extra FOV while boosting / in a current
+    fovBoost: 9,           // extra FOV at full speed / boost
     fovDamp: 4.5,
+    fovIntro: 58,          // establishing vista (title backdrop)
+    fovIntroMobile: 74,
+    introBlendSeconds: 1.15, // glide from the vista into the chase camera
+    fovSpeedStart: 14,     // speed where the FOV starts opening
+    structureLift: 0.8,    // camera rise when an overhead deck is near
   };
 
-  // ---------- Guache biomes: sun-baked sage, terracotta and soft pastel sky ----------
-  const PALETTES = [
-    // 0 — Sage Morning: mint river, apricot blossoms, warm cream haze
-    { accent: 0xa6ecd4, secondary: 0xf0b7a2, orb: 0xfff0c0, deep: 0x35595b, horizon: 0xe9c9a0, rock: 0xa17c5e, moss: 0x86a06b },
-    // 1 — Honey Afternoon: ochre cliffs, golden light, sage growth
-    { accent: 0x9fe6cf, secondary: 0xf2a38a, orb: 0xfff3cf, deep: 0x3f6258, horizon: 0xf0c79b, rock: 0xb0805c, moss: 0x92a964 },
-    // 2 — Rose Dusk: lilac haze, dusty rose flora, cool teal sky
-    { accent: 0xb8e8da, secondary: 0xe69298, orb: 0xffe9c8, deep: 0x4a4b63, horizon: 0xe6b7a8, rock: 0x9d7468, moss: 0x7f9274 },
-    // 3 — Mist Teal: pale morning fog, seafoam glow, warm stone
-    { accent: 0x9fe8e0, secondary: 0xe8b48c, orb: 0xfff4da, deep: 0x2f6166, horizon: 0xd9d3bb, rock: 0x8f7f6a, moss: 0x7fa08e },
-  ];
-  const PALETTE_STEP = 5;
+  // ---------- Gouache Drift palette + unified atmosphere (art-palette.js) ----------
+  // Seasons drift every PALETTE_STEP lights. `palette.cur` holds the live
+  // colours shared with flora / fauna / structures / ships; `palette.base`
+  // holds the unlit season colours that the atmosphere re-lights each frame.
+  const palette = createPaletteState(THREE);
+  const atmo = createAtmosphere(THREE);
+  const curAccent = palette.cur.accent;
+  const curSecondary = palette.cur.secondary;
+  const curDeep = palette.cur.deep;
+  const curHorizon = palette.cur.horizon;
+  const curOrb = palette.cur.orb;
+  const curRock = palette.cur.rock;
+  const curMoss = palette.cur.moss;
 
-  const curAccent = new THREE.Color(PALETTES[0].accent);
-  const curSecondary = new THREE.Color(PALETTES[0].secondary);
-  const curDeep = new THREE.Color(PALETTES[0].deep);
-  const curHorizon = new THREE.Color(PALETTES[0].horizon);
-  const curOrb = new THREE.Color(PALETTES[0].orb);
-  const curRock = new THREE.Color(PALETTES[0].rock);
-  const curMoss = new THREE.Color(PALETTES[0].moss);
-
-  // Living world (LD-068): the season palette is the daytime base; a slow day
-  // cycle tints the shared colour objects toward night without touching any
-  // shader (every material already holds these same references).
-  const baseAccent = curAccent.clone();
-  const baseSecondary = curSecondary.clone();
-  const baseDeep = curDeep.clone();
-  const baseHorizon = curHorizon.clone();
-  const baseOrb = curOrb.clone();
-  const baseRock = curRock.clone();
-  const baseMoss = curMoss.clone();
+  // Living world (LD-068): season -> day phase -> weather -> one lighting
+  // state that drives the sky, terrain, ship, fog and post grade together.
   const CYCLE_SECONDS = 600;
   const dayParam = new URLSearchParams(window.location.search);
   const cycleOff = dayParam.get("cycle") === "off";
   const pinnedDay = dayParam.has("day") ? Number(dayParam.get("day")) : null;
   let dayPhase = Number.isFinite(pinnedDay) ? ((pinnedDay % 1) + 1) % 1 : 0.3;
   let nightAmount = 0;
-  const _nightCol = new THREE.Color();
+  let dayClock = 0;
   function updateLivingWorld(dt) {
     if (!cycleOff && dt > 0) dayPhase = (dayPhase + dt / CYCLE_SECONDS) % 1;
+    dayClock += Math.max(0, dt || 0);
     // Phase 0 = sunrise, 0.25 = noon, 0.5 = sunset, 0.75 = midnight.
-    const elevation = Math.sin(dayPhase * Math.PI * 2);
-    const night = 1 - Math.min(1, Math.max(0, (elevation + 0.12) / 0.4));
-    nightAmount = night;
-    const storm = weather ? weather.gloom : 0;
-    skyUniforms.uNight.value = Math.min(1, night + storm * 0.55);
-    const dark = (1 - night * 0.68) * (1 - storm * 0.55);
-    curRock.copy(baseRock).multiplyScalar(dark);
-    curMoss.copy(baseMoss).multiplyScalar(dark * 0.96);
-    curDeep.copy(baseDeep).multiplyScalar(1 - night * 0.45).lerp(_nightCol.setRGB(0.03, 0.05, 0.12), night * 0.3);
-    curHorizon.copy(baseHorizon).multiplyScalar(1 - night * 0.55);
-    curAccent.copy(baseAccent).multiplyScalar(1 - night * 0.12);
-    curSecondary.copy(baseSecondary).multiplyScalar(1 - night * 0.2);
-    curOrb.copy(baseOrb).multiplyScalar(1 - night * 0.05);
+    const storm = weather ? Math.max(0, Math.min(1, weather.gloom)) : 0;
+    const rain = weather ? Math.max(0, Math.min(1, weather.rain)) : 0;
+    const flash = weather ? Math.max(0, Math.min(1, weather.flash)) : 0;
+    atmo.update(palette.base, dayPhase, storm, flash, rain);
+    nightAmount = atmo.night;
+
+    // Shared live colours written every frame: every module that keeps a
+    // reference to these (flora, fauna, structures, ships, glow sprites)
+    // follows the time of day and weather automatically.
+    curAccent.copy(atmo.out.accent);
+    curSecondary.copy(atmo.out.secondary);
+    curOrb.copy(atmo.out.orb);
+    curDeep.copy(atmo.out.deep);
+    curHorizon.copy(atmo.out.horizon);
+    curRock.copy(atmo.rock);
+    curMoss.copy(atmo.moss);
+
+    // --- sky ---
+    skyUniforms.uNight.value = atmo.night;
+    skyUniforms.uDay.value = atmo.day;
+    skyUniforms.uTwilight.value = atmo.twilight;
+    skyUniforms.uStorm.value = storm;
+    skyUniforms.uFlash.value = flash;
+    skyUniforms.uSkyTop.value.copy(atmo.skyTop);
+    skyUniforms.uSkyMid.value.copy(atmo.skyMid);
+    skyUniforms.uSkyHorizon.value.copy(atmo.skyHorizon);
+    skyUniforms.uCloudLit.value.copy(atmo.cloudLit);
+    skyUniforms.uCloudShade.value.copy(atmo.cloudShade);
+    skyUniforms.uSunDisc.value.copy(atmo.sunDisc);
+    skyUniforms.uMoonDisc.value.copy(atmo.moonDisc);
+    skyUniforms.uSunDir.value.copy(atmo.sunDir);
+    if (weather && weather.flashDir) skyUniforms.uFlashDir.value.copy(weather.flashDir);
+
+    // --- terrain ---
+    terrainUniforms.uSunDir.value.copy(atmo.keyDir);
+    terrainUniforms.uSunColor.value.copy(atmo.keyColor);
+    terrainUniforms.uAmbient.value.copy(atmo.ambient);
+    terrainUniforms.uNight.value = atmo.night;
+    terrainUniforms.uStorm.value = storm;
+    terrainUniforms.uWet.value = atmo.wet;
+    terrainUniforms.uFlash.value = flash;
+    terrainUniforms.uWater.value.copy(atmo.water);
+    terrainUniforms.uWaterDeep.value.copy(atmo.waterDeep);
+    terrainUniforms.uInk.value.copy(atmo.ink);
+    terrainUniforms.uFogColor.value.copy(atmo.fogColor);
+    terrainUniforms.uFogMid.value.copy(atmo.fogMid);
+
+    // --- ship / props ---
+    shipDim.value.copy(atmo.dim);
+    shipRim.value.copy(atmo.rim);
+    shipRimAmt.value = atmo.rimAmt;
+
+    // --- post grade ---
+    if (post) {
+      const pu = post.uniforms;
+      pu.uExposure.value = atmo.exposure * (1 + flash * 0.07);
+      pu.uSaturation.value = atmo.saturation;
+      pu.uBloom.value = atmo.bloom;
+      pu.uVignette.value = atmo.vignette;
+      pu.uInk.value = atmo.inkStrength;
+    }
   }
 
-  const targetAccent = new THREE.Color(PALETTES[0].accent);
-  const targetSecondary = new THREE.Color(PALETTES[0].secondary);
-  const targetDeep = new THREE.Color(PALETTES[0].deep);
-  const targetHorizon = new THREE.Color(PALETTES[0].horizon);
-  const targetOrb = new THREE.Color(PALETTES[0].orb);
-  const targetRock = new THREE.Color(PALETTES[0].rock);
-  const targetMoss = new THREE.Color(PALETTES[0].moss);
-
-  // Fixed gouache ship palette (raw sRGB values written straight to shaders).
-  const curInk = new THREE.Color(0x4a332b);
-  const curHull = new THREE.Color(0xefdcbb);
-  const curHullDark = new THREE.Color(0x7d9c88);
-  const curWing = new THREE.Color(0xecc08d);
-  const curGlass = new THREE.Color(0xb8ecdf);
-
   function setTargetPalette(index) {
-    const p = PALETTES[index % PALETTES.length];
-    targetAccent.setHex(p.accent);
-    targetSecondary.setHex(p.secondary);
-    targetDeep.setHex(p.deep);
-    targetHorizon.setHex(p.horizon);
-    targetOrb.setHex(p.orb);
-    targetRock.setHex(p.rock);
-    targetMoss.setHex(p.moss);
+    palette.setTarget(index);
   }
 
   function snapPalette(index) {
-    const p = PALETTES[index % PALETTES.length];
-    curAccent.setHex(p.accent);
-    curSecondary.setHex(p.secondary);
-    curDeep.setHex(p.deep);
-    curHorizon.setHex(p.horizon);
-    curOrb.setHex(p.orb);
-    curRock.setHex(p.rock);
-    curMoss.setHex(p.moss);
-    baseAccent.copy(curAccent);
-    baseSecondary.copy(curSecondary);
-    baseDeep.copy(curDeep);
-    baseHorizon.copy(curHorizon);
-    baseOrb.copy(curOrb);
-    baseRock.copy(curRock);
-    baseMoss.copy(curMoss);
+    palette.snap(index);
   }
+
+  // Fixed gouache ship palette (raw sRGB values written straight to shaders).
+  const curInk = new THREE.Color(0x3d2a26);
+  const curHull = new THREE.Color(0xefdcbb);
+  const curHullDark = new THREE.Color(0x6f9182);
+  const curWing = new THREE.Color(0xecc08d);
+  const curGlass = new THREE.Color(0xb8ecdf);
+  // Fixed brass/patina trim + pilot-dark role for the v0.42.0 ship detailing.
+  const curTrim = new THREE.Color(0xb8904f);
+  const curPilot = new THREE.Color(0x1f2f33);
 
   // ---------- Renderer ----------
   let renderer;
@@ -261,11 +306,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 820);
-  const weather = createWeather({ THREE, scene, camera, quality: qualityTier, params: qualityParam });
-
-  // Optional desktop post chain (bloom + grade + vignette). The game keeps
-  // its linear output convention, so the composite adds no colour-space
-  // conversion; ?post=off restores the direct path.
+  // Optional desktop post chain (filmic grade + emissive bloom + paper grain).
+  // The game keeps its linear-output convention, so the composite adds no
+  // colour-space conversion; ?post=off restores the direct path.
   const postWanted = qualityParam.get("post") === "on"
     || (qualityParam.get("post") !== "off" && qualityTier === "high");
   const post = postWanted ? createPost({ THREE, renderer, scene, camera }) : null;
@@ -277,140 +320,41 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   let pixelRatio = Math.min(window.devicePixelRatio || 1, QUALITY.pixelRatioCap);
   const uPixelRatio = { value: pixelRatio };
 
-  // ---------- Sky ----------
-  const skyVert = `
-    varying vec3 vDir;
-    void main() {
-      vDir = position;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `;
-
-  // Low tier: reuse the first noise sample for the cloud veils instead of
-  // evaluating a second one. The sky is a full-screen fragment shader, so this
-  // is the cheapest fill-rate win on a phone; desktop keeps both octaves.
-  const skyCloudNoise = qualityTier === "low"
-    ? "float n2 = n1;"
-    : "float n2 = vnoise(vec2(cp.x * 1.1 - uTime * 0.018 + 3.1, cp.y * 1.8 + 7.7));";
-
-  const skyFrag = `
-    uniform float uTime;
-    uniform float uPulse;
-    uniform float uNight;
-    uniform vec3 uAccent;
-    uniform vec3 uSecondary;
-    uniform vec3 uDeep;
-    uniform vec3 uHorizon;
-    uniform vec3 uOrb;
-    varying vec3 vDir;
-
-    float hash21(vec2 p) {
-      p = fract(p * vec2(123.34, 345.45));
-      p += dot(p, p + 34.345);
-      return fract(p.x * p.y);
-    }
-
-    float vnoise(vec2 p) {
-      vec2 i = floor(p);
-      vec2 f = fract(p);
-      f = f * f * (3.0 - 2.0 * f);
-      float a = hash21(i);
-      float b = hash21(i + vec2(1.0, 0.0));
-      float c = hash21(i + vec2(0.0, 1.0));
-      float d = hash21(i + vec2(1.0, 1.0));
-      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-    }
-
-    void main() {
-      vec3 d = normalize(vDir);
-      float y = d.y;
-
-      // Gouache gradient: broad soft-painted bands from warm cream horizon to teal sky
-      float grad = smoothstep(-0.08, 0.78, y);
-      grad = floor(grad * 4.0 + 0.5) / 4.0 * 0.28 + grad * 0.72;
-      vec3 col = mix(uHorizon, uDeep, grad);
-      col = mix(col, uOrb, (1.0 - smoothstep(0.0, 0.3, abs(y + 0.01))) * 0.34);
-      col *= mix(0.72, 1.0, smoothstep(-0.45, 0.0, y));
-
-      // Broad drifting cloud veils
-      vec2 cp = vec2(d.x, d.z) / (abs(y) + 0.42);
-      float n1 = vnoise(vec2(cp.x * 0.42 + uTime * 0.012, cp.y * 0.85 - uTime * 0.007));
-      ${skyCloudNoise}
-      float cloud = smoothstep(0.5, 0.86, n1 * 0.68 + n2 * 0.42);
-      cloud *= smoothstep(0.0, 0.16, y) * (1.0 - smoothstep(0.46, 0.84, y));
-      vec3 cloudCol = mix(uOrb, vec3(1.0, 0.97, 0.9), 0.45);
-      col = mix(col, cloudCol, cloud * 0.5);
-
-      // High wispy streaks catching the last light
-      float streak = smoothstep(0.62, 0.9, n2) * smoothstep(0.16, 0.4, y) * (1.0 - smoothstep(0.6, 0.95, y));
-      col += mix(uHorizon, vec3(1.0), 0.35) * streak * 0.13;
-
-      // Giant pale sun hanging over the valley ahead
-      vec3 moonDir = normalize(vec3(-0.22, 0.34, -1.0));
-      float md = max(dot(d, moonDir), 0.0);
-      float moonDisc = smoothstep(0.9972, 0.9978, md);
-      float moonHalo = pow(max(md, 0.0001), 32.0) * 0.42 + pow(max(md, 0.0001), 180.0) * 0.5;
-      col += mix(uOrb, vec3(1.0, 0.93, 0.78), 0.5) * moonHalo * 0.55;
-      float moonBand = 0.5 + 0.5 * sin(d.y * 55.0 + d.x * 20.0 + 1.3);
-      vec3 moonCol = mix(vec3(1.0, 0.93, 0.78), uSecondary, 0.18 + 0.16 * moonBand);
-      col = mix(col, moonCol, moonDisc * 0.95);
-
-      // Small ringed planet to the upper right
-      vec3 planDir = normalize(vec3(0.4, 0.27, -1.0));
-      float pd = dot(d, planDir);
-      col += mix(uSecondary, uOrb, 0.5) * pow(max(pd, 0.0001), 160.0) * 0.45;
-      if (pd > 0.97) {
-        vec3 tangR = normalize(cross(planDir, vec3(0.0, 1.0, 0.0)));
-        vec3 tangU = normalize(cross(tangR, planDir));
-        vec2 rq = vec2(dot(d, tangR), dot(d, tangU));
-        float ca = cos(0.38), sa = sin(0.38);
-        vec2 rr = vec2(rq.x * ca + rq.y * sa, -rq.x * sa + rq.y * ca);
-        float ringDist = abs(length(rr * vec2(1.0, 3.3)) - 0.062);
-        float ring = (1.0 - smoothstep(0.0, 0.007, ringDist)) * smoothstep(0.985, 0.994, pd);
-        float pDisc = smoothstep(0.99862, 0.99898, pd);
-        col += mix(uOrb, vec3(1.0), 0.3) * ring * 0.6;
-        col = mix(col, mix(uSecondary, vec3(1.0, 0.93, 0.82), 0.4), pDisc * 0.92);
-      }
-
-      // Drifting pollen motes far in the sky
-      vec2 fp = d.xz / (abs(y) + 0.5) * 12.0;
-      vec2 fcell = floor(fp);
-      float frnd = hash21(fcell + 17.0);
-      float mote = step(0.975, frnd) * smoothstep(0.2, 0.0, length(fract(fp) - 0.5));
-      mote *= 0.5 + 0.5 * sin(uTime * 0.9 + frnd * 50.0);
-      col += mix(uOrb, uAccent, 0.4) * mote * smoothstep(0.0, 0.2, y) * 0.5;
-
-      col *= 1.0 + uPulse * 0.16;
-      // Living world (LD-068): night deepens the sky toward indigo and lets
-      // the stars through; the sun/moon and horizon keep their glow.
-      vec3 nightSky = mix(uDeep * 0.5, vec3(0.05, 0.07, 0.16), 0.65);
-      col = mix(col, nightSky + col * 0.18, uNight);
-      vec2 starCell = floor(d.xz / (abs(y) + 0.4) * 90.0);
-      float starRnd = hash21(starCell + 5.0);
-      float star = step(0.992, starRnd) * smoothstep(0.45, 0.0, length(fract(d.xz / (abs(y) + 0.4) * 90.0) - 0.5));
-      star *= smoothstep(0.02, 0.3, y) * (0.55 + 0.45 * sin(uTime * 1.7 + starRnd * 40.0));
-      col += vec3(0.85, 0.9, 1.0) * star * uNight * 0.9;
-      gl_FragColor = vec4(col, 1.0);
-    }
-  `;
-
+  // ---------- Sky: hand-painted living sky (sky-shader.js) ----------
+  const skyShader = createSkyShader({ detail: qualityTier === "low" ? "low" : "high" });
   const skyUniforms = {
     uTime: { value: 0 },
     uPulse: { value: 0 },
     uNight: { value: 0 },
+    uDay: { value: 1 },
+    uTwilight: { value: 0 },
+    uStorm: { value: 0 },
+    uFlash: { value: 0 },
     uAccent: { value: curAccent },
     uSecondary: { value: curSecondary },
     uDeep: { value: curDeep },
     uHorizon: { value: curHorizon },
     uOrb: { value: curOrb },
+    uSkyTop: { value: atmo.skyTop },
+    uSkyMid: { value: atmo.skyMid },
+    uSkyHorizon: { value: atmo.skyHorizon },
+    uCloudLit: { value: atmo.cloudLit },
+    uCloudShade: { value: atmo.cloudShade },
+    uSunDisc: { value: atmo.sunDisc },
+    uMoonDisc: { value: atmo.moonDisc },
+    uSunDir: { value: atmo.sunDir },
+    uMoonDir: { value: atmo.moonDir },
+    uMoon2Dir: { value: atmo.moon2Dir },
+    uPlanetDir: { value: atmo.planetDir },
+    uFlashDir: { value: new THREE.Vector3(-0.4, 0.26, -0.88).normalize() },
   };
 
   const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(400, 32, 16),
+    new THREE.SphereGeometry(400, 40, 20),
     new THREE.ShaderMaterial({
       uniforms: skyUniforms,
-      vertexShader: skyVert,
-      fragmentShader: skyFrag,
+      vertexShader: skyShader.vertexShader,
+      fragmentShader: skyShader.fragmentShader,
       side: THREE.BackSide,
       depthWrite: false,
     })
@@ -556,183 +500,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     }
   `;
 
-  const terrainFrag = `
-    uniform float uTime;
-    uniform float uPulse;
-    uniform vec3 uAccent;
-    uniform vec3 uSecondary;
-    uniform vec3 uDeep;
-    uniform vec3 uHorizon;
-    uniform vec3 uOrb;
-    uniform vec3 uRock;
-    uniform vec3 uMoss;
-    uniform vec2 uRipple;
-    uniform float uRippleAge;
-    varying vec3 vNormal;
-    varying vec3 vPos;
-    varying float vH;
-    varying float vDepth;
-    varying float vCenter;
-    varying float vPeak;
-    varying vec3 vRegionTint;
-    varying vec4 vRegionW;
-    uniform vec4 uGateA;
-    uniform vec2 uGateB;
-
-    void main() {
-      vec3 n = normalize(vNormal);
-      float up = clamp(n.y, 0.0, 1.0);
-      float slope = 1.0 - up;
-      float peak = smoothstep(0.25, 3.0, vPeak);
-      vec3 p = vPos;
-
-      // Gouache daylight: same warm key light direction as the ship and flora
-      vec3 sunDir = normalize(vec3(-0.38, 0.82, 0.42));
-      float light = max(dot(n, sunDir), 0.0);
-      float sky = 0.5 + 0.5 * n.y;
-
-      // Broad painted mottling (kept soft and low-contrast)
-      float mott = sin(p.x * 0.31 + sin(p.z * 0.17) * 2.4) * sin(p.z * 0.23 + sin(p.x * 0.29) * 1.8);
-      float mott2 = sin(p.x * 1.1 + p.z * 0.8 + 2.1) * sin(p.z * 0.9 - p.x * 0.5 + 0.4);
-      float detail = mott * 0.6 + mott2 * 0.22;
-
-      // Two broad, soft-edged cel bands
-      float band = smoothstep(0.16, 0.28, light) * 0.45 + smoothstep(0.6, 0.72, light) * 0.55;
-
-      // Sun-baked terracotta stone with painted shadow and cream highlights
-      vec3 rock = mix(uRock * 0.72, uRock * 1.08, band);
-      rock = mix(rock, mix(uRock, uHorizon, 0.35), sky * 0.18);
-      rock += uRock * detail * 0.12;
-      float strata = 0.5 + 0.5 * sin(vH * 1.15 + mott * 1.4 + p.z * 0.04);
-      rock *= 0.94 + 0.12 * strata;
-      rock = mix(rock, mix(uRock, uOrb, 0.45), smoothstep(0.7, 0.92, light) * 0.42);
-
-      // Thin warm-brown ink contours tracing the cliff strata (fade with distance)
-      float ink = abs(fract(vH * 0.40 + mott * 0.14 + p.z * 0.01) - 0.5);
-      float inkLine = 1.0 - smoothstep(0.016, 0.052, ink);
-      float inkFade = 1.0 - smoothstep(34.0, 88.0, vDepth);
-      vec3 inkCol = vec3(0.29, 0.20, 0.17);
-      rock = mix(rock, inkCol, inkLine * inkFade * (0.34 + 0.26 * slope));
-
-      // Sage moss hugging ledges and the valley floor, with pale painted highlights
-      float mossMask = smoothstep(0.30, 0.80, up + detail * 0.26 - smoothstep(5.5, 10.5, vH) * 0.2);
-      mossMask *= 1.0 - peak * 0.42;
-      vec3 moss = mix(uMoss * 0.76, uMoss * 1.1, band);
-      moss = mix(moss, mix(uMoss, uOrb, 0.3), sky * 0.16 + detail * 0.08);
-      moss = mix(moss, mix(uMoss, uAccent, 0.45), smoothstep(0.6, 0.95, mott2 * 0.5 + 0.5) * 0.22);
-
-      // Regional palette drift (LD-017): each stretch of the valley leans
-      // toward its own hue while the global season palette keeps working.
-      moss *= mix(vec3(1.0), vRegionTint, 0.62);
-      rock *= mix(vec3(1.0), vRegionTint, 0.42);
-
-      // LD-029: beyond tint, each region gets one signature surface treatment
-      // so the four stretches read as different places, not one place recoloured.
-      //   moss    soft lichen freckles hugging the floor
-      //   crystal cooler faceted strata with a pale glint
-      //   autumn  dry warm bands and drifting-leaf flecks
-      //   wetland dark wet banks with a cool sheen near the river
-      float mossW = vRegionW.x;
-      float crystalW = vRegionW.y;
-      float autumnW = vRegionW.z;
-      float wetlandW = vRegionW.w;
-      float lichen = sin(p.x * 0.83 + sin(p.z * 0.61) * 1.7) * sin(p.z * 0.74 + p.x * 0.37 + 1.1);
-      moss = mix(moss, mix(moss, uMoss * 1.18, 0.5), max(0.0, lichen) * 0.35 * mossW);
-      float facet = abs(fract(vH * 0.34 + p.x * 0.11 + p.z * 0.06) - 0.5);
-      rock = mix(rock, mix(rock, uSecondary, 0.22) * (0.9 + facet * 0.42), crystalW * 0.34);
-      rock = mix(rock, mix(rock, uHorizon, 0.3) * (0.92 + 0.16 * sin(vH * 1.6 + p.z * 0.2)), autumnW * 0.30);
-      float wetBank = 1.0 - smoothstep(2.2, 9.5, abs(p.x - vCenter));
-      rock = mix(rock, rock * vec3(0.82, 0.97, 1.06), wetlandW * wetBank * 0.55);
-      rock += vec3(0.022, 0.05, 0.05) * wetlandW * wetBank * sky;
-
-      // Paper grain, dry-brush strata and pebble erosion: a painted surface
-      // instead of flat vertex colour. Fades with distance so the broad
-      // gouache mottling keeps doing the far work.
-      float nearDetail = 1.0 - smoothstep(18.0, 62.0, vDepth);
-      float paper = fract(sin(dot(floor(p.xz * 16.0) + floor(vH * 21.0), vec2(12.9898, 78.233))) * 43758.5453);
-      float brush = sin(p.x * 2.4 + p.z * 0.6 + mott * 2.9) * sin(p.z * 3.2 - p.x * 0.8 + 1.3);
-      float grain = (paper - 0.5) * 0.09 + brush * 0.05;
-      rock *= 1.0 + grain * (0.4 + nearDetail * 0.9);
-      moss *= 1.0 + grain * (0.3 + nearDetail * 0.55);
-      vec2 pebUv = fract(p.xz * 2.7);
-      float pebHash = fract(sin(dot(floor(p.xz * 2.7), vec2(127.1, 311.7))) * 43758.5453);
-      float pebble = smoothstep(0.17, 0.02, length(pebUv - 0.5));
-      rock = mix(rock, mix(rock, inkCol, 0.45), pebble * step(0.66, pebHash) * nearDetail * 0.4);
-
-      vec3 col = mix(rock, moss, mossMask);
-
-      // Ink seam around moss shelves
-      float mossSeam = smoothstep(0.16, 0.28, mossMask) * (1.0 - smoothstep(0.32, 0.46, mossMask));
-      col = mix(col, inkCol, mossSeam * inkFade * 0.35);
-
-      // Tiny bioluminescent fungi specks in the moss (kept sparse and faded
-      // with distance so they read as texture, not competing lights).
-      vec2 sq = vec2(p.x, p.z) * 1.9;
-      vec2 spk = floor(sq);
-      float hsp = fract(sin(dot(spk, vec2(41.7, 289.3))) * 43758.5);
-      float speck = step(0.93, hsp) * smoothstep(0.24, 0.0, length(fract(sq) - 0.5));
-      float twinkle = 0.65 + 0.35 * sin(uTime * 1.5 + hsp * 40.0);
-      float speckFade = 1.0 - smoothstep(28.0, 85.0, vDepth);
-      col += mix(uAccent, uOrb, step(0.93, hsp)) * speck * mossMask * twinkle * 0.45 * speckFade;
-
-      // Soft glowing mycelium veins threading the cliff faces
-      float vField = sin(p.x * 0.2 + sin(p.z * 0.13 + p.y * 0.25) * 2.6) * sin(p.y * 0.34 - p.z * 0.08 + 1.3);
-      float vein = pow(max(0.0, 1.0 - abs(vField)), 24.0);
-      float veinMask = smoothstep(0.16, 0.5, slope) * (1.0 - smoothstep(0.78, 0.98, slope));
-      float pulseWave = 0.75 + 0.25 * sin(p.z * 0.5 - uTime * 3.0 + p.x * 0.3);
-      col += mix(uAccent, uSecondary, 0.35) * vein * veinMask * pulseWave * 0.32;
-
-      // Luminous river winding down the canyon floor; in fork zones it splits
-      // into two channels around a raised grassy median.
-      float cdx = abs(p.x - vCenter);
-      float fork = smoothstep(0.58, 0.86, 0.5 + 0.5 * sin(p.z * 0.017 + 1.2));
-      float sep = 4.4 * fork;
-      float cdxF = min(abs(p.x - (vCenter - sep)), abs(p.x - (vCenter + sep)));
-      float channelDist = mix(cdx, cdxF, smoothstep(0.02, 0.25, fork));
-      float noPeak = 1.0 - smoothstep(0.2, 1.3, vPeak);
-      float riverEdge = (1.0 - smoothstep(0.65, 2.25, channelDist)) * noPeak;
-      float bank = (1.0 - smoothstep(1.8, 4.4, channelDist)) * (1.0 - riverEdge) * noPeak;
-      float flow = 0.55 + 0.45 * sin(p.z * 0.2 - uTime * 2.1 + sin(p.x * 0.7) * 0.9);
-      float shimmer = 0.5 + 0.5 * sin(p.z * 0.9 - uTime * 3.6 + p.x * 1.9 + mott * 1.2);
-      vec3 riverCol = mix(uOrb, uAccent, 0.35 + 0.3 * shimmer);
-      col = mix(col, riverCol, riverEdge * riverEdge * (0.6 + flow * 0.22));
-      col += bank * uAccent * 0.16;
-
-      // LD-029: region gates. A threshold motif crosses the valley exactly
-      // where the leading region changes, so a transition is something you
-      // pass through instead of a slow colour drift.
-      float gateDist = min(
-        min(min(abs(p.z - uGateA.x), abs(p.z - uGateA.y)),
-            min(abs(p.z - uGateA.z), abs(p.z - uGateA.w))),
-        min(abs(p.z - uGateB.x), abs(p.z - uGateB.y))
-      );
-      float corridorMask = 1.0 - smoothstep(6.0, 30.0, abs(p.x - vCenter));
-      // Twin painted lines with a soft halo: reads on the bright river floor
-      // and on shadowed rock alike.
-      float gateCore = exp(-gateDist * gateDist / 26.0);
-      float gateRim = exp(-pow(abs(gateDist) - 4.2, 2.0) / 2.2);
-      col = mix(col, mix(vec3(0.18, 0.12, 0.10), uAccent, 0.5), gateCore * corridorMask * 0.14);
-      col += mix(uAccent, uOrb, 0.5) * gateRim * corridorMask * 0.26;
-      col += uOrb * exp(-gateDist * gateDist / 900.0) * corridorMask * 0.035;
-
-      // Expanding bioluminescent shockwave from collects
-      float rdist = distance(p.xz, uRipple);
-      float rad = uRippleAge * 17.0;
-      float rd = (rdist - rad) / 1.7;
-      float ring = exp(-rd * rd) * max(0.0, 1.0 - uRippleAge * 1.15);
-      col += mix(uOrb, vec3(1.0), 0.3) * ring * 0.95;
-
-      col += mix(uAccent, uOrb, 0.5) * slope * uPulse * 0.18;
-
-      // Misty atmospheric perspective: fades into the sky's warm horizon haze
-      // well before the terrain tile edge (LD-016 pushed the view distance).
-      float fog = smoothstep(74.0, 224.0, vDepth);
-      fog = fog * fog * (3.0 - 2.0 * fog);
-      vec3 haze = mix(uHorizon, uOrb, 0.34) * mix(vec3(1.0), vRegionTint, 0.25);
-      col = mix(col, haze, fog);
-      gl_FragColor = vec4(col, 1.0);
-    }
-  `;
+  const terrainFrag = TERRAIN_FRAG;
 
   const terrainUniforms = {
     uCenter: { value: new THREE.Vector2(0, 0) },
@@ -750,6 +518,22 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     uRegionPhase: { value: 0 },
     uGateA: { value: new THREE.Vector4(1e9, 1e9, 1e9, 1e9) },
     uGateB: { value: new THREE.Vector2(1e9, 1e9) },
+    // Unified atmosphere state (art-palette.js): key light, sky fill, wetness,
+    // night/storm weights, fog bands and the ink colour for contours.
+    uSunDir: { value: atmo.keyDir },
+    uSunColor: { value: atmo.keyColor },
+    uAmbient: { value: atmo.ambient },
+    uNight: { value: 0 },
+    uStorm: { value: 0 },
+    uWet: { value: 0 },
+    uFlash: { value: 0 },
+    uWater: { value: atmo.water },
+    uWaterDeep: { value: atmo.waterDeep },
+    uInk: { value: atmo.ink },
+    uFogColor: { value: atmo.fogColor },
+    uFogMid: { value: atmo.fogMid },
+    uFogNear: { value: 58 },
+    uFogFar: { value: 214 },
   };
 
   // 450 units of terrain around the ship (fog is fully opaque at 205), at a
@@ -801,6 +585,56 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const corridorHalf = world.corridorHalf;
   const terrainHeightJS = world.terrainHeight;
   terrainUniforms.uRegionPhase.value = world.regionPhase;
+
+  // Weather layer (rain streaks, curtains, splashes, sheet lightning) needs the
+  // terrain height to place ground splashes; it shares camera + palette state.
+  const weather = createWeather({ THREE, scene, camera, quality: qualityTier, params: qualityParam, terrainHeight: terrainHeightJS });
+
+  // ---------- Establishing intro camera (title backdrop) ----------
+  // While the title card is up, the camera is a composed establishing vista
+  // rather than a wing close-up: it idles above the right bank looking down
+  // the first bend, with the river catching light through the middle distance
+  // and the ridge / beacon side kept on the right two-thirds so the left third
+  // of the frame stays calm for the title. A slow push-in dolly keeps it
+  // alive; startDrift() glides from the last intro pose into the chase camera.
+  const introCam = {
+    pos: new THREE.Vector3(),
+    look: new THREE.Vector3(),
+    fov: CAMERA.fovIntro,
+    exit: 0,
+    fromPos: new THREE.Vector3(),
+    fromLook: new THREE.Vector3(),
+    fromFov: CAMERA.fovIntro,
+  };
+  const _introPos = new THREE.Vector3();
+  const _introLook = new THREE.Vector3();
+  const _blendLook = new THREE.Vector3();
+  const _blendPos = new THREE.Vector3();
+  let introOverride = null;                              // debug-only camera override (?debug=1)
+  const _ovPos = new THREE.Vector3();
+  const _ovLook = new THREE.Vector3();
+  function introPose(t, outPos, outLook) {
+    if (introOverride) {
+      outPos.copy(_ovPos);
+      outLook.copy(_ovLook);
+      return;
+    }
+    // High on the right bank above the first bend, looking down-valley: the
+    // river S-curve leads under the root arch toward the beacon / far bend,
+    // foreground flora and the ochre ridge hold the right two-thirds while the
+    // left third stays a darker, quieter mass for the title card.
+    const drift = 0.5 - 0.5 * Math.cos(t * 0.11);       // gentle push-in dolly (~57 s loop)
+    const cz = 10.5 - 11.0 * drift;
+    const cx = canyonCenter(cz) + 2.6 + Math.sin(t * 0.07) * 0.6;
+    const cy = 14.6 - 0.8 * drift + Math.sin(t * 0.09 + 0.4) * 0.3;
+    outPos.set(cx, cy, cz);
+    // Aim left of the river so the arch / bend / beacon focal sits right of
+    // centre and the left third of the frame stays a dark, quiet cliff mass.
+    const lz = -92.0;
+    const lx = canyonCenter(lz) - 6.0 + Math.sin(t * 0.06) * 0.8;
+    const ly = 4.7 + Math.cos(t * 0.08) * 0.3;
+    outLook.set(lx, ly, lz);
+  }
 
   // LD-029: region gate seams around the ship. Boundaries are static in world
   // space, so a few refreshes per second are enough; the shader draws them as
@@ -860,11 +694,15 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   let boostAmount = 0;
 
   function updateSpeedLines(boost, speedNow, dt) {
-    speedLineMat.opacity = boost * 0.32;
-    speedLines.visible = boost > 0.02;
+    // boostAmount now tracks actual speed (0 at rest, ~0.37 at normal top
+    // speed, ~1 at full boost); only show streaks past the cruise band.
+    const fx = clamp((boost - 0.42) / 0.58, 0, 1);
+    const reduced = document.body.classList.contains("reduce-motion");
+    speedLineMat.opacity = fx * 0.32 * (reduced ? 0.3 : 1);
+    speedLines.visible = fx > 0.02;
     if (!speedLines.visible) return;
     speedLineMat.color.copy(curAccent).lerp(curOrb, 0.35);
-    const travel = (4 + speedNow) * dt * (1.4 + boost);
+    const travel = (4 + speedNow) * dt * (1.4 + fx);
     for (let i = 0; i < SPEED_LINES; i++) {
       const s = speedLineSeeds[i];
       s.z += travel;
@@ -910,6 +748,12 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     },
   });
   scene.add(structures.group);
+
+  // ---------- Authored landmark crag overlays (v0.42.0) ----------
+  // Faceted rock meshes placed over the nearest heightfield peak apexes
+  // (spire / massif / mesa archetypes, region-coloured). One merged draw.
+  const landmarks = createLandmarks(THREE, { world });
+  scene.add(landmarks.group);
 
   // ---------- Guided landmark trail + discovery (WS-7 / LD-003, LD-011) ----------
   const gameplay = createGameplay(THREE, {
@@ -1025,7 +869,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   // Development hook for smoke tests (?debug=1). Inert in normal play.
   if (qualityParam.has("debug")) {
     window.__lumenDebug = {
-      world, ecosystem, minimap, structures, gameplay, wind, fauna, ships, photo, camera, renderer,
+      world, ecosystem, minimap, structures, landmarks, gameplay, wind, fauna, ships, photo, camera, renderer,
       terrainUniforms, online,
       setDayPhase: (value) => { dayPhase = ((Number(value) % 1) + 1) % 1; updateLivingWorld(0); },
       livingWorld: () => ({ dayPhase, night: nightAmount, cycle: !cycleOff, ...weather.stats() }),
@@ -1062,6 +906,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
         seed: world.seed,
         vx: velX, vy: velY, vz: velZ,
         throttle: throttleAxis, strafe: strafeAxis, lift: liftAxis,
+        trimY, fov: camera.fov, corridorPush, gustShake,
+        carried: gameplay.stats().carried,
+        chapter: gameplay.stats().quest.chapter,
         boost: wind.sample(shipX, shipY, shipZ, -Math.sin(yaw), -Math.cos(yaw)).boost,
         boostAmount,
       }),
@@ -1073,10 +920,39 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
           ambience: audio.ambience.gain.value,
           effects: audio.effects.gain.value,
         } : null,
+        layers: audio && typeof audio.stats === "function" ? audio.stats() : null,
       }),
+      // Orb reachability audit for scripts/test-gameplay-fixes.mjs.
+      orbAudit: () => {
+        let inCorridor = 0;
+        let ahead80 = 0;
+        const list = [];
+        for (let i = 0; i < orbs.length; i++) {
+          const o = orbs[i];
+          const ok = withinCorridor(world, o.x, o.y, o.z, FLIGHT.ceiling);
+          if (ok) inCorridor += 1;
+          const ahead = shipZ - o.z;
+          if (ahead > 0 && ahead <= 80) ahead80 += 1;
+          list.push({ x: o.x, y: o.y, z: o.z, index: o.index, inCorridor: ok, ahead });
+        }
+        return { count: orbs.length, inCorridor, ahead80, list };
+      },
+      flight: () => ({ ...FLIGHT }),
+      cameraRig: () => ({ ...CAMERA }),
       // Test-only teleport used by the screenshot/placement harnesses: place
       // the ship (and snap the chase camera) at a world point. No effect on
       // normal play because the hook only exists with ?debug=1.
+      // Debug-only: pin the establishing intro camera for composition tests.
+      setIntroCam: (px, py, pz, lx, ly, lz, fov) => {
+        if (px === undefined || px === null) { introOverride = null; return null; }
+        introOverride = true;
+        _ovPos.set(px, py, pz);
+        _ovLook.set(lx, ly, lz);
+        introCam.pos.copy(_ovPos);
+        introCam.look.copy(_ovLook);
+        if (typeof fov === "number") introCam.fov = fov;
+        return { pos: _ovPos.toArray(), look: _ovLook.toArray(), fov: introCam.fov };
+      },
       teleport: (x, z, heading, altitude) => {
         shipX = Number(x) || 0;
         shipZ = Number(z) || 0;
@@ -1091,8 +967,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
         liftAxis = 0;
         shipY = Math.max(terrainHeightJS(shipX, shipZ) + 5.2, 5.0);
         if (typeof altitude === "number" && isFinite(altitude)) {
-          shipY = Math.min(22.5, Math.max(terrainHeightJS(shipX, shipZ) + 2.2, altitude));
+          shipY = Math.min(FLIGHT.ceiling, Math.max(terrainHeightJS(shipX, shipZ) + 2.2, altitude));
         }
+        trimY = shipY;
         const fx = -Math.sin(yaw);
         const fz = -Math.cos(yaw);
         camX = shipX - fx * CAMERA.backBase;
@@ -1195,21 +1072,22 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     uniform vec3 uColorB;
     uniform vec3 uShade;
     uniform vec3 uSun;
-    uniform vec3 uRim;
+    uniform vec3 uRimCol;
     uniform float uRimAmt;
+    uniform vec3 uDim;
     varying vec3 vNormalV;
     varying vec3 vViewDir;
     varying float vGrad;
     void main() {
       vec3 n = normalize(vNormalV);
       vec3 v = normalize(vViewDir);
-      vec3 base = mix(uColorA, uColorB, vGrad);
+      vec3 base = mix(uColorA, uColorB, vGrad) * uDim;
       float ndl = dot(n, normalize(uSun));
-      float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.2);
-      float lit = smoothstep(-0.30, 0.50, ndl);
+      float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.4);
+      float lit = smoothstep(-0.28, 0.46, ndl);
       vec3 col = mix(base * uShade, base, lit);
-      col = mix(col, base * 1.10 + vec3(0.04), smoothstep(0.45, 0.90, ndl) * 0.55);
-      col += uRim * rim * uRimAmt;
+      col = mix(col, base * 1.12 + vec3(0.03) * uDim, smoothstep(0.45, 0.90, ndl) * 0.5);
+      col += uRimCol * rim * uRimAmt;
       gl_FragColor = vec4(col, 1.0);
     }
   `;
@@ -1229,8 +1107,13 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     }
   `;
 
-  const SHADE_TINT = new THREE.Color(0.74, 0.68, 0.66);
+  const SHADE_TINT = new THREE.Color(0.70, 0.66, 0.68);
   const RIM_TINT = new THREE.Color(0xfff1d6);
+  // Unified day / night / storm re-light for every gouache-painted prop.
+  // Written by updateLivingWorld() from the atmosphere state.
+  const shipDim = { value: new THREE.Color(1, 1, 1) };
+  const shipRim = { value: RIM_TINT };
+  const shipRimAmt = { value: 0.075 };
 
   function gouacheMaterial(spec) {
     function col(v) {
@@ -1243,8 +1126,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
         uColorB: { value: col(spec.b) },
         uShade: { value: SHADE_TINT },
         uSun: GOUACHE_SUN,
-        uRim: { value: RIM_TINT },
-        uRimAmt: { value: 0.06 },
+        uRimCol: shipRim,
+        uRimAmt: shipRimAmt,
+        uDim: shipDim,
         uGradDir: { value: spec.dir ? spec.dir.clone() : new THREE.Vector3(0, 1, 0) },
         uGradMin: { value: spec.min !== undefined ? spec.min : 0.0 },
         uGradMax: { value: spec.max !== undefined ? spec.max : 1.0 },
@@ -1306,7 +1190,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     return new THREE.ShaderMaterial({
       uniforms: {
         uInk: { value: curInk },
-        uThick: { value: 0.018 * scale },
+        uThick: { value: 0.021 * scale },
       },
       vertexShader: CONTOUR_VERT,
       fragmentShader: CONTOUR_FRAG,
@@ -1382,59 +1266,225 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     return g;
   }
 
+  const TAU = Math.PI * 2;
+  // v0.42.0 ship geometry: a lofted, cambered gull wing with real airfoil
+  // thickness and taper, separate trailing-edge flaps, blade-feather winglets,
+  // a lofted teardrop canopy, and distinct recessed engine bells.
+  function wingChordAt(s) {
+    const zLE = -0.78 + Math.pow(s, 1.22) * 0.86;
+    const zTE = 0.82 - Math.pow(s, 1.06) * 0.30;
+    return {
+      zLE: zLE, zTE: zTE, chord: zTE - zLE,
+      // 4° dihedral plus a gentle gull bend near the tip.
+      y0: s * 0.132 + Math.max(0, s - 0.72) * 0.17,
+    };
+  }
+  function wingPointAt(s, u, side, lift) {
+    const w = wingChordAt(s);
+    const camber = w.chord * 0.085 * Math.sin(Math.PI * Math.pow(u, 0.85)) * (1 - 0.32 * u);
+    const base = w.chord * 0.115 * Math.pow(1 - s, 0.82) + 0.032;
+    const th = base * Math.pow(Math.sin(Math.PI * Math.pow(Math.max(0, Math.min(1, u)), 0.9)), 0.78);
+    const y = w.y0 + camber + (side > 0 ? th : side < 0 ? -th * 0.56 : 0) + (lift || 0);
+    return [0.12 + s * 1.76, y, w.zLE + u * w.chord];
+  }
+  function flapChordAt(s) {
+    return 0.055 + 0.185 * (1 - s * 0.68);
+  }
+  function flapPointAt(s, u, side, lift) {
+    const w = wingChordAt(s);
+    const ch = flapChordAt(s);
+    const th = (0.03 * (1 - s * 0.55) + 0.008) * Math.pow(Math.sin(Math.PI * Math.max(0, Math.min(1, u))), 0.8);
+    return [
+      0.12 + s * 1.76,
+      w.y0 - 0.018 - 0.055 * u + (side > 0 ? th : side < 0 ? -th * 0.55 : 0) + (lift || 0),
+      w.zTE + 0.014 + u * ch,
+    ];
+  }
+  const WING_LOOP = [[0, 0], [0.1, 1], [0.28, 1], [0.5, 1], [0.74, 1], [0.93, 1], [1, 0], [0.74, -1], [0.46, -1], [0.2, -1]];
+  function buildLoftedWing(pointFn) {
+    const spans = [0, 0.12, 0.26, 0.42, 0.58, 0.74, 0.86, 0.94, 1.0];
+    const L = WING_LOOP.length;
+    const ring = [];
+    for (let i = 0; i < spans.length; i++) {
+      const pts = [];
+      for (let k = 0; k < L; k++) pts.push(pointFn(spans[i], WING_LOOP[k][0], WING_LOOP[k][1], 0));
+      ring.push(pts);
+    }
+    const pos = [];
+    function tri(a, b, c) { pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); }
+    for (let i = 0; i < spans.length - 1; i++) {
+      for (let k = 0; k < L; k++) {
+        const k2 = (k + 1) % L;
+        const a = ring[i][k], b = ring[i][k2], c = ring[i + 1][k], d = ring[i + 1][k2];
+        tri(a, b, c);
+        tri(b, d, c);
+      }
+    }
+    // Tip cap (fan), winding auto-fixed to face +X.
+    const tip = ring[spans.length - 1];
+    const cx = tip.reduce((s, p) => s + p[0], 0) / L;
+    const cy = tip.reduce((s, p) => s + p[1], 0) / L;
+    const cz = tip.reduce((s, p) => s + p[2], 0) / L;
+    for (let k = 0; k < L; k++) {
+      const p = tip[k], q = tip[(k + 1) % L];
+      const ux = p[0] - cx, uy = p[1] - cy, uz = p[2] - cz;
+      const vx = q[0] - cx, vy = q[1] - cy, vz = q[2] - cz;
+      const nx = uy * vz - uz * vy;
+      if (nx >= 0) tri([cx, cy, cz], p, q);
+      else tri([cx, cy, cz], q, p);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    return g;
+  }
+  // Swept blade-feather winglet (airfoil section in X, span +Y, chord Z).
+  function buildBladeGeo(len, chordBase, sweep, thick) {
+    const loops = [[0, 0], [0.2, -1], [0.5, -1], [0.8, -1], [1, 0], [0.8, 1], [0.5, 1], [0.2, 1]];
+    const L = loops.length;
+    const rings = [];
+    const steps = 6;
+    for (let i = 0; i < steps; i++) {
+      const t = i / (steps - 1);
+      const zLE = -chordBase * 0.42 + sweep * t * t;
+      const ch = chordBase * (1 - 0.72 * Math.pow(t, 1.25));
+      const th = thick * (1 - 0.7 * t);
+      const ring = [];
+      for (let k = 0; k < L; k++) {
+        const u = loops[k][0], side = loops[k][1];
+        const x = side * th * Math.pow(Math.sin(Math.PI * Math.max(0, Math.min(1, u))), 0.75) * (1 - 0.25 * Math.sin(Math.PI * u));
+        ring.push([x, t * len, zLE + u * ch]);
+      }
+      rings.push(ring);
+    }
+    const pos = [];
+    function tri(a, b, c) { pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); }
+    for (let i = 0; i < steps - 1; i++) {
+      for (let k = 0; k < L; k++) {
+        const k2 = (k + 1) % L;
+        const a = rings[i][k], b = rings[i][k2], c = rings[i + 1][k], d = rings[i + 1][k2];
+        tri(a, b, c);
+        tri(b, d, c);
+      }
+    }
+    // Tip cap facing +Y.
+    const tip = rings[steps - 1];
+    let cx = 0, cy = 0, cz = 0;
+    for (let k = 0; k < L; k++) { cx += tip[k][0]; cy += tip[k][1]; cz += tip[k][2]; }
+    cx /= L; cy /= L; cz /= L;
+    for (let k = 0; k < L; k++) {
+      const p = tip[k], q = tip[(k + 1) % L];
+      const ux = p[0] - cx, uy = p[1] - cy, uz = p[2] - cz;
+      const vx = q[0] - cx, vy = q[1] - cy, vz = q[2] - cz;
+      const ny = uz * vx - ux * vz;
+      if (ny >= 0) tri([cx, cy, cz], p, q);
+      else tri([cx, cy, cz], q, p);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    return g;
+  }
+  // Teardrop glass canopy loft: 7 lengthwise stations, 6-segment half ring.
+  function canopyPoint(t, a, lift) {
+    const shape = Math.pow(Math.sin(Math.PI * Math.pow(t, 0.72)), 0.72);
+    const w = 0.292 * shape + 0.004;
+    const h = 0.215 * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.78)), 0.74) + 0.004;
+    return [Math.cos(a) * (w + (lift || 0)), 0.268 + Math.sin(a) * (h + (lift || 0)), -1.0 + t * 0.98];
+  }
+  function buildCanopyGeo() {
+    const stations = 8, arc = 6;
+    const pos = [];
+    function pt(t, j) {
+      const a = (j / arc) * Math.PI;
+      return canopyPoint(t, a, 0);
+    }
+    for (let i = 0; i < stations - 1; i++) {
+      const t0 = i / (stations - 1), t1 = (i + 1) / (stations - 1);
+      for (let j = 0; j < arc; j++) {
+        const a = pt(t0, j), b = pt(t0, j + 1), c = pt(t1, j), d = pt(t1, j + 1);
+        pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+        pos.push(b[0], b[1], b[2], d[0], d[1], d[2], c[0], c[1], c[2]);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    return g;
+  }
+  function buildPetalRing(innerR, outerR, len, segs) {
+    // Radial intake petals / cooling gills: thin wedge fins around a circle.
+    const pos = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * TAU;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const nx = -sa, nz = ca; // tangent
+      const w0 = 0.018, w1 = 0.045;
+      const b0 = [ca * innerR - nx * w0, -sa * w0, sa * innerR - nz * w0];
+      const b1 = [ca * innerR + nx * w0, sa * w0, sa * innerR + nz * w0];
+      const t0 = [ca * outerR - nx * w1, -len, sa * outerR - nz * w1];
+      const t1 = [ca * outerR + nx * w1, -len, sa * outerR + nz * w1];
+      // base y adjusted by caller via position; build local with y span [-len, 0]
+      const quad = [
+        [b0[0], 0, b0[2]], [b1[0], 0, b1[2]], [t1[0], -len * 0.3, t1[2]],
+        [b0[0], 0, b0[2]], [t1[0], -len * 0.3, t1[2]], [t0[0], -len * 0.3, t0[2]],
+      ];
+      for (const p of quad) pos.push(p[0], p[1], p[2]);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    return g;
+  }
   const shipGeos = {
     hull: latheZ([
-      [0.0, -1.62], [0.065, -1.5], [0.15, -1.28], [0.28, -0.9],
-      [0.4, -0.45], [0.46, 0.0], [0.47, 0.35], [0.43, 0.68],
-      [0.33, 0.95], [0.18, 1.1], [0.0, 1.16],
-    ], 22),
+      [0.0, -1.62], [0.06, -1.52], [0.14, -1.32], [0.25, -1.02],
+      [0.355, -0.62], [0.425, -0.22], [0.46, 0.08], [0.462, 0.4],
+      [0.42, 0.7], [0.32, 0.96], [0.18, 1.1], [0.0, 1.16],
+    ], 24),
     nose: latheZ([
       [0.0, -1.66], [0.08, -1.53], [0.175, -1.28], [0.205, -1.16], [0.0, -1.16],
-    ], 22),
-    wing: (() => {
-      const s = new THREE.Shape();
-      s.moveTo(0.14, 0.78);
-      s.lineTo(0.78, 0.34);
-      s.lineTo(1.82, -0.22);
-      s.lineTo(1.86, -0.52);
-      s.lineTo(0.85, -0.46);
-      s.lineTo(0.14, -0.74);
-      s.closePath();
-      const g = new THREE.ExtrudeGeometry(s, { depth: 0.07, bevelEnabled: false });
-      g.translate(0, 0, -0.035);
-      g.rotateX(-Math.PI / 2);
-      g.computeVertexNormals();
-      return g;
-    })(),
-    winglet: (() => {
-      const s = new THREE.Shape();
-      s.moveTo(0, 0);
-      s.lineTo(0.46, 0);
-      s.lineTo(0.16, 0.56);
-      s.lineTo(0, 0.48);
-      s.closePath();
-      return uprightPanel(s, 0.06, 0);
-    })(),
+    ], 24),
+    wing: buildLoftedWing(wingPointAt),
+    flap: buildLoftedWing(flapPointAt),
+    winglet: buildBladeGeo(0.76, 0.3, 0.2, 0.034),
+    wingletSmall: buildBladeGeo(0.48, 0.22, 0.15, 0.028),
     fin: (() => {
       const s = new THREE.Shape();
       s.moveTo(0, 0);
-      s.lineTo(0.7, 0);
-      s.lineTo(0.46, 0.62);
-      s.lineTo(0.26, 0.6);
+      s.lineTo(0.72, 0);
+      s.quadraticCurveTo(0.58, 0.36, 0.42, 0.66);
+      s.lineTo(0.3, 0.62);
+      s.quadraticCurveTo(0.26, 0.34, 0.12, 0.1);
       s.closePath();
       return uprightPanel(s, 0.06, 0.95);
     })(),
+    dome: new THREE.SphereGeometry(0.25, 16, 12),
+    canopy: buildCanopyGeo(),
+    bead: new THREE.SphereGeometry(0.05, 8, 6),
     nacelle: latheZ([
-      [0.0, -0.5], [0.1, -0.46], [0.17, -0.34], [0.2, -0.12],
-      [0.2, 0.3], [0.18, 0.42], [0.0, 0.44],
+      [0.0, -0.5], [0.09, -0.48], [0.165, -0.4], [0.19, -0.26],
+      [0.2, -0.08], [0.2, 0.18], [0.19, 0.34], [0.17, 0.42], [0.0, 0.44],
+    ], 18),
+    // Central drive bell: flared outer lip folding back into a deep throat.
+    driveHousing: latheZ([
+      [0.22, 0.0], [0.285, 0.02], [0.31, 0.1], [0.3, 0.2],
+      [0.268, 0.25], [0.24, 0.262], [0.215, 0.225], [0.19, 0.16],
+      [0.16, 0.12], [0.12, 0.1], [0.0, 0.1],
+    ], 22),
+    // Outboard thruster bell (smaller, shorter, sharper flare).
+    bellHousing: latheZ([
+      [0.1, 0.0], [0.135, 0.02], [0.17, 0.07], [0.198, 0.15],
+      [0.208, 0.2], [0.19, 0.212], [0.16, 0.175], [0.13, 0.115],
+      [0.095, 0.08], [0.0, 0.08],
     ], 16),
     nozzle: latheZ([
-      [0.12, 0.0], [0.135, 0.07], [0.18, 0.2], [0.205, 0.3],
+      [0.095, 0.0], [0.115, 0.05], [0.15, 0.12], [0.2, 0.22], [0.225, 0.3], [0.2, 0.305],
     ], 14),
-    dome: new THREE.SphereGeometry(0.25, 16, 12),
-    bead: new THREE.SphereGeometry(0.05, 8, 6),
-    engineCore: new THREE.SphereGeometry(0.15, 14, 10),
-    engineRing: new THREE.TorusGeometry(0.3, 0.04, 8, 28),
+    engineCore: new THREE.SphereGeometry(0.056, 12, 8),
+    engineCoreBig: new THREE.SphereGeometry(0.07, 14, 10),
+    engineRing: new THREE.TorusGeometry(0.185, 0.03, 6, 22),
+    intakePetal: buildPetalRing(0.13, 0.21, 0.12, 6),
   };
 
   // ---------- Player ship: Kite-class scout ----------
@@ -1475,7 +1525,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     ring.rotation.x = Math.PI / 2;
     ghostMarker.add(ring);
     const glow = new THREE.Sprite(ghostMarkerGlowMat);
-    glow.scale.set(2.4, 2.4, 1);
+    glow.scale.set(1.5, 1.5, 1);
     ghostMarker.add(glow);
   }
   ghostMarker.visible = false;
@@ -1536,11 +1586,12 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   ];
   const ghostMerged = ghostMergeParts(ghostParts);
   ghostWingL.dispose();
+  // A replayed ghost is a soft, painted after-image: normal alpha blending
+  // (not additive) so it never reads as a giant white silhouette or blooms.
   const ghostShipMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
-    opacity: 0.5,
-    blending: THREE.AdditiveBlending,
+    opacity: 0.42,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
@@ -1681,8 +1732,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       ghostMarker.visible = true;
       ghostMarker.position.set(pose.x, pose.y, pose.z);
       ghostMarker.rotation.y = pose.yaw;
-      ghostMarkerMat.opacity = 0.32;
-      ghostMarkerGlowMat.opacity = 0.3;
+      ghostMarkerMat.opacity = 0.26;
+      ghostMarkerGlowMat.opacity = 0.22;
       ghostMarkerMat.color.copy(curAccent);
       ghostMarkerGlowMat.color.copy(curAccent);
       ghostState.pose = pose;
@@ -1722,8 +1773,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     if (!ghostShip.visible) return;
     ghostShip.position.set(pose.x, pose.y, pose.z);
     ghostShip.rotation.set(pose.pitch, pose.yaw, pose.bank);
-    ghostShipMat.opacity = 0.5 * alpha;
-    ghostTrailMat.opacity = 0.8 * alpha;
+    ghostShipMat.opacity = 0.4 * alpha;
+    ghostTrailMat.opacity = 0.5 * alpha;
     if (!ghostState.trailInit) {
       resetGhostTrail(pose.x, pose.y, pose.z);
       ghostState.trailInit = true;
@@ -1764,11 +1815,12 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const shipSeamMat = new THREE.MeshBasicMaterial({ color: curInk });
   const shipGlintMat = new THREE.MeshBasicMaterial({ color: 0xfff8e8 });
   const shipIntakeMat = new THREE.MeshBasicMaterial({ color: curDeep });
+  const shipAmberMat = new THREE.MeshBasicMaterial({ color: 0xffc46a });
   const engineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const engineRingMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.45,
+    opacity: 0.26,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -1776,8 +1828,57 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const edgeGlowMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.22,
+    opacity: 0.1,
     blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  // Translucent painted glass for the teardrop canopy so the pilot silhouette
+  // and seat read through it. Rendered as its own material (not merged).
+  const shipGlassMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColorA: { value: curDeep },
+      uColorB: { value: curGlass },
+      uDim: shipDim,
+      uSun: GOUACHE_SUN,
+    },
+    vertexShader: `
+      varying vec3 vNormalV;
+      varying vec3 vViewDir;
+      varying vec3 vLocal;
+      void main() {
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vec4 mv = viewMatrix * worldPos;
+        vNormalV = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mv.xyz);
+        vLocal = position;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColorA;
+      uniform vec3 uColorB;
+      uniform vec3 uDim;
+      uniform vec3 uSun;
+      varying vec3 vNormalV;
+      varying vec3 vViewDir;
+      varying vec3 vLocal;
+      void main() {
+        vec3 n = normalize(vNormalV);
+        vec3 v = normalize(vViewDir);
+        float fres = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.0);
+        float grad = clamp((vLocal.y - 0.27) / 0.24, 0.0, 1.0);
+        vec3 base = mix(uColorA, uColorB, grad) * uDim;
+        float lit = smoothstep(-0.2, 0.6, dot(n, normalize(uSun)));
+        vec3 col = base * (0.62 + 0.5 * lit) + vec3(0.86, 1.0, 0.96) * fres * 0.28;
+        // painted diagonal highlight band
+        float band = smoothstep(0.045, 0.0, abs((vLocal.z + 0.6) * 0.75 + (vLocal.y - 0.38) * 0.9 + 0.035));
+        col += vec3(0.95, 1.0, 0.95) * band * 0.22;
+        float a = clamp(0.34 + 0.44 * fres + 0.14 * grad + band * 0.2, 0.0, 0.92);
+        gl_FragColor = vec4(col, a);
+      }
+    `,
+    transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
@@ -1797,6 +1898,15 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     shipGlowMats.push({ mat: mat, base: opacity, phase: phase || 0 });
     return sprite;
   }
+  // Small gouache tube helper for raised spars / joinery.
+  function gouacheTube(parent, pts, radius, a, b, dir, min, max, segs, ink) {
+    const vecs = pts.map(function (p) { return new THREE.Vector3(p[0], p[1], p[2]); });
+    const curve = new THREE.CatmullRomCurve3(vecs, false);
+    const geo = new THREE.TubeGeometry(curve, segs || 12, radius, 5, false);
+    const mesh = toonShipMesh(geo, { a: a, b: b, dir: dir, min: min, max: max }, ink || 0);
+    parent.add(mesh);
+    return mesh;
+  }
 
   const scoutNode = new THREE.Group();
   ship.add(scoutNode);
@@ -1808,146 +1918,597 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   scoutHullGroup.add(toonShipMesh(shipGeos.hull, { a: curHull, b: curHullDark, dir: zAxis, min: -0.22, max: 0.22 }, 1.25));
   scoutHullGroup.add(toonShipMesh(shipGeos.nose, { a: curWing, b: curWing, min: 0, max: 1 }, 1.3));
 
-  const shipSeamRings = [[0.302, -0.86], [0.474, 0.04], [0.448, 0.64]];
+  // Panel seams / riveted frame rings around the fuselage.
+  const shipSeamRings = [
+    [0.205, -1.16, 0.024], [0.302, -0.86, 0.022], [0.415, -0.4, 0.02],
+    [0.474, 0.04, 0.022], [0.452, 0.52, 0.02], [0.36, 0.9, 0.022],
+  ];
   for (const s of shipSeamRings) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(s[0], 0.022, 6, 40), shipSeamMat);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(s[0], s[2], 6, 40), shipSeamMat);
     ring.position.z = s[1];
     scoutHullGroup.add(ring);
   }
+  // Brass nose-cap clamp ring + probe tip.
+  const noseClamp = toonShipMesh(new THREE.TorusGeometry(0.212, 0.024, 6, 26), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0.6);
+  noseClamp.position.z = -1.155;
+  scoutHullGroup.add(noseClamp);
+  const noseProbe = toonShipMesh(new THREE.CylinderGeometry(0.018, 0.04, 0.3, 7).rotateX(Math.PI / 2), { a: curTrim, b: curHullDark, dir: zAxis, min: -1.9, max: -1.6 }, 0.5);
+  noseProbe.position.set(0, -0.02, -1.76);
+  scoutHullGroup.add(noseProbe);
 
-  // Bubble canopy with drawn frame hoops and soft glints
-  const shipCanopy = toonShipMesh(shipGeos.dome, { a: curDeep, b: curGlass, dir: yAxis, min: -0.25, max: 0.25 }, 0.6);
-  shipCanopy.position.set(0, 0.29, -0.5);
-  shipCanopy.scale.set(1.0, 0.62, 1.85);
+  // Belly keel plate: a bolted armoured strip following the hull underside.
+  const keelPts = [
+    [-1.06, -0.2], [-0.74, -0.34], [-0.34, -0.4], [0.06, -0.445], [0.46, -0.43], [0.84, -0.345],
+  ];
+  for (let i = 0; i < keelPts.length - 1; i++) {
+    const a = keelPts[i], b = keelPts[i + 1];
+    const dz = b[0] - a[0], dy = b[1] - a[1];
+    const len = Math.hypot(dz, dy);
+    const plate = toonShipMesh(new THREE.BoxGeometry(0.25 - i * 0.012, 0.055, len * 1.03), {
+      a: curHullDark, b: curHullDark, min: 0, max: 1,
+    }, 0.7);
+    plate.position.set(0, (a[1] + b[1]) * 0.5 - 0.012, (a[0] + b[0]) * 0.5);
+    plate.rotation.x = -Math.atan2(dy, dz);
+    scoutHullGroup.add(plate);
+    // brass fasteners along the keel plate edge
+    for (const sx of [-0.09, 0.09]) {
+      const riv = new THREE.Mesh(shipGeos.bead, shipSeamMat);
+      riv.position.set(sx, (a[1] + b[1]) * 0.5 - 0.048, (a[0] + b[0]) * 0.5);
+      riv.scale.setScalar(0.22);
+      scoutHullGroup.add(riv);
+    }
+  }
+  // Dorsal spine plate + exposed rib ladders behind the canopy.
+  const spinePts = [
+    [-0.06, 0.452], [0.22, 0.462], [0.5, 0.446], [0.78, 0.38], [1.0, 0.26],
+  ];
+  for (let i = 0; i < spinePts.length - 1; i++) {
+    const a = spinePts[i], b = spinePts[i + 1];
+    const dz = b[0] - a[0], dy = b[1] - a[1];
+    const len = Math.hypot(dz, dy);
+    const plate = toonShipMesh(new THREE.BoxGeometry(0.17 - i * 0.022, 0.05, len * 1.04), {
+      a: curHullDark, b: curWing, dir: zAxis, min: -0.1, max: 1.05,
+    }, 0.65);
+    plate.position.set(0, (a[1] + b[1]) * 0.5 + 0.008, (a[0] + b[0]) * 0.5);
+    plate.rotation.x = -Math.atan2(dy, dz);
+    scoutHullGroup.add(plate);
+  }
+  for (const zz of [-0.08, 0.12, 0.32, 0.52, 0.72]) {
+    const t = Math.max(0, Math.min(1, (zz + 0.06) / 1.06));
+    const ry = 0.46 - t * 0.08;
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.018, 5, 14, Math.PI), shipSeamMat);
+    rib.position.set(0, ry - 0.13, zz);
+    rib.scale.set(0.85, 0.52, 1);
+    scoutHullGroup.add(rib);
+  }
+  // Side equipment pods (asymmetric details: two per side, different lengths).
+  for (const sgn of [1, -1]) {
+    const pod = toonShipMesh(latheZ([
+      [0.0, -0.24], [0.065, -0.2], [0.092, -0.11], [0.098, 0.02], [0.086, 0.14], [0.062, 0.2], [0.0, 0.23],
+    ], 12), { a: curHullDark, b: curWing, dir: zAxis, min: -0.24, max: 0.23 }, 0.7);
+    pod.position.set(sgn * 0.418, 0.06, sgn > 0 ? -0.34 : -0.28);
+    pod.rotation.y = sgn * 0.08;
+    scoutHullGroup.add(pod);
+    const band = toonShipMesh(new THREE.TorusGeometry(0.102, 0.02, 5, 18), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0.5);
+    band.position.copy(pod.position).z += 0.04;
+    scoutHullGroup.add(band);
+    const vent = toonShipMesh(latheZ([
+      [0.0, -0.13], [0.05, -0.1], [0.072, -0.03], [0.07, 0.06], [0.045, 0.12], [0.0, 0.14],
+    ], 10), { a: curWing, b: curHullDark, dir: zAxis, min: -0.13, max: 0.14 }, 0.6);
+    vent.position.set(sgn * 0.452, 0.02, sgn > 0 ? 0.06 : 0.12);
+    scoutHullGroup.add(vent);
+  }
+  // Landing skids under the hull (two sprung rails + struts).
+  for (const sgn of [1, -1]) {
+    gouacheTube(scoutHullGroup, [
+      [sgn * 0.3, -0.5, -0.26], [sgn * 0.33, -0.56, 0.1], [sgn * 0.32, -0.55, 0.55],
+    ], 0.032, curHullDark, curHullDark, xAxis, 0, 1, 10, 0.5);
+    for (const zz of [-0.1, 0.3]) {
+      scoutHullGroup.add(toonShipMesh(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 5).rotateX(0.4), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0));
+    }
+  }
+
+  // ---------- Canopy: teardrop glass, frame ribs, pilot + seat, lantern glint ----------
+  const shipCanopy = new THREE.Mesh(shipGeos.canopy, shipGlassMat);
+  shipCanopy.renderOrder = 2;
   scoutNode.add(shipCanopy);
+  addContour(shipCanopy, 0.55);
+  // Frame hoops across the canopy (3) + spine rail + A-pillars.
+  for (const tt of [0.2, 0.5, 0.82]) {
+    const pts = [];
+    for (let i = 0; i <= 8; i++) pts.push(canopyPoint(tt, (i / 8) * Math.PI, 0.012));
+    scoutNode.add(tubeFromPoints(pts, tt === 0.5 ? 0.019 : 0.015, shipSeamMat, 16, false));
+  }
+  {
+    const topPts = [];
+    for (let i = 0; i <= 8; i++) { const t = 0.02 + (i / 8) * 0.94; topPts.push(canopyPoint(t, Math.PI / 2, 0.016)); }
+    scoutNode.add(tubeFromPoints(topPts, 0.019, shipSeamMat, 16, false));
+    for (const aa of [0.0, Math.PI]) {
+      const sill = [];
+      for (let i = 0; i <= 6; i++) sill.push(canopyPoint(0.04 + (i / 6) * 0.92, aa, 0.008));
+      scoutNode.add(tubeFromPoints(sill, 0.022, shipSeamMat, 14, false));
+    }
+    for (const aa of [0.34, Math.PI - 0.34]) {
+      const pil = [];
+      for (let i = 0; i <= 6; i++) pil.push(canopyPoint(0.06 + (i / 6) * 0.88, aa, 0.012));
+      scoutNode.add(tubeFromPoints(pil, 0.014, shipSeamMat, 14, false));
+    }
+  }
+  // Cockpit interior: dark pilot bust + seat + headrest visible through glass.
+  {
+    const pilotSpec = { a: curPilot, b: curPilot, min: 0, max: 1 };
+    const seatBack = toonShipMesh(new THREE.BoxGeometry(0.22, 0.25, 0.075), pilotSpec, 0.5);
+    seatBack.position.set(0, 0.355, -0.23);
+    seatBack.rotation.x = -0.16;
+    scoutNode.add(seatBack);
+    const torso = toonShipMesh(new THREE.SphereGeometry(0.1, 10, 8), { a: curDeep, b: curPilot, dir: yAxis, min: 0.26, max: 0.4 }, 0.55);
+    torso.position.set(0, 0.33, -0.33);
+    torso.scale.set(1.1, 1.15, 0.72);
+    scoutNode.add(torso);
+    const head = toonShipMesh(new THREE.SphereGeometry(0.074, 10, 8), pilotSpec, 0.55);
+    head.position.set(0.01, 0.405, -0.39);
+    head.scale.set(0.95, 1.02, 1.05);
+    scoutNode.add(head);
+    const helmet = toonShipMesh(new THREE.SphereGeometry(0.084, 10, 8), { a: curTrim, b: curHullDark, dir: yAxis, min: 0.39, max: 0.48 }, 0.5);
+    helmet.position.set(0.01, 0.418, -0.385);
+    helmet.scale.set(1.0, 0.78, 1.05);
+    scoutNode.add(helmet);
+    const consoleBox = toonShipMesh(new THREE.BoxGeometry(0.24, 0.05, 0.12), { a: curPilot, b: curHullDark, min: 0, max: 1 }, 0.4);
+    consoleBox.position.set(0, 0.3, -0.6);
+    consoleBox.rotation.x = 0.32;
+    scoutNode.add(consoleBox);
+    // harness straps over the pilot shoulders
+    scoutNode.add(tubeFromPoints([[-0.07, 0.43, -0.31], [-0.04, 0.36, -0.34], [0, 0.31, -0.36]], 0.011, shipAmberMat, 8, false));
+    scoutNode.add(tubeFromPoints([[0.075, 0.43, -0.31], [0.045, 0.36, -0.34], [0.01, 0.31, -0.36]], 0.011, shipAmberMat, 8, false));
+    // tiny warm cabin lantern on the dash
+    const dashLamp = new THREE.Mesh(shipGeos.bead, shipAmberMat);
+    dashLamp.position.set(0.075, 0.325, -0.585);
+    dashLamp.scale.setScalar(0.55);
+    scoutNode.add(dashLamp);
+    scoutNode.add(shipGlowSprite([0.075, 0.33, -0.585], 0.2, 0.26, 0.8));
+  }
+  // Painted specular glints on the glass.
   const shipGlintA = new THREE.Mesh(shipGeos.bead, shipGlintMat);
-  shipGlintA.position.set(-0.09, 0.23, -0.05);
-  shipGlintA.scale.set(0.75, 0.5, 1.6);
+  shipGlintA.position.set(-0.13, 0.405, -0.56);
+  shipGlintA.scale.set(0.78, 0.34, 1.55);
+  shipGlintA.rotation.z = 0.5;
   shipCanopy.add(shipGlintA);
   const shipGlintB = new THREE.Mesh(shipGeos.bead, shipGlintMat);
-  shipGlintB.position.set(0.105, 0.215, -0.085);
-  shipGlintB.scale.set(0.55, 0.42, 0.55);
+  shipGlintB.position.set(0.115, 0.4, -0.66);
+  shipGlintB.scale.set(0.5, 0.3, 0.75);
+  shipGlintB.rotation.z = 0.5;
   shipCanopy.add(shipGlintB);
 
-  scoutNode.add(tubeFromPoints([
-    [-0.26, 0.29, -0.5], [-0.225, 0.35, -0.5], [-0.12, 0.425, -0.5],
-    [0, 0.447, -0.5], [0.12, 0.425, -0.5], [0.225, 0.35, -0.5], [0.26, 0.29, -0.5],
-  ], 0.02, shipSeamMat, 20, false));
-  scoutNode.add(tubeFromPoints([
-    [0, 0.368, -0.9], [0, 0.432, -0.7], [0, 0.448, -0.5], [0, 0.432, -0.3], [0, 0.39, -0.13],
-  ], 0.017, shipSeamMat, 16, false));
-
-  // Swept delta wings with panel lines, glowing trailing strips and roundels
+  // ---------- Wings: lofted gull wings, separate flaps, rib lines, feathers ----------
   const shipWingGeoL = mirrorGeometryX(shipGeos.wing);
+  const shipFlapGeoL = mirrorGeometryX(shipGeos.flap);
   const wingR = new THREE.Group();
   const wingL = new THREE.Group();
   wingR.position.set(0, 0.0, 0.04);
   wingL.position.set(0, 0.0, 0.04);
   scoutNode.add(wingR, wingL);
-  const shipWingMeshR = toonShipMesh(shipGeos.wing, { a: curWing, b: curHullDark, dir: xAxis, min: 0.14, max: 1.86 }, 1.15);
-  const shipWingMeshL = toonShipMesh(shipWingGeoL, { a: curWing, b: curHullDark, dir: negXAxis, min: 0.14, max: 1.86 }, 1.15);
+  const shipWingMeshR = toonShipMesh(shipGeos.wing, { a: curHull, b: curWing, dir: xAxis, min: 0.12, max: 1.88 }, 1.15);
+  const shipWingMeshL = toonShipMesh(shipWingGeoL, { a: curHull, b: curWing, dir: negXAxis, min: 0.12, max: 1.88 }, 1.15);
   wingR.add(shipWingMeshR);
   wingL.add(shipWingMeshL);
+  const shipFlapR = toonShipMesh(shipGeos.flap, { a: curHullDark, b: curWing, dir: xAxis, min: 0.12, max: 1.88 }, 0.95);
+  const shipFlapL = toonShipMesh(shipFlapGeoL, { a: curHullDark, b: curWing, dir: negXAxis, min: 0.12, max: 1.88 }, 0.95);
+  wingR.add(shipFlapR);
+  wingL.add(shipFlapL);
 
   function addShipWingDetail(mesh, mirrored) {
     const sign = mirrored ? -1 : 1;
-    function mx(pts) { return pts.map(function (p) { return [p[0] * sign, p[1], p[2]]; }); }
-    mesh.add(tubeFromPoints(mx([[0.24, 0.046, -0.5], [0.82, 0.046, -0.18], [1.62, 0.046, 0.22]]), 0.019, shipSeamMat, 16, false));
-    mesh.add(tubeFromPoints(mx([[0.3, 0.046, 0.38], [0.82, 0.046, 0.28], [1.6, 0.046, 0.38]]), 0.017, shipSeamMat, 14, false));
-    mesh.add(tubeFromPoints(mx([[0.7, 0.046, -0.25], [0.62, 0.046, 0.1], [0.68, 0.046, 0.42]]), 0.016, shipSeamMat, 12, false));
-    mesh.add(tubeFromPoints(mx([[0.24, 0.045, 0.67], [0.85, 0.045, 0.44], [1.8, 0.045, 0.49]]), 0.026, edgeGlowMat, 16, false));
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(0.105, 18), shipGlintMat);
-    disc.rotation.x = -Math.PI / 2;
-    disc.position.set(sign * 0.98, 0.043, 0.02);
-    mesh.add(disc);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.019, 6, 22), shipSeamMat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(sign * 0.98, 0.045, 0.02);
-    mesh.add(ring);
-    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.045, 14), shipSeamMat);
-    dot.rotation.x = -Math.PI / 2;
-    dot.position.set(sign * 0.98, 0.047, 0.02);
-    mesh.add(dot);
+    // Spanwise ribs / panel seams running root→tip at 4 chord stations.
+    for (const u of [0.16, 0.36, 0.58, 0.8]) {
+      const pts = [];
+      for (let i = 0; i <= 7; i++) {
+        const p = wingPointAt(0.05 + (i / 7) * 0.91, u, 1, 0.008);
+        pts.push([p[0] * sign, p[1], p[2]]);
+      }
+      mesh.add(tubeFromPoints(pts, u === 0.16 || u === 0.58 ? 0.016 : 0.011, shipSeamMat, 16, false));
+    }
+    // Chordwise wing ribs at two span stations.
+    for (const s of [0.36, 0.68]) {
+      const pts = [];
+      for (let i = 0; i <= 6; i++) {
+        const p = wingPointAt(s, 0.05 + (i / 6) * 0.9, 1, 0.007);
+        pts.push([p[0] * sign, p[1], p[2]]);
+      }
+      mesh.add(tubeFromPoints(pts, 0.013, shipSeamMat, 14, false));
+    }
+    // Painted leading-edge spar (lighter cream, catches rim light).
+    {
+      const pts = [];
+      for (let i = 0; i <= 8; i++) {
+        const p = wingPointAt(0.02 + (i / 8) * 0.95, 0.035, 1, 0.004);
+        pts.push([p[0] * sign, p[1], p[2]]);
+      }
+      gouacheTube(mesh, pts, 0.03, curWing, curHull, xAxis, 0.12 * sign, 1.88 * sign, 16, 0);
+      const le = [];
+      for (let i = 0; i <= 8; i++) {
+        const p = wingPointAt(0.03 + (i / 8) * 0.94, 0.008, 0, 0.002);
+        le.push([p[0] * sign, p[1] - 0.005, p[2]]);
+      }
+      mesh.add(tubeFromPoints(le, 0.011, shipSeamMat, 16, false));
+    }
+    // Flap hinge seam + two brass hinge tabs on the trailing edge.
+    {
+      const hinge = [];
+      for (let i = 0; i <= 7; i++) {
+        const w = wingChordAt(0.05 + (i / 7) * 0.9);
+        hinge.push([(0.12 + (0.05 + (i / 7) * 0.9) * 1.76) * sign, w.y0 - 0.018, w.zTE + 0.012]);
+      }
+      mesh.add(tubeFromPoints(hinge, 0.012, shipSeamMat, 16, false));
+      for (const s of [0.42, 0.76]) {
+        const w = wingChordAt(s);
+        const tab = toonShipMesh(new THREE.BoxGeometry(0.1, 0.045, 0.07), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0);
+        tab.position.set((0.12 + s * 1.76) * sign, w.y0 - 0.03, w.zTE + 0.015);
+        mesh.add(tab);
+      }
+    }
+    // Subtle warm additive slipstream line along the flap edge.
+    {
+      const glowPts = [];
+      for (let i = 0; i <= 6; i++) {
+        const s = 0.1 + (i / 6) * 0.82;
+        const p = flapPointAt(s, 1, 0, 0.004);
+        glowPts.push([p[0] * sign, p[1], p[2]]);
+      }
+      mesh.add(tubeFromPoints(glowPts, 0.013, edgeGlowMat, 14, false));
+    }
+    // Painted registration roundel + wing stripe panel.
+    {
+      const p = wingPointAt(0.48, 0.52, 1, 0.004);
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.098, 18), shipGlintMat);
+      disc.rotation.x = -Math.PI / 2;
+      disc.position.set(p[0] * sign, p[1] + 0.003, p[2]);
+      mesh.add(disc);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.017, 6, 22), shipSeamMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(p[0] * sign, p[1] + 0.006, p[2]);
+      mesh.add(ring);
+      const dot = new THREE.Mesh(new THREE.CircleGeometry(0.042, 14), shipSeamMat);
+      dot.rotation.x = -Math.PI / 2;
+      dot.position.set(p[0] * sign, p[1] + 0.009, p[2]);
+      mesh.add(dot);
+      // warm ochre stripe band near the root
+      const pA = wingPointAt(0.2, 0.3, 1, 0.005), pB = wingPointAt(0.2, 0.62, 1, 0.005);
+      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.075, Math.abs(pB[2] - pA[2])), new THREE.MeshBasicMaterial({ color: 0xb85a3e }));
+      stripe.material.color.copy(curWing).multiplyScalar(0.72);
+      stripe.rotation.x = -Math.PI / 2;
+      stripe.rotation.y = sign * 0.12;
+      stripe.position.set(pA[0] * sign, (pA[1] + pB[1]) * 0.5 + 0.005, (pA[2] + pB[2]) * 0.5);
+      mesh.add(stripe);
+    }
+    // Rivet rows along root chord.
+    for (const u of [0.14, 0.32, 0.52, 0.72, 0.9]) {
+      const p = wingPointAt(0.1, u, 1, 0.004);
+      const riv = new THREE.Mesh(shipGeos.bead, shipSeamMat);
+      riv.position.set(p[0] * sign, p[1] + 0.004, p[2]);
+      riv.scale.setScalar(0.24);
+      mesh.add(riv);
+    }
   }
   addShipWingDetail(shipWingMeshR, false);
   addShipWingDetail(shipWingMeshL, true);
 
+  // Swept blade-feather winglets: three blades per side fanned fore/aft.
   for (const sgn of [1, -1]) {
-    const winglet = toonShipMesh(shipGeos.winglet, { a: curWing, b: curHull, dir: yAxis, min: 0, max: 0.56 }, 1.0);
-    winglet.position.set(sgn * 1.74, 0.0, 0.42);
-    winglet.rotation.z = -sgn * 0.24;
-    scoutNode.add(winglet);
+    const main = toonShipMesh(shipGeos.winglet, { a: curWing, b: curHull, dir: yAxis, min: 0, max: 0.76 }, 1.0);
+    main.position.set(sgn * 1.78, 0.132, 0.44);
+    main.rotation.set(0.2, 0, -sgn * 0.26);
+    scoutNode.add(main);
+    const front = toonShipMesh(shipGeos.wingletSmall, { a: curHull, b: curWing, dir: yAxis, min: 0, max: 0.48 }, 0.85);
+    front.position.set(sgn * 1.72, 0.12, 0.24);
+    front.rotation.set(0.08, 0.1 * sgn, -sgn * 0.36);
+    scoutNode.add(front);
+    const back = toonShipMesh(shipGeos.wingletSmall, { a: curHullDark, b: curWing, dir: yAxis, min: 0, max: 0.48 }, 0.85);
+    back.position.set(sgn * 1.7, 0.115, 0.6);
+    back.rotation.set(0.34, -0.12 * sgn, -sgn * 0.18);
+    scoutNode.add(back);
+    const collar = toonShipMesh(new THREE.SphereGeometry(0.06, 8, 6), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0.4);
+    collar.position.set(sgn * 1.78, 0.132, 0.44);
+    scoutNode.add(collar);
   }
 
   // Dorsal fin + beacon
-  const shipFin = toonShipMesh(shipGeos.fin, { a: curHullDark, b: curWing, dir: yAxis, min: 0, max: 0.62 }, 1.0);
+  const shipFin = toonShipMesh(shipGeos.fin, { a: curHullDark, b: curWing, dir: yAxis, min: 0, max: 0.66 }, 1.0);
   shipFin.position.set(0, 0.22, 0);
   scoutNode.add(shipFin);
   const finBead = new THREE.Mesh(shipGeos.bead, shipGlintMat);
-  finBead.position.set(0, 0.85, 0.58);
+  finBead.position.set(0, 0.87, 0.62);
   finBead.scale.setScalar(0.8);
   scoutNode.add(finBead);
-  scoutNode.add(shipGlowSprite([0, 0.86, 0.58], 0.7, 0.55, 0.4));
+  scoutNode.add(shipGlowSprite([0, 0.88, 0.62], 0.36, 0.36, 0.4));
 
-  // Thruster builder: flared bell, glowing core, ring, halo sprite
-  function addShipThruster(parent, x, y, z, scale, glowSize, glowOpacity, phase) {
+  // ---------- Engines: one large recessed ringed drive + two small bells ----------
+  const centralDrive = new THREE.Group();
+  centralDrive.position.set(0, 0.02, 0.94);
+  centralDrive.scale.setScalar(0.94);
+  scoutNode.add(centralDrive);
+  centralDrive.add(toonShipMesh(shipGeos.driveHousing, { a: curHullDark, b: curTrim, dir: zAxis, min: 0, max: 0.26, doubleSide: true }, 0.9));
+  // dark recessed throat + small glow core deep inside
+  const throatC = new THREE.Mesh(new THREE.CircleGeometry(0.165, 20), shipIntakeMat);
+  throatC.position.z = 0.112;
+  centralDrive.add(throatC);
+  const coreC = new THREE.Mesh(shipGeos.engineCoreBig, engineMat);
+  coreC.position.set(0, 0, 0.146);
+  coreC.scale.set(1, 1, 0.7);
+  centralDrive.add(coreC);
+  const coreRingC = new THREE.Mesh(new THREE.TorusGeometry(0.094, 0.02, 6, 20), engineRingMat);
+  coreRingC.position.z = 0.152;
+  centralDrive.add(coreRingC);
+  // brass clamp ring on the outer lip + inner patina ring
+  const clampA = toonShipMesh(new THREE.TorusGeometry(0.292, 0.03, 6, 26), { a: curHullDark, b: curTrim, dir: zAxis, min: -0.1, max: 0.16 }, 0.7);
+  clampA.position.z = 0.085;
+  centralDrive.add(clampA);
+  const clampB = toonShipMesh(new THREE.TorusGeometry(0.218, 0.024, 6, 22), { a: curTrim, b: curHullDark, dir: zAxis, min: 0.16, max: 0.24 }, 0.55);
+  clampB.position.z = 0.222;
+  centralDrive.add(clampB);
+  // three radial stator vanes inside the bell
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * TAU + 0.5;
+    const vane = toonShipMesh(new THREE.BoxGeometry(0.03, 0.15, 0.06), { a: curPilot, b: curHullDark, min: 0, max: 1 }, 0.3);
+    vane.position.set(0, 0, 0.215);
+    vane.rotation.z = a;
+    vane.translateY(0.116);
+    centralDrive.add(vane);
+  }
+  centralDrive.add(shipGlowSprite([0, 0, 0.28], 0.38, 0.2, 1.3));
+
+  function addOutboardBell(parent, phase) {
     const grp = new THREE.Group();
-    grp.position.set(x, y, z);
-    grp.scale.setScalar(scale);
-    grp.add(toonShipMesh(shipGeos.nozzle, { a: curHullDark, b: curHullDark, min: 0, max: 0.3, doubleSide: true }, 0.75));
-    const core = new THREE.Mesh(shipGeos.engineCore, engineMat);
-    core.position.set(0, 0, 0.28);
-    core.scale.set(1.08, 1.08, 0.55);
-    grp.add(core);
-    const ring = new THREE.Mesh(shipGeos.engineRing, engineRingMat);
-    ring.position.set(0, 0, 0.29);
-    ring.scale.setScalar(0.72);
-    grp.add(ring);
-    grp.add(shipGlowSprite([0, 0, 0.44], glowSize, glowOpacity, phase || 0));
+    grp.position.set(0, 0, 0.36);
+    grp.scale.setScalar(0.93);
     parent.add(grp);
+    grp.add(toonShipMesh(shipGeos.bellHousing, { a: curHullDark, b: curTrim, dir: zAxis, min: 0, max: 0.212, doubleSide: true }, 0.75));
+    const throat = new THREE.Mesh(new THREE.CircleGeometry(0.1, 18), shipIntakeMat);
+    throat.position.z = 0.102;
+    grp.add(throat);
+    const core = new THREE.Mesh(shipGeos.engineCore, engineMat);
+    core.position.z = 0.124;
+    core.scale.set(1, 1, 0.7);
+    grp.add(core);
+    const coreRing = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.016, 5, 18), engineRingMat);
+    coreRing.position.z = 0.128;
+    grp.add(coreRing);
+    // brass clamp ring + petal prongs around the flared lip
+    const clamp = toonShipMesh(new THREE.TorusGeometry(0.198, 0.024, 6, 22), { a: curHullDark, b: curTrim, dir: zAxis, min: -0.1, max: 0.12 }, 0.6);
+    clamp.position.z = 0.075;
+    grp.add(clamp);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + 0.4;
+      const prong = toonShipMesh(new THREE.ConeGeometry(0.05, 0.2, 4).rotateX(Math.PI / 2), { a: curTrim, b: curHullDark, dir: zAxis, min: 0.1, max: 0.3 }, 0.5);
+      prong.position.set(Math.cos(a) * 0.185, Math.sin(a) * 0.185, 0.225);
+      prong.scale.set(0.55, 0.55, 1);
+      grp.add(prong);
+    }
+    grp.add(shipGlowSprite([0, 0, 0.24], 0.25, 0.16, phase || 0));
     return grp;
   }
 
-  // Twin engine nacelles
+  // Twin engine nacelles: flared intake cowl with petals + gill slots + pylons.
   for (const sgn of [1, -1]) {
     const nac = new THREE.Group();
-    nac.position.set(sgn * 0.5, 0.165, 0.84);
-    nac.add(toonShipMesh(shipGeos.nacelle, { a: curHull, b: curHullDark, dir: zAxis, min: -0.5, max: 0.42 }, 1.0));
-    const intakeDisc = new THREE.Mesh(new THREE.CircleGeometry(0.105, 18), shipIntakeMat);
-    intakeDisc.position.z = -0.463;
+    nac.position.set(sgn * 0.52, 0.175, 0.82);
+    nac.add(toonShipMesh(shipGeos.nacelle, { a: curHull, b: curHullDark, dir: zAxis, min: -0.5, max: 0.42 }, 0.95));
+    const intakeDisc = new THREE.Mesh(new THREE.CircleGeometry(0.1, 16), shipIntakeMat);
+    intakeDisc.position.z = -0.445;
     intakeDisc.rotation.y = Math.PI;
     nac.add(intakeDisc);
-    const intakeRing = toonShipMesh(new THREE.TorusGeometry(0.195, 0.045, 6, 26), { a: curWing, b: curWing, min: 0, max: 1 }, 0.9);
-    intakeRing.position.z = -0.2;
+    // intake cowl ring + 4 intake petals
+    const intakeRing = toonShipMesh(new THREE.TorusGeometry(0.19, 0.04, 6, 24), { a: curWing, b: curHull, dir: zAxis, min: -0.5, max: -0.3 }, 0.8);
+    intakeRing.position.z = -0.43;
     nac.add(intakeRing);
-    const seamRing = new THREE.Mesh(new THREE.TorusGeometry(0.203, 0.02, 6, 26), shipSeamMat);
-    seamRing.position.z = 0.14;
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + Math.PI / 4;
+      const petal = toonShipMesh(new THREE.ConeGeometry(0.055, 0.2, 4).rotateX(-Math.PI / 2), { a: curTrim, b: curWing, dir: zAxis, min: -0.6, max: -0.4 }, 0.45);
+      petal.position.set(Math.cos(a) * 0.155, Math.sin(a) * 0.155, -0.52);
+      petal.scale.set(0.85, 0.4, 1);
+      nac.add(petal);
+    }
+    // cooling gills: three dark slotted fins along the cowl sides
+    for (let i = 0; i < 3; i++) {
+      const gill = toonShipMesh(new THREE.BoxGeometry(0.075, 0.022, 0.15), { a: curPilot, b: curHullDark, min: 0, max: 1 }, 0.35);
+      gill.position.set(sgn * 0.175, 0.05 - i * 0.055, -0.2 + i * 0.045);
+      gill.rotation.z = -sgn * 0.35;
+      nac.add(gill);
+    }
+    // brass band + patina seam ring
+    const band = toonShipMesh(new THREE.TorusGeometry(0.202, 0.028, 6, 24), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0.6);
+    band.position.z = -0.08;
+    nac.add(band);
+    const seamRing = new THREE.Mesh(new THREE.TorusGeometry(0.203, 0.018, 6, 26), shipSeamMat);
+    seamRing.position.z = 0.16;
     nac.add(seamRing);
-    addShipThruster(nac, 0, 0, 0.36, 1.0, 1.7, 0.34, sgn * 0.6);
+    addOutboardBell(nac, sgn * 0.6);
     scoutNode.add(nac);
-    const pylon = toonShipMesh(new THREE.BoxGeometry(0.22, 0.09, 0.42), { a: curHullDark, b: curHullDark, min: 0, max: 1 }, 0.85);
-    pylon.position.set(sgn * 0.34, 0.14, 0.92);
-    scoutNode.add(pylon);
+    // twin mounting pylon struts (upper + lower) with brass clamps
+    for (const yy of [0.11, 0.2]) {
+      const pylon = toonShipMesh(new THREE.BoxGeometry(0.24, 0.045, 0.4), { a: curHullDark, b: curHullDark, min: 0, max: 1 }, 0.6);
+      pylon.position.set(sgn * 0.335, yy + 0.01, 0.9);
+      pylon.rotation.z = -sgn * (yy < 0.15 ? 0.2 : -0.16);
+      scoutNode.add(pylon);
+    }
+    const pylonClamp = toonShipMesh(new THREE.TorusGeometry(0.07, 0.022, 5, 14), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0);
+    pylonClamp.position.set(sgn * 0.36, 0.155, 0.94);
+    pylonClamp.rotation.y = Math.PI / 2;
+    pylonClamp.scale.set(1.7, 1, 1.2);
+    scoutNode.add(pylonClamp);
   }
-  addShipThruster(scoutNode, 0, 0.02, 1.06, 0.88, 1.9, 0.42, 1.3);
 
-  // Antenna whip + cabin lights
-  scoutNode.add(tubeFromPoints([
-    [0.2, 0.16, -0.82], [0.26, 0.42, -0.98], [0.32, 0.66, -1.12], [0.36, 0.8, -1.2],
-  ], 0.018, shipSeamMat, 14, false));
+  // Antenna whip + mast base + cabin lights
+  gouacheTube(scoutNode, [
+    [0.2, 0.16, -0.82], [0.26, 0.4, -0.98], [0.32, 0.66, -1.12], [0.36, 0.82, -1.2],
+  ], 0.018, curHullDark, curHullDark, yAxis, 0, 1, 14, 0.5);
+  const whipBase = toonShipMesh(new THREE.CylinderGeometry(0.045, 0.06, 0.09, 7), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0.4);
+  whipBase.position.set(0.2, 0.17, -0.82);
+  whipBase.rotation.z = 0.3;
+  scoutNode.add(whipBase);
   const whipBead = new THREE.Mesh(shipGeos.bead, shipGlintMat);
-  whipBead.position.set(0.36, 0.8, -1.2);
-  whipBead.scale.setScalar(0.75);
+  whipBead.position.set(0.36, 0.82, -1.2);
+  whipBead.scale.setScalar(0.7);
   scoutNode.add(whipBead);
-  scoutNode.add(shipGlowSprite([0.36, 0.8, -1.2], 0.6, 0.45, 1.1));
+  scoutNode.add(shipGlowSprite([0.36, 0.82, -1.2], 0.3, 0.28, 1.1));
 
-  const shipLampPositions = [[-0.388, 0.06, -0.5], [-0.335, 0.06, -0.72], [0.388, 0.06, -0.5], [0.335, 0.06, -0.72]];
+  const shipLampPositions = [[-0.455, 0.07, -0.5], [-0.39, 0.07, -0.78], [0.455, 0.07, -0.5], [0.39, 0.07, -0.78]];
   for (const p of shipLampPositions) {
     const lamp = new THREE.Mesh(shipGeos.bead, shipGlintMat);
     lamp.position.set(p[0], p[1], p[2]);
-    lamp.scale.setScalar(0.52);
+    lamp.scale.setScalar(0.46);
     scoutNode.add(lamp);
-    scoutNode.add(shipGlowSprite(p, 0.34, 0.28, p[2] * 3));
+    scoutNode.add(shipGlowSprite(p, 0.18, 0.18, p[2] * 3));
+  }
+
+  // ---------- Scavenger skiff kit: cargo, tarp, lantern, pennant ----------
+  {
+    // Longitudinal hull panel seams + rivet rows.
+    for (const sgn of [1, -1]) {
+      scoutNode.add(tubeFromPoints([
+        [sgn * 0.1, 0.17, -1.06], [sgn * 0.3, 0.16, -0.52], [sgn * 0.4, 0.145, 0.02],
+        [sgn * 0.35, 0.15, 0.6], [sgn * 0.2, 0.16, 1.0],
+      ], 0.012, shipSeamMat, 18, false));
+      for (const rv of [[0.17, -0.86], [0.33, -0.32], [0.385, 0.26], [0.26, 0.8]]) {
+        const rivet = new THREE.Mesh(shipGeos.bead, shipSeamMat);
+        rivet.position.set(sgn * (rv[0] + 0.045), 0.135 + (0.05 - Math.abs(rv[0] - 0.29) * 0.1), rv[1]);
+        rivet.scale.setScalar(0.3);
+        scoutNode.add(rivet);
+      }
+    }
+    // Raised dorsal turtle-deck behind the canopy with cross ribs + fasteners.
+    gouacheTube(scoutNode, [
+      [0, 0.385, -0.08], [0, 0.4, 0.2], [0, 0.37, 0.5], [0, 0.3, 0.84],
+    ], 0.032, curHullDark, curHullDark, yAxis, 0, 1, 14, 0.6);
+    for (const zz of [0.06, 0.26, 0.46, 0.66]) {
+      scoutNode.add(tubeFromPoints([
+        [-0.14, 0.352, zz], [0, 0.4, zz - 0.02], [0.14, 0.352, zz],
+      ], 0.015, shipSeamMat, 8, false));
+    }
+    const hatch = toonShipMesh(new THREE.CylinderGeometry(0.115, 0.115, 0.03, 14), { a: curWing, b: curHullDark, min: 0, max: 1 }, 0.4);
+    hatch.position.set(0, 0.448, 0.34);
+    scoutNode.add(hatch);
+    const hatchRing = new THREE.Mesh(new THREE.TorusGeometry(0.118, 0.016, 5, 18), shipSeamMat);
+    hatchRing.position.set(0, 0.46, 0.34);
+    hatchRing.rotation.x = Math.PI / 2;
+    scoutNode.add(hatchRing);
+
+    // Right wing root: strapped ochre cargo crate with plank lines, corner
+    // brackets, rope lashing and tiedown ropes.
+    const cargo = new THREE.Group();
+    cargo.position.set(0.76, 0.225, 0.16);
+    cargo.rotation.set(0.04, 0.2, 0.1);
+    cargo.add(toonShipMesh(new THREE.BoxGeometry(0.32, 0.21, 0.44), { a: curWing, b: curHullDark, dir: xAxis, min: 0.5, max: 0.95 }, 0.9));
+    // lid + horizontal/vertical plank grooves
+    cargo.add(toonShipMesh(new THREE.BoxGeometry(0.34, 0.035, 0.46), { a: curHull, b: curWing, min: 0, max: 1 }, 0.6)).position.y = 0.105;
+    for (const sz of [-0.16, -0.05, 0.06, 0.17]) {
+      const groove = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.012, 0.012), shipSeamMat);
+      groove.position.set(0, 0.125, sz);
+      cargo.add(groove);
+    }
+    for (const sx of [-0.13, 0.13]) for (const sz of [-0.18, 0.18]) {
+      const bracket = toonShipMesh(new THREE.BoxGeometry(0.055, 0.16, 0.055), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0.5);
+      bracket.position.set(sx, 0.015, sz);
+      cargo.add(bracket);
+    }
+    for (const sz of [-0.11, 0.11]) {
+      const strap = new THREE.Mesh(new THREE.TorusGeometry(0.238, 0.022, 5, 4), shipSeamMat);
+      strap.rotation.y = Math.PI / 2;
+      strap.scale.set(1.0, 1.13, 1.0);
+      strap.position.set(0, 0.0, sz);
+      cargo.add(strap);
+    }
+    const cargoRope = tubeFromPoints([
+      [0.05, 0.125, -0.18], [0.14, 0.02, -0.3], [0.22, -0.07, -0.34],
+    ], 0.015, shipSeamMat, 8, false);
+    cargo.add(cargoRope);
+    scoutNode.add(cargo);
+
+    // Left wing root: rolled tarp with end caps, three rope bands, tiedown
+    // and a small lantern hanging beside it.
+    const roll = new THREE.Group();
+    roll.position.set(-0.75, 0.215, 0.2);
+    roll.rotation.set(0.0, -0.08, 0.05);
+    const rollGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.58, 12, 1);
+    rollGeo.rotateX(Math.PI / 2);
+    roll.add(toonShipMesh(rollGeo, { a: curHullDark, b: curWing, dir: zAxis, min: -0.29, max: 0.29 }, 0.8));
+    for (const sz of [-0.29, 0.29]) {
+      const cap = new THREE.Mesh(new THREE.CircleGeometry(0.062, 10), shipSeamMat);
+      cap.position.z = sz + (sz > 0 ? 0.004 : -0.004);
+      if (sz < 0) cap.rotation.y = Math.PI;
+      roll.add(cap);
+      const spiral = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.01, 4, 10), shipSeamMat);
+      spiral.position.z = sz + (sz > 0 ? 0.007 : -0.007);
+      roll.add(spiral);
+    }
+    for (const sz of [-0.17, 0.0, 0.17]) {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.016, 5, 14), shipSeamMat);
+      band.position.z = sz;
+      roll.add(band);
+    }
+    roll.add(tubeFromPoints([[0.0, 0.08, -0.2], [0.08, -0.05, -0.29], [0.12, -0.11, -0.32]], 0.013, shipSeamMat, 8, false));
+    scoutNode.add(roll);
+    // small brass lantern tucked beside the tarp with a warm glow
+    gouacheTube(scoutNode, [
+      [-0.64, 0.19, 0.02], [-0.66, 0.3, -0.04], [-0.68, 0.36, -0.06],
+    ], 0.014, curTrim, curTrim, yAxis, 0, 1, 8, 0.3);
+    const lanternBody = toonShipMesh(new THREE.CylinderGeometry(0.055, 0.07, 0.13, 6), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0.5);
+    lanternBody.position.set(-0.68, 0.31, -0.06);
+    scoutNode.add(lanternBody);
+    const lanternCore = new THREE.Mesh(shipGeos.bead, shipAmberMat);
+    lanternCore.position.set(-0.68, 0.31, -0.06);
+    lanternCore.scale.setScalar(0.85);
+    scoutNode.add(lanternCore);
+    scoutNode.add(shipGlowSprite([-0.68, 0.31, -0.06], 0.3, 0.32, 2.4));
+
+    // Hanging wind-charm / lantern under the left wing.
+    scoutNode.add(tubeFromPoints([
+      [-1.22, -0.005, -0.1], [-1.24, -0.16, -0.11], [-1.22, -0.3, -0.1],
+    ], 0.012, shipSeamMat, 8, false));
+    const charm = toonShipMesh(new THREE.SphereGeometry(0.065, 8, 6), { a: curWing, b: curWing, dir: yAxis, min: -0.06, max: 0.06 }, 0.5);
+    charm.position.set(-1.22, -0.35, -0.1);
+    charm.scale.set(1.0, 1.25, 1.0);
+    scoutNode.add(charm);
+    const charmTail = toonShipMesh(new THREE.ConeGeometry(0.035, 0.16, 5), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0.4);
+    charmTail.position.set(-1.22, -0.47, -0.1);
+    charmTail.rotation.x = Math.PI;
+    scoutNode.add(charmTail);
+    scoutNode.add(shipGlowSprite([-1.22, -0.35, -0.1], 0.26, 0.26, 2.1));
+
+    // Tattered swallow-tail pennant on a short stub mast (wave-bent cloth).
+    scoutNode.add(tubeFromPoints([
+      [-0.62, 0.16, 0.78], [-0.66, 0.34, 0.86], [-0.69, 0.5, 0.93],
+    ], 0.016, shipSeamMat, 8, false));
+    const pennantShape = new THREE.Shape();
+    pennantShape.moveTo(0, 0);
+    pennantShape.lineTo(-0.2, 0.09);
+    pennantShape.lineTo(-0.38, 0.05);
+    pennantShape.lineTo(-0.28, 0.0);
+    pennantShape.lineTo(-0.4, -0.055);
+    pennantShape.lineTo(-0.19, -0.08);
+    pennantShape.closePath();
+    const pennantGeo = new THREE.ShapeGeometry(pennantShape, 6);
+    {
+      const pp = pennantGeo.getAttribute("position");
+      for (let i = 0; i < pp.count; i++) {
+        const x = pp.getX(i);
+        pp.setZ(i, Math.sin(x * 16 + 1) * 0.055 * Math.min(1, -x / 0.16));
+      }
+      pp.needsUpdate = true;
+      pennantGeo.computeVertexNormals();
+    }
+    const pennant = toonShipMesh(pennantGeo, { a: curWing, b: curHullDark, dir: negXAxis, min: 0, max: 0.38, doubleSide: true }, 0.55);
+    pennant.position.set(-0.67, 0.48, 0.93);
+    scoutNode.add(pennant);
+    // second small coral tatter behind it
+    const tatterShape = new THREE.Shape();
+    tatterShape.moveTo(0, 0);
+    tatterShape.lineTo(-0.2, 0.055);
+    tatterShape.lineTo(-0.13, 0);
+    tatterShape.lineTo(-0.22, -0.05);
+    tatterShape.closePath();
+    const tatter = toonShipMesh(new THREE.ShapeGeometry(tatterShape), { a: curHullDark, b: curWing, dir: negXAxis, min: 0, max: 0.22, doubleSide: true }, 0.45);
+    tatter.position.set(-0.65, 0.38, 0.88);
+    scoutNode.add(tatter);
   }
 
   // ---------- LD-040: merge the player ship's static detail meshes ----------
@@ -1973,13 +2534,16 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const GOUACHE_MERGED_FRAG = `
     uniform vec3 uShade;
     uniform vec3 uSun;
-    uniform vec3 uRim;
+    uniform vec3 uRimCol;
     uniform float uRimAmt;
+    uniform vec3 uDim;
     uniform vec3 uHull;
     uniform vec3 uHullDark;
     uniform vec3 uWing;
     uniform vec3 uGlass;
     uniform vec3 uDeep;
+    uniform vec3 uTrim;
+    uniform vec3 uPilot;
     varying vec3 vNormalV;
     varying vec3 vViewDir;
     varying vec3 vGradSel;
@@ -1988,18 +2552,25 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       if (i < 1.5) return uHullDark;
       if (i < 2.5) return uWing;
       if (i < 3.5) return uGlass;
+      if (i < 4.5) return uTrim;
+      if (i < 5.5) return uPilot;
       return uDeep;
     }
     void main() {
       vec3 n = normalize(vNormalV);
       vec3 v = normalize(vViewDir);
       vec3 base = mix(paletteColor(vGradSel.x), paletteColor(vGradSel.y), vGradSel.z);
+      // weathered paint: low-frequency mottling keyed to the palette role so
+      // hull cream carries ochre patina and trim carries cool drift marks
+      float pat = sin(vGradSel.z * 21.0 + vGradSel.x * 5.0) * sin(vGradSel.z * 13.0 - vGradSel.x * 3.7 + 1.3);
+      base *= 0.94 + 0.09 * pat;
+      base *= uDim;
       float ndl = dot(n, normalize(uSun));
-      float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.2);
-      float lit = smoothstep(-0.30, 0.50, ndl);
+      float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.4);
+      float lit = smoothstep(-0.28, 0.46, ndl);
       vec3 col = mix(base * uShade, base, lit);
-      col = mix(col, base * 1.10 + vec3(0.04), smoothstep(0.45, 0.90, ndl) * 0.55);
-      col += uRim * rim * uRimAmt;
+      col = mix(col, base * 1.12 + vec3(0.03) * uDim, smoothstep(0.45, 0.90, ndl) * 0.5);
+      col += uRimCol * rim * uRimAmt;
       gl_FragColor = vec4(col, 1.0);
     }
   `;
@@ -2014,13 +2585,16 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       uniforms: {
         uShade: { value: SHADE_TINT },
         uSun: GOUACHE_SUN,
-        uRim: { value: RIM_TINT },
-        uRimAmt: { value: 0.06 },
+        uRimCol: shipRim,
+        uRimAmt: shipRimAmt,
+        uDim: shipDim,
         uHull: { value: curHull },
         uHullDark: { value: curHullDark },
         uWing: { value: curWing },
         uGlass: { value: curGlass },
         uDeep: { value: curDeep },
+        uTrim: { value: curTrim },
+        uPilot: { value: curPilot },
       },
       vertexShader: GOUACHE_MERGED_VERT,
       fragmentShader: GOUACHE_MERGED_FRAG,
@@ -2065,7 +2639,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
   function mergePlayerShipGeometry(root) {
     const gouacheRoles = new Map([
-      [curHull, 0], [curHullDark, 1], [curWing, 2], [curGlass, 3], [curDeep, 4],
+      [curHull, 0], [curHullDark, 1], [curWing, 2], [curGlass, 3], [curTrim, 4], [curPilot, 5], [curDeep, 6],
     ]);
     root.updateMatrixWorld(true);
     const invRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
@@ -2164,21 +2738,22 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   function refreshShipMaterials() {
     shipSeamMat.color.copy(curInk);
     shipIntakeMat.color.copy(curDeep);
-    engineMat.color.copy(curOrb);
-    engineRingMat.color.copy(curAccent);
-    edgeGlowMat.color.copy(curAccent);
+    // HDR emitter values: only true emitters cross the bloom threshold (~1.18)
+    engineMat.color.copy(curOrb).multiplyScalar(1.95);
+    engineRingMat.color.copy(curAccent).multiplyScalar(1.55);
+    edgeGlowMat.color.copy(curAccent).multiplyScalar(1.15);
   }
 
 
-  // ---------- Glowing quest orbs ----------
-  const ORB_COUNT = 16;
+  // ---------- Glowing river lights (reachable chain, collection.js) ----------
+  const ORB_COUNT = COLLECTION_ORB_COUNT;
   const orbGeo = new THREE.BufferGeometry();
   const orbPositions = new Float32Array(ORB_COUNT * 3);
   const orbSizes = new Float32Array(ORB_COUNT);
   const orbBaseSizes = new Float32Array(ORB_COUNT);
   for (let i = 0; i < ORB_COUNT; i++) {
     orbPositions[i * 3 + 1] = -999;
-    orbBaseSizes[i] = rand(0.85, 1.3);
+    orbBaseSizes[i] = rand(0.64, 0.98);
     orbSizes[i] = orbBaseSizes[i];
   }
   const orbAttrPos = new THREE.BufferAttribute(orbPositions, 3);
@@ -2202,8 +2777,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         float dist = max(1.0, -mv.z);
-        gl_PointSize = aSize * uPixelRatio * (1.0 + uPulse * 0.28) * (150.0 / dist);
-        gl_PointSize = min(gl_PointSize, 72.0 * uPixelRatio);
+        gl_PointSize = aSize * uPixelRatio * (1.0 + uPulse * 0.14) * (150.0 / dist);
+        gl_PointSize = min(gl_PointSize, 54.0 * uPixelRatio);
         vFade = 1.0 - smoothstep(108.0, 134.0, dist);
         gl_Position = projectionMatrix * mv;
       }
@@ -2214,11 +2789,13 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       void main() {
         vec2 uv = gl_PointCoord - 0.5;
         float d = length(uv) * 2.0;
-        float halo = pow(max(0.0, 1.0 - d), 2.6);
-        float core = smoothstep(0.34, 0.0, d);
-        float ring = smoothstep(0.64, 0.52, d) * smoothstep(0.3, 0.42, d);
-        float a = (halo * 0.85 + core + ring * 0.35) * vFade;
-        vec3 col = uColor * (halo * 0.8 + core * 1.4 + ring * 0.7);
+        float halo = pow(max(0.0, 1.0 - d), 2.8);
+        float core = smoothstep(0.30, 0.0, d);
+        float ring = smoothstep(0.62, 0.52, d) * smoothstep(0.34, 0.44, d);
+        float a = (halo * 0.62 + core + ring * 0.28) * vFade;
+        vec3 col = uColor * (halo * 0.62 + core * 1.12 + ring * 0.5);
+        // warm core, cool cyan halo: reads as living light, not a white ball
+        col = mix(col, col * vec3(0.82, 1.0, 1.06), halo * 0.6);
         gl_FragColor = vec4(col, min(a, 1.0));
       }
     `,
@@ -2232,51 +2809,188 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   scene.add(orbPoints);
 
   const orbs = Array.from({ length: ORB_COUNT }, () => ({
-    x: 0, y: 4, z: 0, phase: 0,
+    x: 0, y: 4, z: 0, phase: 0, index: -1,
   }));
 
-  function placeOrb(orb, mode) {
-    let spread = 1.15, minD = 30, maxD = 125;
-    if (mode === "near") {
-      spread = 0.55; minD = 15; maxD = 36;
-    } else if (mode === "any") {
-      spread = Math.PI; minD = 22; maxD = 125;
-    } else if (mode === "recycle") {
-      spread = 1.5; minD = 134; maxD = 146;
-    }
-    const ang = yaw + rand(-spread, spread);
-    const dist = rand(minD, maxD);
-    const ox = shipX - Math.sin(ang) * dist;
-    const oz = shipZ - Math.cos(ang) * dist;
-    orb.x = ox;
-    orb.z = oz;
-    orb.y = clamp(terrainHeightJS(ox, oz) + rand(2.6, 8.4), 2.6, 21.0);
-    orb.phase = Math.random() * Math.PI * 2;
+  // The light chain is an infinite deterministic stream along the river:
+  // every orb is a chain index, and collecting/passing the head recycles it
+  // to the tail (orbNextIndex++). The active window therefore always spans
+  // ~176 u ahead of the ship with 7+ lights inside 80 u. Every point comes
+  // from collection.js chainPoint(), which clamps x inside the corridor and
+  // y inside the terrain+2.5..8 band — 100% of lights are reachable.
+  let orbOriginZ = 0;
+  let orbLaneX = 0;
+  let orbNextIndex = 0;
+  let orbChainLive = false;
+  const orbScratch = { x: 0, y: 0, z: 0 };
+
+  function assignChainOrb(orb, index) {
+    chainPoint(world, orbOriginZ, index, orbLaneX, FLIGHT.ceiling, orbScratch);
+    orb.x = orbScratch.x;
+    orb.y = orbScratch.y;
+    orb.z = orbScratch.z;
+    orb.index = index;
+    orb.phase = (index * 1.6180339) % (Math.PI * 2);
   }
 
-  function initOrbs() {
-    for (let i = 0; i < ORB_COUNT; i++) {
-      placeOrb(orbs[i], i < 4 ? "near" : (i < 12 ? "ahead" : "any"));
-    }
-    // First flight (LD-034): a short welcome trail straight ahead at cruise
-    // altitude, so the opening seconds always include a pickup even when the
-    // scattered lights land off the flight path.
-    if (onboarding.isFirstRun()) {
-      // LD-041: tightened from 13/24/35 to 10/20/30 so the first two pickups
-      // (and the goal flip) land in the opening seconds of cruise flight.
-      const trail = [[0, 10], [-1.5, 20], [1.5, 30]];
-      for (let i = 0; i < trail.length; i++) {
+  function reanchorChain(sx, sy, sz, opening) {
+    shipX = Number.isFinite(sx) ? sx : shipX;
+    shipY = Number.isFinite(sy) ? sy : shipY;
+    shipZ = Number.isFinite(sz) ? sz : shipZ;
+    orbOriginZ = shipZ - (opening ? 9 : 12);
+    orbLaneX = shipX;
+    orbNextIndex = ORB_COUNT;
+    orbChainLive = true;
+    for (let i = 0; i < ORB_COUNT; i++) assignChainOrb(orbs[i], i);
+    // First flight (LD-034 / Judge 4 P0-5): the opening three lights sit at
+    // the ship's CURRENT altitude (so even a 5 s idle start collects them).
+    if (opening) {
+      for (let i = 0; i < 3; i++) {
+        openingTrailPoint(world, { x: shipX, y: shipY, z: shipZ }, i, FLIGHT.ceiling, orbScratch);
         const o = orbs[i];
-        o.x = shipX + trail[i][0];
-        o.y = shipY;
-        o.z = shipZ - trail[i][1];
+        o.x = orbScratch.x;
+        o.y = orbScratch.y;
+        o.z = orbScratch.z;
+        o.index = i;
         o.phase = i * 2.1;
       }
     }
   }
 
+  function initOrbs() {
+    reanchorChain(shipX, shipY, shipZ, onboarding.isFirstRun());
+  }
+
   function recycleOrb(orb) {
-    placeOrb(orb, "recycle");
+    // Continue the chain at its tail so the active window stays contiguous.
+    assignChainOrb(orb, orbNextIndex++);
+  }
+
+  // ---------- Scattered lights (gust recovery, Judge 2 P1-1) ----------
+  // A gust throws the lost carry ahead of the ship as drifting motes that can
+  // be picked up again within their lifetime. One extra Points draw, only
+  // visible while motes are live.
+  const SCATTER_COUNT = 8;
+  const scatterPositions = new Float32Array(SCATTER_COUNT * 3);
+  for (let i = 0; i < SCATTER_COUNT; i++) scatterPositions[i * 3 + 1] = -999;
+  const scatterGeo = new THREE.BufferGeometry();
+  const scatterAttr = new THREE.BufferAttribute(scatterPositions, 3);
+  scatterAttr.setUsage(THREE.DynamicDrawUsage);
+  scatterGeo.setAttribute("position", scatterAttr);
+  const scatterMat = new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: curSecondary }, uPixelRatio },
+    vertexShader: `
+      uniform float uPixelRatio;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        float dist = max(1.0, -mv.z);
+        gl_PointSize = clamp(uPixelRatio * 150.0 / dist * 1.25, 2.0 * uPixelRatio, 40.0 * uPixelRatio);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      void main() {
+        vec2 uv = gl_PointCoord - 0.5;
+        float d = length(uv) * 2.0;
+        float halo = pow(max(0.0, 1.0 - d), 2.4);
+        float core = smoothstep(0.34, 0.0, d);
+        float ring = smoothstep(0.66, 0.5, d) * smoothstep(0.3, 0.42, d);
+        gl_FragColor = vec4(uColor * (halo + core * 1.2 + ring * 0.6), min(1.0, halo * 0.8 + core + ring * 0.3));
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const scatterPoints = new THREE.Points(scatterGeo, scatterMat);
+  scatterPoints.frustumCulled = false;
+  scatterPoints.name = "scattered-lights";
+  scatterPoints.visible = false;
+  scene.add(scatterPoints);
+  const scattered = Array.from({ length: SCATTER_COUNT }, () => ({
+    active: false, x: 0, y: 0, z: 0, age: 0, life: 0, phase: 0,
+  }));
+  let scatteredLive = 0;
+
+  function clearScatteredLights() {
+    for (let i = 0; i < SCATTER_COUNT; i++) {
+      scattered[i].active = false;
+      scatterPositions[i * 3 + 1] = -999;
+    }
+    scatteredLive = 0;
+    scatterAttr.needsUpdate = true;
+    scatterPoints.visible = false;
+  }
+
+  function spawnScatteredLights(count, sx, sy, sz) {
+    const n = Math.max(0, Math.min(SCATTER_COUNT, Math.round(count)));
+    if (n <= 0) return;
+    for (let i = 0; i < n; i++) {
+      let slot = null;
+      for (let k = 0; k < SCATTER_COUNT; k++) {
+        if (!scattered[k].active) { slot = scattered[k]; break; }
+      }
+      if (!slot) break;
+      const z = sz - 14 - i * 8 - (i % 2) * 3;
+      const center = canyonCenter(z);
+      const limit = Math.max(0.4, corridorHalf(z) - 1.8);
+      const side = i % 2 === 0 ? -1 : 1;
+      const off = side * Math.min(limit, 1.4 + (i >> 1) * 1.5);
+      const x = center + off;
+      const ground = terrainHeightJS(x, z);
+      slot.active = true;
+      slot.x = x;
+      slot.z = z;
+      slot.y = clamp(sy + (i % 2 === 0 ? -1.2 : 1.4), ground + 2.6, Math.min(ground + 7.5, FLIGHT.ceiling - 2.5));
+      slot.age = 0;
+      slot.life = 22;
+      slot.phase = i * 1.3;
+    }
+  }
+
+  function updateScatteredLights(dt) {
+    let live = 0;
+    for (let i = 0; i < SCATTER_COUNT; i++) {
+      const s = scattered[i];
+      if (!s.active) {
+        scatterPositions[i * 3 + 1] = -999;
+        continue;
+      }
+      s.age += dt;
+      if (s.age >= s.life) {
+        s.active = false;
+        scatterPositions[i * 3 + 1] = -999;
+        continue;
+      }
+      const bob = Math.sin(time * 2.4 + s.phase) * 0.28;
+      const px = s.x, py = s.y + bob, pz = s.z;
+      if (started) {
+        const dx = px - shipX, dy = py - shipY, dz = pz - shipZ;
+        if (dx * dx + dy * dy + dz * dz < 3.4 * 3.4) {
+          s.active = false;
+          scatterPositions[i * 3 + 1] = -999;
+          score += 1;
+          scoreEl.textContent = String(score);
+          scoreChip.classList.remove("pop");
+          void scoreChip.offsetWidth;
+          scoreChip.classList.add("pop");
+          pulse = Math.max(pulse, 0.7);
+          spawnBurst(px, py, pz);
+          const info = gameplay.addLight(px, py, pz);
+          playChime(info);
+          applySeasonPalette();
+          continue;
+        }
+      }
+      live += 1;
+      scatterPositions[i * 3] = px;
+      scatterPositions[i * 3 + 1] = py;
+      scatterPositions[i * 3 + 2] = pz;
+    }
+    scatteredLive = live;
+    scatterPoints.visible = live > 0;
+    scatterAttr.needsUpdate = true;
   }
 
   // ---------- Orbiting fireflies (collected lights) ----------
@@ -2286,7 +3000,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const fireflySizes = new Float32Array(MAX_FIREFLIES);
   for (let i = 0; i < MAX_FIREFLIES; i++) {
     fireflyPositions[i * 3 + 1] = -999;
-    fireflySizes[i] = rand(0.28, 0.42);
+    fireflySizes[i] = rand(0.22, 0.34);
   }
   const fireflyPosAttr = new THREE.BufferAttribute(fireflyPositions, 3);
   fireflyPosAttr.setUsage(THREE.DynamicDrawUsage);
@@ -2306,8 +3020,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         float dist = max(1.0, -mv.z);
-        gl_PointSize = aSize * uPixelRatio * (1.0 + uPulse * 0.35) * (150.0 / dist);
-        gl_PointSize = min(gl_PointSize, 40.0 * uPixelRatio);
+        gl_PointSize = aSize * uPixelRatio * (1.0 + uPulse * 0.16) * (150.0 / dist);
+        gl_PointSize = min(gl_PointSize, 28.0 * uPixelRatio);
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -2315,10 +3029,11 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       uniform vec3 uColor;
       void main() {
         float d = length(gl_PointCoord - 0.5) * 2.0;
-        float halo = pow(max(0.0, 1.0 - d), 2.4);
-        float core = smoothstep(0.42, 0.0, d);
-        vec3 col = uColor * (halo * 0.9 + core * 1.5);
-        gl_FragColor = vec4(col, min(halo * 0.8 + core, 1.0));
+        float halo = pow(max(0.0, 1.0 - d), 2.6);
+        float core = smoothstep(0.36, 0.0, d);
+        vec3 col = uColor * (halo * 0.58 + core * 1.08);
+        col = mix(col, col * vec3(0.82, 1.0, 1.06), halo * 0.6);
+        gl_FragColor = vec4(col, min(halo * 0.66 + core, 1.0));
       }
     `,
     transparent: true,
@@ -2336,7 +3051,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   }
 
   function updateFireflies() {
-    const active = Math.min(score, MAX_FIREFLIES);
+    // Carry halo: only lights CURRENTLY aboard orbit the hull (they stream
+    // away at delivery and thin out when a gust scatters the carry).
+    const active = Math.min(carriedHalo, MAX_FIREFLIES);
     const bob = Math.sin(time * 2.6) * 0.045;
     for (let i = 0; i < MAX_FIREFLIES; i++) {
       if (i < active) {
@@ -2796,8 +3513,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
         // Fade with distance so far trail points dissolve instead of merging
         // into one bright smear (LD-019).
         vLife = aLife * (1.0 - smoothstep(52.0, 122.0, dist));
-        gl_PointSize = aSize * uPixelRatio * (220.0 / dist) * (0.45 + 0.55 * aLife);
-        gl_PointSize = min(gl_PointSize, 48.0 * uPixelRatio);
+        gl_PointSize = aSize * uPixelRatio * (200.0 / dist) * (0.45 + 0.55 * aLife);
+        gl_PointSize = min(gl_PointSize, 34.0 * uPixelRatio);
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -2806,10 +3523,10 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       varying float vLife;
       void main() {
         float d = length(gl_PointCoord - 0.5) * 2.0;
-        float halo = pow(max(0.0, 1.0 - d), 2.4);
-        float core = smoothstep(0.4, 0.0, d);
-        float a = (halo * 0.8 + core) * vLife;
-        gl_FragColor = vec4(vColor * (halo * 0.75 + core * 1.35), min(a, 1.0));
+        float halo = pow(max(0.0, 1.0 - d), 2.6);
+        float core = smoothstep(0.34, 0.0, d);
+        float a = (halo * 0.62 + core * 0.9) * vLife;
+        gl_FragColor = vec4(vColor * (halo * 0.55 + core * 1.05), min(a, 1.0));
       }
     `,
     transparent: true,
@@ -2844,15 +3561,14 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     pLifeAttr.needsUpdate = true;
   }
 
-  // ---------- Audio ----------
-  // One procedural WebAudio graph, no assets: warm pad + wind, chimes, the
-  // passing-ship whoosh, a river water layer and landmark gongs driven by
-  // world.js proximity queries. Mute persists across reloads. Master /
-  // ambience / effects are separate buses (LD-025) and the mix persists in
-  // the same localStorage as progress.
+  // ---------- Audio: adaptive procedural director (audio.js) ----------
+  // One WebAudio graph, no assets: layered wind/river/rain/storm beds, an
+  // evolving region score (pad chords, sparse pentatonic plucks, sub pulse),
+  // speed-tied engine hum, collect/deliver/payout/gust cues and soft UI
+  // clicks. Mute persists across reloads. Master / ambience / effects remain
+  // the three mix buses (LD-025) and the mix persists in localStorage.
   const MUTE_KEY = "lumen-drift:muted";
   const MIX_KEY = "lumen-drift:audio-mix:v1";
-  const MASTER_BASE = 0.5;
   let audio = null;
   let muted = false;
   try { muted = window.localStorage.getItem(MUTE_KEY) === "1"; } catch (err) { /* private mode */ }
@@ -2871,8 +3587,6 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   function saveMix() {
     try { window.localStorage.setItem(MIX_KEY, JSON.stringify(mix)); } catch (err) { /* private mode */ }
   }
-  const AMBIENT_SCALE = [293.66, 349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99];
-  const CHIME_SCALE = [587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98];
 
   function syncSoundButton() {
     if (!soundBtn) return;
@@ -2881,18 +3595,11 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   }
   syncSoundButton();
 
-  // Push the saved mix into the live graph. Master keeps its 0.5 headroom
-  // and drops to 0 while muted; the two buses scale their source groups.
+  // Push the saved mix into the live graph (master keeps headroom and mutes
+  // to zero; ambience/effects scale their buses).
   function applyMix(smooth) {
     if (!audio) return;
-    const now = audio.ctx.currentTime;
-    const set = (param, value) => {
-      if (smooth) param.setTargetAtTime(value, now, 0.05);
-      else param.value = value;
-    };
-    set(audio.master.gain, muted ? 0 : MASTER_BASE * mix.master);
-    set(audio.ambience.gain, mix.ambience);
-    set(audio.effects.gain, mix.effects);
+    audio.setMix(muted, mix, !!smooth);
   }
 
   // ---------- Audio mix panel (LD-025) ----------
@@ -2945,121 +3652,10 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
   function initAudio() {
     if (audio) return audio;
-    const AudioCtor = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtor) return null;
     try {
-      const ctx = new AudioCtor();
-      const master = ctx.createGain();
-      master.gain.value = muted ? 0 : MASTER_BASE * mix.master;
-      master.connect(ctx.destination);
-
-      // Two mix buses under master: ambience (pad, wind, river) and effects
-      // (chimes, gongs, whoosh and the shared delay return).
-      const ambience = ctx.createGain();
-      ambience.gain.value = mix.ambience;
-      ambience.connect(master);
-      const effects = ctx.createGain();
-      effects.gain.value = mix.effects;
-      effects.connect(master);
-
-      const delay = ctx.createDelay(1.5);
-      delay.delayTime.value = 0.44;
-      const feedback = ctx.createGain();
-      feedback.gain.value = 0.36;
-      const wet = ctx.createGain();
-      wet.gain.value = 0.28;
-      delay.connect(feedback);
-      feedback.connect(delay);
-      delay.connect(wet);
-      wet.connect(effects);
-
-      const padFilter = ctx.createBiquadFilter();
-      padFilter.type = "lowpass";
-      padFilter.frequency.value = 480;
-      padFilter.Q.value = 0.6;
-      const padGain = ctx.createGain();
-      padGain.gain.value = 0.085;
-      padFilter.connect(padGain);
-      padGain.connect(ambience);
-      padGain.connect(delay);
-
-      [73.42, 110.0, 146.83, 174.61].forEach((freq, i) => {
-        const osc = ctx.createOscillator();
-        osc.type = "triangle";
-        osc.frequency.value = freq;
-        osc.detune.value = (i - 1.5) * 3.5;
-        const g = ctx.createGain();
-        g.gain.value = 0.24;
-        osc.connect(g);
-        g.connect(padFilter);
-        osc.start();
-
-        const lfo = ctx.createOscillator();
-        lfo.frequency.value = 0.05 + i * 0.013;
-        const lfoGain = ctx.createGain();
-        lfoGain.gain.value = 0.06;
-        lfo.connect(lfoGain);
-        lfoGain.connect(g.gain);
-        lfo.start();
-      });
-
-      const flfo = ctx.createOscillator();
-      flfo.frequency.value = 0.045;
-      const flfoGain = ctx.createGain();
-      flfoGain.gain.value = 150;
-      flfo.connect(flfoGain);
-      flfoGain.connect(padFilter.frequency);
-      flfo.start();
-
-      const len = Math.floor(ctx.sampleRate * 4);
-      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-      const noise = ctx.createBufferSource();
-      noise.buffer = buf;
-      noise.loop = true;
-      const nf = ctx.createBiquadFilter();
-      nf.type = "bandpass";
-      nf.frequency.value = 520;
-      nf.Q.value = 0.5;
-      const ng = ctx.createGain();
-      ng.gain.value = 0.018;
-      noise.connect(nf);
-      nf.connect(ng);
-      ng.connect(ambience);
-      noise.start();
-
-      // River water layer: a second voice of the same noise through a soft
-      // low-pass. Its gain follows the distance to the river every frame.
-      const waterSrc = ctx.createBufferSource();
-      waterSrc.buffer = buf;
-      waterSrc.loop = true;
-      const waterFilter = ctx.createBiquadFilter();
-      waterFilter.type = "lowpass";
-      waterFilter.frequency.value = 760;
-      waterFilter.Q.value = 0.6;
-      const waterGain = ctx.createGain();
-      waterGain.gain.value = 0.0001;
-      waterSrc.connect(waterFilter);
-      waterFilter.connect(waterGain);
-      waterGain.connect(ambience);
-      waterSrc.start();
-
-      // Slow babble: drift the cutoff so the water breathes instead of hissing.
-      const waterLfo = ctx.createOscillator();
-      waterLfo.frequency.value = 0.19;
-      const waterLfoGain = ctx.createGain();
-      waterLfoGain.gain.value = 260;
-      waterLfo.connect(waterLfoGain);
-      waterLfoGain.connect(waterFilter.frequency);
-      waterLfo.start();
-
-      audio = {
-        ctx, master, ambience, effects, delay, noiseBuf: buf, waterGain, waterFilter,
-        nextNote: ctx.currentTime + 0.4,
-        nextGong: ctx.currentTime + 2.5,
-        nextWater: 0,
-      };
+      audio = createAudioDirector({ window, world });
+      if (!audio) return null;
+      applyMix(false);
       return audio;
     } catch (err) {
       audio = null;
@@ -3067,119 +3663,49 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     }
   }
 
-  function playTone(freq, when, dur, vol, type, send) {
+  // Collect pluck: rises with the combo streak; info comes from addLight().
+  function playChime(info) {
     if (!audio) return;
-    try {
-      const ctx = audio.ctx;
-      const osc = ctx.createOscillator();
-      osc.type = type || "sine";
-      osc.frequency.value = freq;
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, when);
-      g.gain.exponentialRampToValueAtTime(vol, when + 0.025);
-      g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
-      osc.connect(g);
-      g.connect(audio.effects);
-      if (send) g.connect(audio.delay);
-      osc.start(when);
-      osc.stop(when + dur + 0.06);
-    } catch (err) {
-      // Audio is best-effort.
-    }
+    const combo = info && info.combo ? info.combo : 1;
+    const mult = info && info.mult ? info.mult : 1;
+    audio.collect(combo, mult);
   }
 
-  // Soft rising-and-falling call, like distant valley fauna
-  function playCall(when) {
-    if (!audio) return;
-    try {
-      const ctx = audio.ctx;
-      const base = rand(196, 392);
-      const osc = ctx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(base, when);
-      osc.frequency.exponentialRampToValueAtTime(base * rand(1.25, 1.7), when + 0.55);
-      osc.frequency.exponentialRampToValueAtTime(base * 0.85, when + 1.5);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, when);
-      g.gain.exponentialRampToValueAtTime(0.03, when + 0.35);
-      g.gain.exponentialRampToValueAtTime(0.0001, when + 1.7);
-      osc.connect(g);
-      g.connect(audio.effects);
-      g.connect(audio.delay);
-      osc.start(when);
-      osc.stop(when + 1.85);
-    } catch (err) {
-      // Audio is best-effort.
-    }
+  function playDeliveryChime(ev) {
+    if (audio) audio.delivery(ev);
   }
 
-  function scheduleAudio() {
-    if (!audio || audio.ctx.state !== "running") return;
-    const now = audio.ctx.currentTime;
-    if (audio.nextNote < now) audio.nextNote = now + 0.15;
-    while (audio.nextNote < now + 0.3) {
-      if (!muted && started) {
-        const f = AMBIENT_SCALE[Math.floor(Math.random() * AMBIENT_SCALE.length)];
-        playTone(f, audio.nextNote, 1.8, 0.035, "sine", true);
-        if (Math.random() < 0.35) {
-          playTone(f * 2, audio.nextNote + 0.18, 1.1, 0.012, "sine", true);
-        }
-        if (Math.random() < 0.16) playCall(audio.nextNote + rand(0.2, 0.8));
-      }
-      audio.nextNote += rand(0.9, 2.2);
-    }
+  function playPayoutChime(ev) {
+    if (audio) audio.payout(ev);
   }
 
-  // Soft bronze gong for landmark peaks: low sine partials with a long decay.
   function playGong(proximity) {
-    if (!audio) return;
-    try {
-      const ctx = audio.ctx;
-      const now = ctx.currentTime;
-      const prox = clamp(proximity, 0, 1);
-      const vol = 0.024 + prox * 0.045;
-      const partials = [
-        [98.0, 1.0, 3.6],
-        [146.83, 0.42, 2.9],
-        [196.0, 0.2, 2.2],
-      ];
-      for (let i = 0; i < partials.length; i++) {
-        const freq = partials[i][0];
-        const amp = partials[i][1];
-        const dur = partials[i][2];
-        const osc = ctx.createOscillator();
-        osc.type = "sine";
-        osc.frequency.value = freq;
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.exponentialRampToValueAtTime(vol * amp, now + 0.04 + i * 0.015);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-        osc.connect(g);
-        g.connect(audio.effects);
-        g.connect(audio.delay);
-        osc.start(now);
-        osc.stop(now + dur + 0.05);
-      }
-    } catch (err) {
-      // Audio is best-effort.
-    }
+    if (audio) audio.gong(proximity);
   }
 
-  // Proximity ambience: river water fades in over the channel, a landmark gong
-  // rings once when drifting close to a peak. Both respect mute.
-  function updateAudio() {
+  function playVisitorPass(headOn) {
+    visitorCount += 1;
+    visitorEl.textContent = String(visitorCount);
+    visitorChip.classList.add("has");
+    visitorChip.classList.remove("pop");
+    void visitorChip.offsetWidth;
+    visitorChip.classList.add("pop");
+    if (audio) audio.visitorPass(headOn);
+  }
+
+  let nextGongAt = 0;
+  let chapterForAudio = 0;
+
+  // Kept as a named no-op so older call sites stay intact: note scheduling
+  // is owned by audio.update().
+  function scheduleAudio() {}
+
+  // Throttled proximity ambience (landmark gong) + per-frame audio director
+  // update (beds, engine, score).
+  function updateAudio(dt) {
     if (!audio || audio.ctx.state !== "running") return;
     const now = audio.ctx.currentTime;
-
-    // Throttle gain automation to ~8Hz; setTargetAtTime does the smoothing.
-    if (now >= audio.nextWater) {
-      audio.nextWater = now + 0.12;
-      const river = world.riverDistance(shipX, shipZ);
-      const nearRiver = clamp(1 - river / 16, 0, 1);
-      audio.waterGain.gain.setTargetAtTime(muted ? 0 : nearRiver * nearRiver * 0.06, now, 0.45);
-    }
-
-    if (!muted && started && now >= audio.nextGong) {
+    if (!muted && started && now >= nextGongAt) {
       const lms = world.landmarks(shipZ, 90);
       let bestD2 = Infinity;
       for (let i = 0; i < lms.length; i++) {
@@ -3191,88 +3717,21 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       const near = Math.sqrt(bestD2);
       if (near < 70) {
         playGong(1 - near / 70);
-        audio.nextGong = now + 8.5;
+        nextGongAt = now + 8.5;
       } else {
-        audio.nextGong = now + 1.5;
+        nextGongAt = now + 1.5;
       }
     }
-  }
-
-  function playChime() {
-    if (!audio) return;
-    const now = audio.ctx.currentTime;
-    const f = CHIME_SCALE[(score - 1) % CHIME_SCALE.length];
-    playTone(f, now, 0.5, 0.11, "sine", true);
-    playTone(f * 1.5, now + 0.07, 0.4, 0.05, "sine", true);
-    playTone(f * 0.5, now, 0.24, 0.045, "triangle", false);
-  }
-
-  // Soft delivery bell (LD-023): a small rising three-note chime when carried
-  // lights reach a shrine, gently higher with the combo multiplier. Same
-  // procedural graph as the other tones (delay send included), no assets.
-  function playDeliveryChime(ev) {
-    if (!audio) return;
-    try {
-      const now = audio.ctx.currentTime;
-      const step = Math.min(6, Math.max(0, ((ev && ev.combo) || 1) - 1));
-      const root = CHIME_SCALE[step % CHIME_SCALE.length] * 0.75;
-      playTone(root, now, 1.2, 0.075, "sine", true);
-      playTone(root * 1.5, now + 0.09, 0.95, 0.045, "sine", true);
-      playTone(root * 2, now + 0.18, 0.8, 0.03, "triangle", true);
-      playTone(root * 0.5, now, 0.7, 0.04, "sine", false);
-    } catch (err) {
-      // Audio is best-effort.
-    }
-  }
-
-  function playVisitorPass(headOn) {
-    visitorCount += 1;
-    visitorEl.textContent = String(visitorCount);
-    visitorChip.classList.add("has");
-    visitorChip.classList.remove("pop");
-    void visitorChip.offsetWidth;
-    visitorChip.classList.add("pop");
-
-    if (!audio || audio.ctx.state !== "running") return;
-    try {
-      const ctx = audio.ctx;
-      const now = ctx.currentTime;
-      const base = headOn ? 420 : rand(680, 940);
-      const osc = ctx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(base, now);
-      osc.frequency.exponentialRampToValueAtTime(headOn ? 150 : base * 0.42, now + 0.95);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.exponentialRampToValueAtTime(0.055, now + 0.16);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 1.05);
-      osc.connect(g);
-      g.connect(audio.effects);
-      g.connect(audio.delay);
-      osc.start(now);
-      osc.stop(now + 1.15);
-
-      if (audio.noiseBuf) {
-        const src = ctx.createBufferSource();
-        src.buffer = audio.noiseBuf;
-        const bp = ctx.createBiquadFilter();
-        bp.type = "bandpass";
-        bp.Q.value = 1.3;
-        bp.frequency.setValueAtTime(headOn ? 1300 : 320, now);
-        bp.frequency.exponentialRampToValueAtTime(headOn ? 340 : 1500, now + 0.6);
-        const ng = ctx.createGain();
-        ng.gain.setValueAtTime(0.0001, now);
-        ng.gain.exponentialRampToValueAtTime(headOn ? 0.06 : 0.035, now + 0.22);
-        ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.8);
-        src.connect(bp);
-        bp.connect(ng);
-        ng.connect(audio.effects);
-        src.start(now);
-        src.stop(now + 0.85);
-      }
-    } catch (err) {
-      // Audio is best-effort.
-    }
+    audio.update(dt || 0, {
+      started,
+      muted,
+      shipX, shipY, shipZ,
+      speed: speed || 0,
+      boost: boostAmount || 0,
+      chapter: chapterForAudio,
+      night: nightAmount,
+      weather: weather.stats(),
+    });
   }
 
   soundBtn.addEventListener("click", () => {
@@ -3307,6 +3766,18 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   let strafeAxis = 0;
   let liftAxis = 0;
   let bank = 0;
+  // Level-flight trim: altitude the ship holds with no vertical input.
+  let trimY = 5.0;
+  // Soft corridor wall feedback (0..1) used for bank + camera nudge.
+  let corridorPush = 0;
+  let corridorSide = 0;
+  let lastCorridorHintAt = -1e9;
+  // Number of carried lights shown as the orbiting hull halo (previous tick).
+  let carriedHalo = 0;
+  // Storm gust camera shove + weather driving (only when not URL-pinned).
+  let gustShake = 0;
+  let gustShakeAt = -1e9;
+  const weatherPinned = qualityParam.has("weather");
   let camX = shipX;
   let camY = shipY + 1.5;
   let camZ = 9.2;
@@ -3400,12 +3871,19 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     importSave: (blob) => meta.state.importSave(blob),
     snapshot: () => meta.state.snapshot(),
   });
-  online.pullSave().then((res) => {
-    if (res && res.imported) {
-      applyMetaLoadout();
-      meta.render();
-    }
-  }).catch(() => {});
+  // LD-069: a brand-new local profile has no cloud copy yet (profile ids are
+  // generated per browser), so skip the boot GET that only produced a noisy
+  // 404 on first load. Returning profiles still pull/merge as before; the
+  // first save is created by the normal PUT throttle.
+  const bootSnap = meta.state.snapshot();
+  if (bootSnap && ((bootSnap.lumen || 0) > 0 || (bootSnap.earned || 0) > 0)) {
+    online.pullSave().then((res) => {
+      if (res && res.imported) {
+        applyMetaLoadout();
+        meta.render();
+      }
+    }).catch(() => {});
+  }
 
   // LD-057: hangar save-data controls. Export downloads the local blob (with
   // its recovery key) as JSON; delete removes only the cloud copy and keeps
@@ -3826,12 +4304,10 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const onboarding = createOnboarding({
     getInput: () => controls.state,
     getPlayer: () => ({ x: shipX, y: shipY, z: shipZ, yaw }),
-    getBeacon: () => {
-      const active = guidedBeacon({ x: shipX, z: shipZ }, structures.structures);
-      if (active) return active;
-      // The closest shrine ahead may not be streamed in yet from spawn.
-      return structures.ahead("beacon", shipX, shipZ);
-    },
+    // One source of truth for the guided shrine: gameplay's ACTIVE beacon
+    // list (plus anchors beyond the stream radius). Never a culled phantom,
+    // and the same helper feeds the light HUD hint and the in-world beam.
+    getBeacon: () => gameplay.nextBeacon(shipX, shipZ),
     getOrbs: () => orbs,
     getCarried: () => gameplay.stats().carried,
     hasProgress: () => {
@@ -3875,27 +4351,53 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     return d;
   }
 
-  // Soft valley-wall boundary: the tall rim mountains are scenery/boundary,
-  // so keep the ship in the canyon and gently steer it along the valley.
-  // With free flight the ship can push sideways into the wall, so the
-  // outward part of the velocity is absorbed too (sliding along stays free).
+  // Soft valley-wall boundary (Judge 2 P0/P1). The old version snapped x to
+  // the limit, zeroed outward velocity and force-yawed the ship up to 57°
+  // while a strafe key was held. Now the wall cushions: outward speed bleeds
+  // over ~0.2 s, an inward push eases the ship back, strafing still slides
+  // along the valley, and auto-alignment only nudges (never fights strafe).
+  // `corridorPush` drives bank + camera feedback and a quiet one-off hint.
   function keepInValley(dt) {
     const limit = corridorHalf(shipZ) + 1.0;
     const center = canyonCenter(shipZ);
     const off = shipX - center;
     const absOff = Math.abs(off);
-    if (absOff <= limit) return;
+    if (absOff <= limit) {
+      corridorPush = Math.max(0, corridorPush - dt * 2.5);
+      return;
+    }
     const side = off > 0 ? 1 : -1;
-    shipX = center + side * limit;
-    if (velX * side > 0) velX = 0;
-    const dc = canyonCenter(shipZ + 0.5) - canyonCenter(shipZ - 0.5);
-    const yawDown = Math.atan(dc);
-    const yawUp = yawDown + Math.PI;
-    const target = Math.abs(shortestAngle(yaw, yawDown)) < Math.abs(shortestAngle(yaw, yawUp))
-      ? yawDown : yawUp;
-    const diff = shortestAngle(yaw, target);
-    yaw += diff * Math.min(1, dt * 7.0);
-    yawRate *= Math.max(0, 1 - dt * 7.0);
+    const over = absOff - limit;
+    // Ease the ship back inside instead of teleport-clamping it.
+    shipX -= side * Math.min(over, (over * 6 + 2.5) * dt);
+    velX -= side * FLIGHT.wallPush * Math.min(1, over * 0.5 + 0.15) * dt;
+    // Bleed outward velocity quickly (not instantly): strafe slides on the
+    // wall but cannot push through it.
+    const outward = velX * side;
+    if (outward > 0) velX -= side * outward * Math.min(1, FLIGHT.wallDamp * dt);
+    corridorPush = Math.min(1, Math.max(corridorPush, over * 0.5 + 0.25));
+    corridorSide = side;
+    // Gentle valley alignment only when the pilot is not holding a strafe.
+    if (Math.abs(strafeAxis) < 0.12 && corridorPush > 0.3) {
+      const dc = canyonCenter(shipZ + 0.5) - canyonCenter(shipZ - 0.5);
+      const yawDown = Math.atan(dc);
+      const yawUp = yawDown + Math.PI;
+      const target = Math.abs(shortestAngle(yaw, yawDown)) < Math.abs(shortestAngle(yaw, yawUp))
+        ? yawDown : yawUp;
+      const diff = shortestAngle(yaw, target);
+      yaw += diff * Math.min(1, dt * FLIGHT.wallYaw);
+      yawRate *= Math.max(0, 1 - dt * 2.0);
+    }
+    // Quiet one-off hint, but never in the opening seconds: the first toast a
+    // new pilot sees must be a reward, not a correction.
+    const runT = gameplay.stats().quest ? gameplay.stats().quest.runTime : 0;
+    if (started && runT >= 8 && over > 0.45 && typeof meta !== "undefined" && meta && typeof meta.showToast === "function") {
+      const ms = typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
+      if (ms - lastCorridorHintAt > 9000) {
+        lastCorridorHintAt = ms;
+        meta.showToast("Canyon wall", "ease back toward the river");
+      }
+    }
   }
 
   // Local ship-space (x right, z behind) -> world coordinates.
@@ -3911,9 +4413,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     // The equipped trail tints the ribbon; the default ("Season Ribbon")
     // keeps following the live season accent.
     const tint = equippedTrailHex == null ? curAccent : trailTint.setHex(equippedTrailHex);
-    const r = tint.r * 0.7 + 0.3;
-    const g = tint.g * 0.8 + 0.2;
-    const b = tint.b * 0.8 + 0.2;
+    const r = tint.r * 0.85 + 0.05;
+    const g = tint.g * 0.9 + 0.04;
+    const b = tint.b * 0.9 + 0.05;
     const lx = rand(-0.18, 0.18);
     const lz = 0.85 + rand(0, 0.2);
     emitParticle(
@@ -3923,38 +4425,60 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       velX * 0.5 + rand(-0.4, 0.4),
       velY * 0.3 + rand(-0.35, 0.25),
       velZ * 0.5 + rand(-0.4, 0.4),
-      rand(0.45, 0.95),
-      rand(0.1, 0.2),
+      rand(0.4, 0.85),
+      rand(0.065, 0.13),
       r, g, b, 1.4, 0
     );
   }
 
   function spawnBurst(x, y, z) {
-    const count = Math.max(9, Math.round(22 * effectScale()));
+    // Small, coloured, short-lived: a puff of fireflies, never a white flood.
+    const count = Math.max(7, Math.round(15 * effectScale()));
     for (let i = 0; i < count; i++) {
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(2 * Math.random() - 1);
-      const sp = rand(2.0, 7.0);
+      const sp = rand(1.4, 4.6);
       const bvx = Math.sin(phi) * Math.cos(theta) * sp;
-      const bvy = Math.cos(phi) * sp * 0.9;
-      const bvz = Math.sin(phi) * Math.sin(theta) * sp * 0.55 - 1.2;
+      const bvy = Math.cos(phi) * sp * 0.85;
+      const bvz = Math.sin(phi) * Math.sin(theta) * sp * 0.55 - 1.0;
       const mix = Math.random();
       let r, g, b;
-      if (mix < 0.45) {
+      if (mix < 0.5) {
         r = curAccent.r; g = curAccent.g; b = curAccent.b;
-      } else if (mix < 0.8) {
-        r = curOrb.r; g = curOrb.g; b = curOrb.b;
+      } else if (mix < 0.82) {
+        r = curSecondary.r; g = curSecondary.g; b = curSecondary.b;
       } else {
-        r = 1; g = 1; b = 1;
+        r = curOrb.r; g = curOrb.g; b = curOrb.b;
       }
-      emitParticle(x, y, z, bvx, bvy, bvz, rand(0.45, 0.95), rand(0.16, 0.34), r, g, b, 2.2, 0.4);
+      emitParticle(x, y, z, bvx, bvy, bvz, rand(0.38, 0.78), rand(0.08, 0.17), r, g, b, 2.2, 0.4);
+    }
+  }
+
+  // Storm gust scatter: a visible horizontal fan of sparks (and a few motes
+  // thrown ahead) around the hull when the gust lands.
+  function spawnGustScatter(x, y, z) {
+    const count = Math.max(10, Math.round(26 * effectScale()));
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = rand(4.5, 11.0);
+      const vx = Math.cos(a) * sp * 0.75 + velX * 0.45;
+      const vz = Math.sin(a) * sp * 0.75 + velZ * 0.45;
+      const vy = rand(-2.2, 2.6);
+      const warm = Math.random() < 0.5;
+      emitParticle(
+        x + Math.cos(a) * 1.1, y + rand(-0.6, 0.6), z + Math.sin(a) * 1.1,
+        vx, vy, vz,
+        rand(0.5, 1.05), rand(0.16, 0.3),
+        warm ? curOrb.r : curAccent.r, warm ? curOrb.g : curAccent.g, warm ? curOrb.b : curAccent.b,
+        2.0, 0.5
+      );
     }
   }
 
   // Shared palette driver: light-collect milestones and landmark discoveries
   // both push the valley into a new season (palette + flora accent live refs).
   function applySeasonPalette() {
-    setTargetPalette((Math.floor(score / PALETTE_STEP) + bloomCount) % PALETTES.length);
+    setTargetPalette((Math.floor(score / PALETTE_STEP) + bloomCount) % SEASON_PALETTES.length);
   }
 
   function collectOrb(orb) {
@@ -3967,24 +4491,49 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     spawnBurst(orb.x, orb.y, orb.z);
     terrainUniforms.uRipple.value.set(orb.x, orb.z);
     terrainUniforms.uRippleAge.value = 0;
-    playChime();
-    gameplay.addLight(orb.x, orb.y, orb.z);
+    const info = gameplay.addLight(orb.x, orb.y, orb.z);
+    playChime(info);
     applySeasonPalette();
     recycleOrb(orb);
   }
 
   function updateOrbs() {
+    orbLaneX = shipX;
+    // Re-anchor if the ship jumped/teleported past the whole chain window or
+    // reversed far behind its origin.
+    if (!orbChainLive || shipZ < orbOriginZ - ORB_COUNT * 11 - 60 || shipZ > orbOriginZ + 90) {
+      reanchorChain(shipX, shipY, shipZ, false);
+    }
+    let magnet = ORB_PICKUP;
+    if (started) {
+      const gp = gameplay.stats();
+      magnet = magnetRadius(gp.quest.runTime, score);
+    }
+    // Guarantee >= 6 lights inside 80 u ahead at all times.
+    let aheadNear = 0;
     for (let i = 0; i < ORB_COUNT; i++) {
       const o = orbs[i];
-      const dx = o.x - shipX, dz = o.z - shipZ;
-      if (dx * dx + dz * dz > 160 * 160) {
+      const ahead = shipZ - o.z;
+      if (ahead > 0 && ahead <= 80) aheadNear++;
+    }
+    if (aheadNear < 6) {
+      reanchorChain(shipX, shipY, shipZ, false);
+      magnet = started ? magnetRadius(gameplay.stats().quest.runTime, score) : ORB_PICKUP;
+    }
+    const m2 = magnet * magnet;
+    for (let i = 0; i < ORB_COUNT; i++) {
+      const o = orbs[i];
+      // Passed/behind lights (and lights left far off-axis) recycle to the
+      // tail of the chain ahead.
+      if (o.z - shipZ > 55 || shipZ - o.z > 200 || Math.abs(o.x - shipX) > 100) {
         recycleOrb(o);
         continue;
       }
       if (started) {
+        const dx = o.x - shipX, dz = o.z - shipZ;
         const oy = o.y + Math.sin(time * 2 + o.phase) * 0.22;
         const dy = oy - shipY;
-        if (dx * dx + dy * dy + dz * dz < 2.9 * 2.9) {
+        if (dx * dx + dy * dy + dz * dz < m2) {
           collectOrb(o);
         }
       }
@@ -4096,17 +4645,26 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     ships.setPixelRatio(pixelRatio);
     gameplay.setPixelRatio(pixelRatio);
     wind.setPixelRatio(pixelRatio);
+    if (weather && weather.setPixelRatio) weather.setPixelRatio(pixelRatio);
     minimap.resize();
     camera.aspect = w / h;
     camera.fov = camera.aspect < 0.8 ? CAMERA.fovMobile : CAMERA.fovBase;
     camera.updateProjectionMatrix();
   }
 
-  function startDrift() {
+  function startDrift(options) {
     if (started) return;
     started = true;
     document.body.classList.add("playing");
     intro.classList.add("is-hidden");
+    // Hand the camera over from the establishing vista: remember where it was
+    // and glide into the chase rig over CAMERA.introBlendSeconds.
+    if (!(options && options.skipBlend) && introCam.exit <= 0) {
+      introCam.fromPos.copy(introCam.pos);
+      introCam.fromLook.copy(introCam.look);
+      introCam.fromFov = introCam.fov;
+      introCam.exit = 1;
+    }
 
     score = 0;
     scoreEl.textContent = "0";
@@ -4127,6 +4685,12 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     strafeAxis = 0;
     liftAxis = 0;
     bank = 0;
+    trimY = shipY;
+    corridorPush = 0;
+    corridorSide = 0;
+    gustShake = 0;
+    chapterForAudio = 0;
+    carriedHalo = 0;
     camX = shipX;
     camY = shipY + CAMERA.height;
     camZ = shipZ + CAMERA.backBase;
@@ -4141,6 +4705,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     controls.reset();
 
     initOrbs();
+    clearScatteredLights();
     clearParticles();
     clearFireflies();
     initVisitors();
@@ -4148,11 +4713,12 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     visitorEl.textContent = "0";
     visitorChip.classList.remove("has", "pop");
     terrainUniforms.uRipple.value.set(shipX, shipZ);
-    terrainUniforms.uRippleAge.value = 0;
+    terrainUniforms.uRippleAge.value = 0.25;
     ecosystem.reset();
     fauna.reset();
     ships.reset();
     structures.reset();
+    landmarks.reset();
     gameplay.reset();
     wind.reset();
     meta.close();
@@ -4162,10 +4728,13 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
     audio = initAudio();
     if (audio) {
-      if (audio.ctx.state === "suspended") audio.ctx.resume().catch(() => {});
-      audio.nextNote = audio.ctx.currentTime + 0.5;
-      applyMix(true);
+      try { if (audio.ctx.state === "suspended") audio.ctx.resume().catch(() => {}); } catch (err) { /* ignore */ }
+      applyMix(false);
     }
+    nextGongAt = audio ? audio.ctx.currentTime + 2.5 : 0;
+    // Seed the audio director's weather/region state immediately so the
+    // opening frames already have the right beds.
+    updateAudio(0);
 
     // First-run onboarding owns the first minute's prompts; the one-line tip
     // would just duplicate them. Returning players keep the usual tip.
@@ -4184,6 +4753,11 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   let perfWindowStart = 0;
   let perfFrames = 0;
   let perfStableWindows = 0;
+  // LD-069: shader compilation and the first painted frame can hitch for
+  // 300-450 ms on fast hardware. That is a startup cost, not sustained
+  // slowness, so the adaptive scaler ignores the first 1.8 s instead of
+  // leaving the whole title/onboarding at 62-67% resolution.
+  let perfWarmupStart = 0;
 
   function degradePerformance(avgMs) {
     if (qualityScale > MIN_QUALITY + 0.001) {
@@ -4211,10 +4785,17 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     onboarding.update(dt, input, started);
 
     if (started) {
+      // Carry mass (Judge 2 P1-1): more lights aboard = slightly lower top
+      // speed and heavier handling, so greed is felt before the storm hits.
+      const carriedNow = gameplay.stats().carried;
+      const carryMass = Math.min(carriedNow, FLIGHT.carrySlowMax);
+      const carrySlow = 1 - carryMass * FLIGHT.carrySlow;
+      const carryTurn = upgradeTurn * (1 - carryMass * FLIGHT.carryTurn);
+
       // Aim first: `look` is a per-frame angular delta in radians.
-      const yawStep = -input.look.x * upgradeTurn;
+      const yawStep = -input.look.x * carryTurn;
       yaw += yawStep;
-      pitch = clamp(pitch + input.look.y * upgradeTurn, FLIGHT.pitchMin, FLIGHT.pitchMax);
+      pitch = clamp(pitch + input.look.y * carryTurn, FLIGHT.pitchMin, FLIGHT.pitchMax);
       yawRate = damp(yawRate, dt > 0 ? yawStep / dt : 0, 10, dt);
 
       // Smooth translation intent so taps ease in and out.
@@ -4229,32 +4810,50 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       const rightX = Math.cos(yaw);
       const rightZ = -Math.sin(yaw);
 
-      // Downstream bonus (LD-022): the current boosts hardest when the
-      // heading follows the river flow, so pass the ship's forward in.
+      // River current: a directional TAILWIND only. Wind never drives FOV,
+      // and its baseline lift is zero; only discrete updraft columns lift,
+      // gated by forward motion so a parked ship stays parked.
       const current = wind.sample(shipX, shipY, shipZ, fwdX, fwdZ);
-      boostAmount = damp(
-        boostAmount,
-        clamp(current.boost / 0.42, 0, 1) + (input.boost ? 0.5 : 0),
-        CAMERA.fovDamp,
-        dt
-      );
+      const hSpeed0 = Math.hypot(velX, velZ);
+      const updraftGate = (hSpeed0 > 4.5 || Math.abs(input.move.y) > 0.1) ? 1 : 0;
+      const updraft = current.lift * updraftGate;
 
-      // Thrust: forward follows the aim (pitch up + throttle climbs),
-      // reverse is weaker, strafe stays horizontal, vertical is world-up.
-      // Hover cancels all drive so the ship actually comes to a stop.
-      const drive = input.hover ? 0 : 1;
-      const thrustAmount = (throttleAxis >= 0 ? FLIGHT.thrust : FLIGHT.reverseThrust) * throttleAxis * drive;
+      // Hover is a LEVEL-HOLD + DRIFT-STOP, not a drive kill: altitude is
+      // pinned, idle drift bleeds away fast, and W/S/strafe still glide at
+      // reduced authority so the pilot can reposition while holding height.
+      const hovering = input.hover;
+      const moveMag = Math.min(1, Math.hypot(input.move.x, input.move.y));
+      const drive = hovering ? FLIGHT.hoverDrive : 1;
+      const thrustAmount = (throttleAxis >= 0 ? FLIGHT.thrust : FLIGHT.reverseThrust) * throttleAxis * drive * carrySlow;
       const thrustScale = (input.boost ? FLIGHT.boostMul : 1) * (1 + current.boost);
       velX += (fwdX * thrustAmount * thrustScale + rightX * strafeAxis * FLIGHT.strafeThrust * drive) * dt;
-      velY += (fwdY * thrustAmount * thrustScale + (liftAxis * FLIGHT.verticalThrust + current.lift) * drive) * dt;
+      velY += (fwdY * thrustAmount * thrustScale) * dt;
       velZ += (fwdZ * thrustAmount * thrustScale + rightZ * strafeAxis * FLIGHT.strafeThrust * drive) * dt;
+      if (updraft > 0) velY += updraft * dt;
 
-      // Hover: bleed off all motion and pin altitude.
-      if (input.hover) {
-        const hf = Math.exp(-FLIGHT.hoverDrag * dt);
+      // Level-flight trim / altitude hold (Judge 2 P0): Space/C move the trim
+      // with the ship; with no vertical input a gentle spring returns the
+      // ship to its trimmed altitude while vertical speed is damped. Level
+      // cruise holds within ±0.5 u and zero-input drift is ~0.
+      const manualLift = Math.abs(input.vertical) > 0.05 || Math.abs(liftAxis) > 0.08;
+      if (manualLift) {
+        velY += liftAxis * FLIGHT.verticalThrust * dt;
+        trimY = damp(trimY, shipY, FLIGHT.trimRate, dt);
+      } else {
+        const err = trimY - shipY;
+        velY += err * FLIGHT.altSpring * dt;
+        velY = damp(velY, 0, FLIGHT.altDamp, dt);
+      }
+      if (hovering) {
+        const glide = moveMag > 0.08;
+        const hf = Math.exp(-(glide ? FLIGHT.hoverGlideDrag : FLIGHT.hoverDrag) * dt);
         velX *= hf;
         velZ *= hf;
-        velY = damp(velY, 0, FLIGHT.hoverLift, dt);
+        // Pin altitude firmly toward the trimmed height (Space/C still wins).
+        if (!manualLift) {
+          velY = damp(velY, clamp((trimY - shipY) * 2.2, -6, 6), FLIGHT.hoverLift, dt);
+          trimY = damp(trimY, shipY, 1.2, dt);
+        }
       }
       // Brake: strong damping, still steerable.
       if (input.brake) {
@@ -4269,8 +4868,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       velY *= dragF;
       velZ *= dragF;
 
-      // Soft speed caps.
-      const speedCap = input.boost ? FLIGHT.maxBoostSpeed : FLIGHT.maxSpeed;
+      // Soft speed caps (carry mass trims both caps).
+      const speedCap = (input.boost ? FLIGHT.maxBoostSpeed : FLIGHT.maxSpeed) * carrySlow;
       const hSpeed = Math.hypot(velX, velZ);
       if (hSpeed > speedCap) {
         const k = speedCap / hSpeed;
@@ -4284,6 +4883,12 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       shipZ += velZ * dt;
       speed = Math.hypot(velX, velY, velZ);
       scroll += speed * dt;
+
+      // FOV/boost FX follow ACTUAL SPEED (+ a small boost-cap nudge), never
+      // the wind sample, so the camera can't change FOV without a speed change.
+      const speedNorm = clamp((speed - CAMERA.fovSpeedStart) / Math.max(1, FLIGHT.maxBoostSpeed - CAMERA.fovSpeedStart), 0, 1);
+      const boostTarget = clamp(speedNorm * 0.86 + (input.boost && speed > FLIGHT.maxSpeed * 0.55 ? 0.14 : 0), 0, 1);
+      boostAmount = damp(boostAmount, boostTarget, CAMERA.fovDamp, dt);
       // LD-035: distance milestones feed the meta wallet (persisted odometer).
       meta.addDistance(speed * dt);
       online.markSaveDirty();
@@ -4300,7 +4905,14 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       if (shipY < minY) {
         shipY = minY;
         velY = Math.max(0, velY);
+        // Terrain cushion moves the trim target so altitude hold never fights
+        // the ground (only a real cushion lift raises trim — an updraft or a
+        // pitched climb must NOT ratchet the trimmed altitude).
+        trimY = Math.max(trimY, shipY);
       } else if (shipY < aheadY) {
+        // Transient look-ahead cushion: lifts the ship over a ridge ahead but
+        // does NOT ratchet the trim target (otherwise a wall-heavy straight
+        // line would permanently raise the cruise altitude).
         shipY = damp(shipY, aheadY, FLIGHT.cushionDamp, dt);
         velY = Math.max(velY, 0);
       }
@@ -4309,36 +4921,37 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
         shipY = FLIGHT.ceiling;
         velY = Math.min(0, velY);
       }
+      trimY = clamp(trimY, minY, FLIGHT.ceiling);
     } else {
-      // Intro fly-by autopilot: drifts through the valley behind the card.
-      speed = FLIGHT.idleSpeed;
-      boostAmount = damp(boostAmount, 0, CAMERA.fovDamp, dt);
-      yawRate = damp(yawRate, Math.sin(time * 0.22) * 0.42, 1.5, dt);
-      yaw += yawRate * dt;
-      const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
-      shipX += fwdX * speed * dt;
-      shipZ += fwdZ * speed * dt;
-      velX = fwdX * speed;
+      // Intro establishing shot: the scout drifts down the river ahead of the
+      // composed vista camera, so the valley reads alive without a wing
+      // filling the frame. The loop resets far ahead where the ship is tiny.
+      const loop = ((time * 0.045) % 1 + 1) % 1;
+      const sz = -26 - loop * 56;
+      const wave = (s) => canyonCenter(s) + 1.3 + Math.sin(s * 5.2) * 1.9 + Math.sin(s * 2.1 + 0.5) * 0.9;
+      const sx = wave(loop);
+      const ahead = 0.06;
+      const ax = wave((loop + ahead) % 1);
+      const az = sz - ahead * 56;
+      const ground = terrainHeightJS(sx, sz);
+      shipX = sx;
+      shipZ = sz;
+      shipY = Math.max(ground + 3.4, 4.4) + Math.sin(loop * Math.PI * 4.0) * 0.8;
+      yaw = Math.atan2(-(ax - sx), -(az - sz));
+      if (az < sz) yaw = Math.atan2(-(ax - sx), -(az - sz));
+      yawRate = Math.sin(time * 0.23) * 0.12;
+      velX = -Math.sin(yaw) * 11;
+      velZ = -Math.cos(yaw) * 11;
       velY = 0;
-      velZ = fwdZ * speed;
-      pitch = damp(pitch, 0, 2, dt);
-      const minY = terrainHeightJS(shipX, shipZ) + 2.4;
-      const aheadIdle = terrainHeightJS(shipX + fwdX * 6.5, shipZ + fwdZ * 6.5) + 2.3;
-      const targetY = Math.max(4.8, minY + 0.8, aheadIdle) + Math.sin(time * 0.42) * 1.3;
-      shipY = damp(shipY, targetY, 2.0, dt);
-      if (shipY < minY) shipY = minY;
+      speed = 11;
+      boostAmount = damp(boostAmount, 0, CAMERA.fovDamp, dt);
+      pitch = damp(pitch, -0.02, 2, dt);
+      bank = damp(bank, Math.sin(loop * Math.PI * 4.0 + 0.5) * 0.24, 2.2, dt);
     }
 
     keepInValley(dt);
 
-    const blend = 1 - Math.exp(-2.2 * dt);
-    baseAccent.lerp(targetAccent, blend);
-    baseSecondary.lerp(targetSecondary, blend);
-    baseDeep.lerp(targetDeep, blend);
-    baseHorizon.lerp(targetHorizon, blend);
-    baseOrb.lerp(targetOrb, blend);
-    baseRock.lerp(targetRock, blend);
-    baseMoss.lerp(targetMoss, blend);
+    palette.step(dt);
     updateLivingWorld(dt);
 
     pulse = Math.max(0, pulse - dt * 1.7);
@@ -4366,12 +4979,14 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     fireflyMat.uniforms.uColor.value = curOrb;
 
     updateOrbs();
+    updateScatteredLights(dt);
     updateVisitors(dt);
     updateFireflies();
     ships.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
     fauna.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
     ecosystem.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
     structures.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
+    landmarks.update(dt, time, shipX, shipY, shipZ);
     // LD-002: structures are solid. Lift the ship over a tower, pavilion roof
     // or bridge deck it would otherwise clip; the bridge arches stay open so
     // you can still fly underneath.
@@ -4382,32 +4997,60 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     }
     wind.update(dt, time, shipX, shipY, shipZ, started);
     gameplay.update(dt, time, shipX, shipY, shipZ, started);
+    const gpStats = gameplay.stats();
+    chapterForAudio = gpStats.quest.chapter;
+    carriedHalo = gpStats.carried;
     const found = gameplay.drainEvents();
     let blooms = 0;
     for (let i = 0; i < found.length; i++) {
-      onboarding.onGameplayEvent(found[i]);
+      const ev = found[i];
+      onboarding.onGameplayEvent(ev);
       // LD-035: deliveries, chapters and discoveries feed the meta wallet.
-      meta.awardEvent(found[i]);
+      meta.awardEvent(ev);
       online.markSaveDirty();
-      if (found[i].bloom) blooms++;
-      if (found[i].kind === "delivery") playDeliveryChime(found[i]);
-      if ((found[i].kind === "landmark" || found[i].kind === "structure") && found[i].id) {
-        const note = meta.collectFragment("note:" + found[i].id);
-        if (note) {
-          const line = fieldNoteFor(found[i].id);
-          setTimeout(() => meta.showToast("Field note \u00b7 +" + note.lumen, line), 1400);
-        }
-      }
-      if (found[i].kind === "payout") {
-        // LD-031: a bloomed chapter pays lights into the score chip.
-        score += found[i].lights || 0;
+      if (ev.bloom) blooms++;
+      if (ev.kind === "delivery") {
+        playDeliveryChime(ev);
+        spawnBurst(ev.x, ev.y, ev.z);
+      } else if (ev.kind === "payout") {
+        // LD-031: a bloomed chapter pays lights into the score chip, pulses
+        // the palette and announces the next chapter immediately.
+        score += ev.lights || 0;
         scoreEl.textContent = String(score);
         scoreChip.classList.remove("pop");
         void scoreChip.offsetWidth;
         scoreChip.classList.add("pop");
-        playChime();
+        playPayoutChime(ev);
+        pulse = 1;
+        gustShake = Math.max(gustShake, 0.35);
+        spawnBurst(ev.x, ev.y, ev.z);
+      } else if (ev.kind === "gust") {
+        // Storm gust feel: darken the weather (unless URL-pinned), shove the
+        // camera, scatter sparks and drop recoverable motes ahead.
+        if (!weatherPinned) weather.setWeather("storm");
+        gustShake = 1;
+        gustShakeAt = time;
+        spawnGustScatter(shipX, shipY, shipZ);
+        if (ev.lost > 0) spawnScatteredLights(ev.lost, shipX, shipY, shipZ);
+        if (audio) audio.gust(ev);
+      } else if (ev.kind === "storm-warn") {
+        if (!weatherPinned) weather.setWeather("rain");
+        if (audio) audio.gustWarn(ev);
+      } else if (ev.kind === "storm-clear") {
+        if (!weatherPinned) weather.setWeather("clear");
+        if (audio) audio.stormClear();
+        gustShake = 0;
+      } else if (ev.kind === "bloom") {
+        spawnBurst(ev.x, ev.y, ev.z);
       }
-      spawnBurst(found[i].x, found[i].y, found[i].z);
+      if ((ev.kind === "landmark" || ev.kind === "structure") && ev.id) {
+        const note = meta.collectFragment("note:" + ev.id);
+        if (note) {
+          const line = fieldNoteFor(ev.id);
+          setTimeout(() => meta.showToast("Field note \u00b7 +" + note.lumen, line), 1400);
+        }
+        spawnBurst(ev.x, ev.y, ev.z);
+      }
     }
     if (blooms) {
       bloomCount += blooms;
@@ -4417,14 +5060,19 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     minimap.update(shipX, shipY, shipZ, yaw, started);
 
     const bob = Math.sin(time * 2.6) * 0.045;
-    const bankTarget = clamp(-strafeAxis * FLIGHT.bankStrafe + yawRate * FLIGHT.bankYaw, -FLIGHT.bankMax, FLIGHT.bankMax);
+    // Strafe bank + gentle wall-push bank feedback (replaces the old
+    // uncommanded auto-yaw at the corridor edge).
+    const bankTarget = clamp(
+      -strafeAxis * FLIGHT.bankStrafe + yawRate * FLIGHT.bankYaw - corridorSide * corridorPush * 0.22,
+      -FLIGHT.bankMax, FLIGHT.bankMax
+    );
     bank = damp(bank, bankTarget, FLIGHT.bankDamp, dt);
     const visualPitch = clamp(pitch + clamp(velY / FLIGHT.maxClimb, -1, 1) * FLIGHT.noseLift, -1.1, 1.1);
     ship.position.set(shipX, shipY + bob, shipZ);
     ship.rotation.set(visualPitch, yaw, bank);
     refreshShipMaterials();
     for (const gm of shipGlowMats) {
-      gm.mat.opacity = Math.max(0, gm.base * (0.86 + 0.16 * Math.sin(time * 3.2 + gm.phase) + pulse * 0.45));
+      gm.mat.opacity = Math.max(0, Math.min(0.6, gm.base * (0.9 + 0.1 * Math.sin(time * 3.2 + gm.phase) + pulse * 0.18)));
     }
 
     const camFwdX = -Math.sin(yaw), camFwdZ = -Math.cos(yaw);
@@ -4434,6 +5082,13 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     camX = damp(camX, shipX - camFwdX * camBack, CAMERA.followDamp, dt);
     camZ = damp(camZ, shipZ - camFwdZ * camBack, CAMERA.followDamp, dt);
     camY = damp(camY, shipY + CAMERA.height - Math.sin(pitch) * CAMERA.heightPitch, CAMERA.heightDamp, dt);
+    // Overhead structures: if the chase camera would sit under a printed deck
+    // or bridge span, rise gently over it instead of letting the slab fill
+    // the frame.
+    const camClear = structures.floorAt(camX, camY + 0.4, camZ);
+    if (Number.isFinite(camClear) && camClear > camY && camClear < shipY + 14) {
+      camY = damp(camY, Math.min(camClear + CAMERA.structureLift, FLIGHT.ceiling + 2), 7.5, dt);
+    }
     const camFloor = terrainHeightJS(camX, camZ) + 1.45;
     if (camY < camFloor) camY = camFloor;
     // At rest (or reversing) pull the look target back toward the ship so it
@@ -4444,20 +5099,52 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     lookX = damp(lookX, shipX + camFwdX * lookAhead, CAMERA.lookDamp, dt);
     lookZ = damp(lookZ, shipZ + camFwdZ * lookAhead, CAMERA.lookDamp, dt);
     lookY = damp(lookY, shipY + 0.2 + Math.sin(pitch) * lookAhead * CAMERA.lookPitch, CAMERA.lookDamp, dt);
-    camRoll = damp(camRoll, -strafeAxis * CAMERA.rollStrafe, CAMERA.rollDamp, dt);
+    camRoll = damp(camRoll, -strafeAxis * CAMERA.rollStrafe + corridorSide * corridorPush * 0.03, CAMERA.rollDamp, dt);
     camera.position.set(camX, camY, camZ);
-    const shake = pulse * pulse * (started ? 1 : 0.35) * CAMERA.shake;
-    if (shake > 0.001) {
-      camera.position.x += Math.sin(time * 57) * 0.05 * shake;
-      camera.position.y += Math.cos(time * 47) * 0.04 * shake;
+    gustShake = Math.max(0, gustShake - dt * 1.25);
+    corridorPush = Math.max(0, corridorPush - dt * 1.4);
+    const reducedMotion = document.body.classList.contains("reduce-motion");
+    const shakeSetting = clamp(Number(document.body.dataset.shake) / 100, 0, 1);
+    const motionAmp = reducedMotion ? 0 : shakeSetting;
+    const shake = pulse * pulse * (started ? 1 : 0.35) * CAMERA.shake * motionAmp;
+    const gustAmp = (gustShake * gustShake * 0.2 + corridorPush * 0.03) * motionAmp;
+    if (shake > 0.001 || gustAmp > 0.001) {
+      camera.position.x += Math.sin(time * 57) * 0.05 * shake + Math.sin(time * 71) * gustAmp;
+      camera.position.y += Math.cos(time * 47) * 0.04 * shake + Math.cos(time * 63) * gustAmp * 0.8;
+      camera.position.z += Math.sin(time * 59) * gustAmp * 0.5;
     }
-    camera.lookAt(lookX, lookY, lookZ);
-    camera.rotateZ(camRoll + Math.sin(time * 0.35) * CAMERA.idleSway);
+    const gustLook = gustShake > 0.001 ? gustShake * motionAmp * 0.35 : 0;
+    camera.lookAt(lookX + Math.sin(time * 53) * gustLook, lookY + Math.cos(time * 47) * gustLook * 0.6, lookZ);
+    camera.rotateZ(camRoll + (reducedMotion ? 0 : Math.sin(time * 0.35) * CAMERA.idleSway) + Math.sin(time * 67) * gustShake * 0.012 * motionAmp);
 
-    // Boost-only FOV kick + speed lines (LD-018): cruise keeps the calm base
-    // field of view, currents push it open for a moment.
+    // Speed-driven FOV (Judge 2 P0): boostAmount now follows actual speed +
+    // boost only (never the wind sample), so a constant boost keeps a
+    // constant field of view across the valley. Reduced motion softens the kick.
     const baseFov = camera.aspect < 0.8 ? CAMERA.fovMobile : CAMERA.fovBase;
-    const targetFov = baseFov + boostAmount * CAMERA.fovBoost;
+    let targetFov = baseFov + boostAmount * CAMERA.fovBoost * (reducedMotion ? 0.25 : 1);
+
+    if (!started) {
+      // Curated establishing vista + gentle cinematic dolly behind the title.
+      introPose(time, _introPos, _introLook);
+      camera.position.copy(_introPos);
+      camera.lookAt(_introLook);
+      camera.rotateZ(reducedMotion ? 0 : Math.sin(time * 0.13) * 0.012);
+      targetFov = camera.aspect < 0.8 ? CAMERA.fovIntroMobile : CAMERA.fovIntro;
+      introCam.pos.copy(_introPos);
+      introCam.look.copy(_introLook);
+      introCam.fov = targetFov;
+    } else if (introCam.exit > 0) {
+      // Clean glide from the vista into the chase camera when the run starts.
+      introCam.exit = Math.max(0, introCam.exit - dt / CAMERA.introBlendSeconds);
+      const k = 1 - introCam.exit;
+      const e = k * k * (3 - 2 * k);
+      _blendPos.copy(camera.position);
+      camera.position.lerpVectors(introCam.fromPos, _blendPos, e);
+      _blendLook.lerpVectors(introCam.fromLook, _blendLook.set(lookX, lookY, lookZ), e);
+      camera.lookAt(_blendLook);
+      camera.rotateZ(camRoll * e);
+      targetFov = introCam.fromFov + (targetFov - introCam.fromFov) * e;
+    }
     if (Math.abs(camera.fov - targetFov) > 0.01) {
       camera.fov = targetFov;
       camera.updateProjectionMatrix();
@@ -4466,12 +5153,15 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     sky.position.copy(camera.position);
 
     // Keep the painted key light anchored to the world as the camera turns.
+    // The atmosphere drives its direction (sun by day, moon by night, blended
+    // at dusk/dawn), so terrain, ship, flora, fauna and structures share it.
     _invCamQ.copy(camera.quaternion).invert();
-    _sunView.copy(SUN_WORLD).applyQuaternion(_invCamQ);
+    _sunView.copy(atmo.keyDir).applyQuaternion(_invCamQ);
     GOUACHE_SUN.value.copy(_sunView);
     ecosystem.setSunView(_sunView);
     fauna.setSunView(_sunView);
     ships.setSunView(_sunView);
+    if (post) post.uniforms.uBoost.value = started ? boostAmount : 0;
 
     trailAccum += dt * (started ? 42 : 24) * effectScale();
     while (trailAccum >= 1) {
@@ -4480,12 +5170,13 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     }
     updateParticles(dt);
     scheduleAudio();
-    updateAudio();
+    updateAudio(dt);
     online.update(dt);
     if (started) updateGhost(dt);
     meta.update(dt);
   }
 
+  let firstFramePainted = false;
   function animate(now) {
     requestAnimationFrame(animate);
     if (window.__lumenDebug && window.__lumenDebug.paused) return;
@@ -4500,13 +5191,28 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     // Drag orbits the ship and scroll/pinch zooms (LD-020, photo.js).
     if (photo.active) {
       speedLines.visible = false;
+      if (wind.group) wind.group.visible = false;
       photo.applyOrbit();
+      renderFrame();
+      return;
+    }
+    // LD-069: pause/settings sheet freezes the simulation and audio; keep
+    // presenting the frozen frame underneath the translucent sheet.
+    if (document.body.classList.contains("pause-open")) {
+      speedLines.visible = false;
       renderFrame();
       return;
     }
 
     // Adaptive resolution: sample ~0.8s windows of real wall-clock time.
-    if (rawDt >= 2.0) {
+    if (!perfWarmupStart) perfWarmupStart = ts;
+    if (ts - perfWarmupStart < 1800) {
+      // Startup compile/first-render hitch: let the frame settle at full res
+      // and begin sampling only once the scene is warm.
+      perfWindowStart = ts;
+      perfFrames = 0;
+      perfStableWindows = 0;
+    } else if (rawDt >= 2.0) {
       // Tab was hidden or the machine hitched hard — restart the sample.
       perfWindowStart = ts;
       perfFrames = 0;
@@ -4527,12 +5233,12 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
           degradePerformance(avgMs);
         } else if (avgMs < 17.2) {
           perfStableWindows += 1;
-          if (perfStableWindows >= 6) {
+          if (perfStableWindows >= 4) {
             if (runtimeStep > 0) {
               runtimeStep -= 1;
               applyRuntimeQuality();
             } else if (qualityScale < 1) {
-              qualityScale = Math.min(1, qualityScale + 0.05);
+              qualityScale = Math.min(1, qualityScale + 0.12);
               applySize();
             }
             perfStableWindows = 0;
@@ -4547,6 +5253,12 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
     simulate(dt);
     renderFrame();
+    if (!firstFramePainted) {
+      firstFramePainted = true;
+      if (window.__lumenShell && typeof window.__lumenShell.hideVeil === "function") {
+        window.__lumenShell.hideVeil();
+      }
+    }
 
     if (stats) {
       stats.update(ts, () => ({
@@ -4597,6 +5309,74 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) online.flushSave({ keepalive: true }).catch(() => {});
   });
+  // LD-069: pause/settings sheet actions (pause.js dispatches lumen:action).
+  // Restart wipes this run's score/streak but keeps the journey save; quit
+  // returns to the title vista; replay re-arms first-flight onboarding.
+  function hideOnboardingCard() {
+    const card = document.getElementById("onboarding-hud");
+    if (card) card.classList.remove("is-show");
+  }
+  function restartRun() {
+    if (photo.active) photo.setActive(false);
+    controls.toggleLegend(false);
+    setAudioPanel(false);
+    meta.close();
+    hideOnboardingCard();
+    started = false;
+    introCam.exit = 0;
+    document.body.classList.remove("photo", "is-onboarding", "hangar-open", "onboarding-intro");
+    startDrift({ skipBlend: true });
+  }
+  function quitToTitle() {
+    if (photo.active) photo.setActive(false);
+    controls.toggleLegend(false);
+    setAudioPanel(false);
+    meta.close();
+    hideOnboardingCard();
+    started = false;
+    introCam.exit = 0;
+    clearTimeout(tipTimer);
+    tip.classList.add("is-hidden");
+    document.body.classList.remove("playing", "photo", "is-onboarding", "hangar-open", "onboarding-intro");
+    intro.classList.remove("is-hidden");
+    score = 0;
+    scoreEl.textContent = "0";
+    visitorCount = 0;
+    visitorEl.textContent = "0";
+    visitorChip.classList.remove("has", "pop");
+    visitorChip.style.removeProperty("--visitor-pulse");
+    if (audio) {
+      try { audio.ctx.suspend().catch(() => {}); } catch (err) { /* ignore */ }
+    }
+  }
+  window.addEventListener("lumen:action", (e) => {
+    const action = e.detail && e.detail.action;
+    if (action === "restart") {
+      e.preventDefault();
+      restartRun();
+    } else if (action === "quit") {
+      e.preventDefault();
+      quitToTitle();
+    } else if (action === "replay") {
+      e.preventDefault();
+      quitToTitle();
+      onboarding.replay();
+    }
+  });
+  window.addEventListener("lumen:pause", (e) => {
+    if (!audio) return;
+    try {
+      if (e.detail && e.detail.open) audio.ctx.suspend().catch(() => {});
+      else if (started && !photo.active) audio.ctx.resume().catch(() => {});
+    } catch (err) { /* ignore */ }
+  });
+
   startBtn.addEventListener("click", startDrift);
+  // LD-069: compile scene shaders before the first visible frame; the loading
+  // veil stays up until that frame has actually painted.
+  try {
+    if (typeof renderer.compileAsync === "function") await renderer.compileAsync(scene, camera);
+    else if (typeof renderer.compile === "function") renderer.compile(scene, camera);
+  } catch (err) { /* best-effort: first render still compiles normally */ }
   animate();
 })();

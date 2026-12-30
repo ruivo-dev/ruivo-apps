@@ -1,0 +1,858 @@
+namespace kagami
+
+// ── Contract constants ──────────────────────────────────────────────────────
+
+pub const PI: f32 = 3.14159265
+pub const TAU: f32 = 6.2831853
+pub const VERSION: u32 = 900
+
+pub const OUT_FLOATS: u64 = 3584
+pub const OFF_HEADER: u64 = 0
+pub const OFF_PLAYER: u64 = 128
+pub const OFF_BOSS: u64 = 192
+pub const OFF_ENEMIES: u64 = 256
+pub const OFF_PROJECTILES: u64 = 1024
+pub const OFF_TELEGRAPHS: u64 = 1792
+pub const OFF_ZONES: u64 = 2304
+pub const OFF_FX: u64 = 2688
+pub const OFF_TEXTS: u64 = 3264
+pub const OFF_CHOICES: u64 = 3456
+
+pub const MAX_ENEMIES: u64 = 32
+pub const MAX_PROJECTILES: u64 = 64
+pub const MAX_TELEGRAPHS: u64 = 32
+pub const MAX_ZONES: u64 = 32
+pub const MAX_FX: u64 = 48
+pub const MAX_TEXTS: u64 = 24
+pub const MAX_DELAYED: u64 = 48
+
+// Scenes (runScene)
+pub const SCENE_ARENA: u32 = 1
+pub const SCENE_BOSS: u32 = 2
+pub const SCENE_GATES: u32 = 3
+pub const SCENE_DRAFT: u32 = 4
+pub const SCENE_SHOP: u32 = 5
+pub const SCENE_EVENT: u32 = 6
+pub const SCENE_DEAD: u32 = 7
+pub const SCENE_ENDING: u32 = 8
+
+// Input bits
+pub const IN_UP: u32 = 1
+pub const IN_DOWN: u32 = 2
+pub const IN_LEFT: u32 = 4
+pub const IN_RIGHT: u32 = 8
+pub const IN_LIGHT: u32 = 16
+pub const IN_HEAVY: u32 = 32
+pub const IN_DASH: u32 = 64
+pub const IN_PARRY: u32 = 128
+pub const IN_CAST: u32 = 256
+pub const IN_FLIP: u32 = 512
+pub const IN_SKILL1: u32 = 1024
+pub const IN_SKILL2: u32 = 2048
+pub const IN_SKILL3: u32 = 4096
+pub const IN_INTERACT: u32 = 8192
+
+// Event bits
+pub const EV_HIT_ENEMY: u32 = 1
+pub const EV_KILL: u32 = 2
+pub const EV_PLAYER_HURT: u32 = 4
+pub const EV_PARRY: u32 = 8
+pub const EV_PERFECT_DODGE: u32 = 16
+pub const EV_SWING_LIGHT: u32 = 32
+pub const EV_SWING_HEAVY: u32 = 64
+pub const EV_SWING_CLEAVE: u32 = 128
+pub const EV_DASH: u32 = 256
+pub const EV_CAST: u32 = 512
+pub const EV_SKILL_CAST: u32 = 1024
+pub const EV_BOSS_BREAK: u32 = 2048
+pub const EV_ENEMY_TELL: u32 = 4096
+pub const EV_BOSS_TELL: u32 = 8192
+pub const EV_BOSS_PHASE: u32 = 16384
+pub const EV_ROOM_CLEAR: u32 = 32768
+pub const EV_GATE_PICKED: u32 = 65536
+pub const EV_DRAFT_OPEN: u32 = 131072
+pub const EV_SHOP_OPEN: u32 = 262144
+pub const EV_EVENT_OPEN: u32 = 524288
+pub const EV_WAVE_START: u32 = 1048576
+pub const EV_DEATH: u32 = 2097152
+pub const EV_RUN_END: u32 = 4194304
+pub const EV_REVIVE: u32 = 8388608
+pub const EV_STUN: u32 = 16777216
+pub const EV_HEAL: u32 = 33554432
+pub const EV_FORM_SWAP: u32 = 67108864
+pub const EV_BOSS_DIE: u32 = 134217728
+pub const EV_STAGE_START: u32 = 268435456
+pub const EV_PLAYER_SHIELD_BREAK: u32 = 536870912
+pub const EV_MOONRISE: u32 = 1073741824
+
+// Arena bounds (floor) and actor radius
+pub const FLOOR_X0: f32 = -240.0
+pub const FLOOR_X1: f32 = 880.0
+pub const FLOOR_Y0: f32 = 70.0
+pub const FLOOR_Y1: f32 = 570.0
+pub const PLAYER_R: f32 = 10.0
+
+// Player states
+pub const PS_IDLE: u32 = 0
+pub const PS_ATTACK: u32 = 1
+pub const PS_DASH: u32 = 2
+pub const PS_PARRY: u32 = 3
+pub const PS_CAST: u32 = 4
+pub const PS_HURT: u32 = 5
+pub const PS_FLIP: u32 = 6
+pub const PS_DEAD: u32 = 7
+pub const PS_CHARGE: u32 = 8
+
+// Attack kinds
+pub const AK_NONE: u32 = 0
+pub const AK_LIGHT1: u32 = 1
+pub const AK_LIGHT2: u32 = 2
+pub const AK_LIGHT3: u32 = 3
+pub const AK_HEAVY: u32 = 4
+pub const AK_CLEAVE: u32 = 5
+pub const AK_DASHATK: u32 = 6
+pub const AK_CAST: u32 = 7
+pub const AK_SKILL: u32 = 8
+pub const AK_PARRY: u32 = 9
+pub const AK_DASH: u32 = 10
+pub const AK_HURT: u32 = 11
+pub const AK_FLIP: u32 = 12
+pub const AK_DEAD: u32 = 13
+pub const AK_CHARGE: u32 = 14
+
+// Round 10 (Hades II): Magick fuels the Omega Special (hold Special = cleave).
+pub const OMEGA_COST: f32 = 15.0
+pub const MAGICK_REGEN: f32 = 4.0
+pub const SPRINT_MUL: f32 = 1.32
+
+// Enemy states
+pub const ES_RISE: u32 = 0
+pub const ES_CHASE: u32 = 1
+pub const ES_WINDUP: u32 = 2
+pub const ES_STRIKE: u32 = 3
+pub const ES_RECOVER: u32 = 4
+pub const ES_STUNNED: u32 = 7
+
+// Enemy attack types
+pub const EA_MELEE: u32 = 0
+pub const EA_PROJ: u32 = 1
+pub const EA_CHARGE: u32 = 2
+pub const EA_SLAM: u32 = 3
+
+// Boss states
+pub const BS_IDLE: u32 = 0
+pub const BS_TELL: u32 = 1
+pub const BS_STRIKE: u32 = 2
+pub const BS_RECOVER: u32 = 3
+pub const BS_PHASE: u32 = 4
+pub const BS_STUN: u32 = 5
+pub const BS_DEAD: u32 = 6
+
+// Gate types
+pub const GATE_BOON_ACTIVE: u32 = 0
+pub const GATE_REST: u32 = 1
+pub const GATE_SHOP: u32 = 2
+pub const GATE_MOON: u32 = 3
+pub const GATE_EVENT: u32 = 4
+pub const GATE_SPIRIT: u32 = 5
+pub const GATE_BOON_PASSIVE: u32 = 6
+
+// Telegraph shapes / styles
+pub const TS_LINE: u32 = 0
+pub const TS_CIRCLE: u32 = 1
+pub const TS_CONE: u32 = 2
+pub const TS_RING: u32 = 3
+pub const TS_COLUMN: u32 = 4
+pub const ST_GOLD: u32 = 0
+pub const ST_TEAL: u32 = 1
+pub const ST_RED: u32 = 2
+pub const ST_PETAL: u32 = 3
+pub const ST_SPECIAL: u32 = 4
+
+// Projectile kinds
+pub const PK_BLADE: u32 = 0
+pub const PK_EMBER: u32 = 1
+pub const PK_INK: u32 = 2
+pub const PK_WAVE: u32 = 3
+pub const PK_TIDE: u32 = 4
+pub const PK_NEEDLE: u32 = 5
+pub const PK_CINDER: u32 = 6
+pub const PK_MIRROR_BLADE: u32 = 7
+pub const PK_FEATHER: u32 = 8
+pub const PK_LOTUS_SEED: u32 = 9
+pub const PK_STAR: u32 = 10
+pub const PK_BOSS_ORB: u32 = 11
+pub const PK_BELL_WAVE: u32 = 12
+pub const PK_SHADE: u32 = 13
+
+// Zone kinds
+pub const ZK_INK: u32 = 0
+pub const ZK_FIRE: u32 = 1
+pub const ZK_FOXFIRE: u32 = 2
+pub const ZK_LOTUS: u32 = 3
+pub const ZK_SANCTUM: u32 = 4
+pub const ZK_HEAL: u32 = 5
+pub const ZK_SLOW: u32 = 6
+pub const ZK_QUAKE: u32 = 7
+
+// FX kinds
+pub const FX_SLASH_ARC: u32 = 1
+pub const FX_SLASH_RING: u32 = 2
+pub const FX_HIT_SPARK: u32 = 3
+pub const FX_PARRY_FLASH: u32 = 4
+pub const FX_CAST_RING: u32 = 5
+pub const FX_DASH_PUFF: u32 = 6
+pub const FX_PETAL_NOVA: u32 = 7
+pub const FX_CHAIN_BEAM: u32 = 8
+pub const FX_THUNDER: u32 = 9
+pub const FX_LOTUS_BURST: u32 = 10
+pub const FX_HEAL: u32 = 11
+pub const FX_BLINK: u32 = 12
+pub const FX_FOXFIRE_BURST: u32 = 13
+pub const FX_MIRROR_BURST: u32 = 14
+pub const FX_BOSS_SLAM: u32 = 15
+pub const FX_BOSS_DASH: u32 = 16
+pub const FX_BELL_TOLL: u32 = 17
+pub const FX_FEATHER: u32 = 18
+pub const FX_SKILL_FLARE: u32 = 19
+pub const FX_DEATH_POP: u32 = 20
+pub const FX_SHOCK_RING: u32 = 21
+pub const FX_INK_SPLASH: u32 = 22
+pub const FX_GOLD_RING: u32 = 23
+pub const FX_MOONRISE: u32 = 24
+pub const FX_REVIVE: u32 = 25
+pub const FX_COUNTER_FLASH: u32 = 26
+
+// Text kinds
+pub const TX_DMG: u32 = 0
+pub const TX_PLAYER_DMG: u32 = 1
+pub const TX_CRIT: u32 = 2
+pub const TX_STATUS: u32 = 3
+pub const TX_HEAL: u32 = 4
+pub const TX_CALLOUT: u32 = 5
+pub const TX_GOLD: u32 = 6
+
+// Text ids
+pub const TXT_PARRY: f32 = 1.0
+pub const TXT_BREAK: f32 = 2.0
+pub const TXT_DODGE: f32 = 3.0
+pub const TXT_SHIELD: f32 = 4.0
+pub const TXT_COUNTER: f32 = 5.0
+pub const TXT_STUNNED: f32 = 6.0
+pub const TXT_MOONRISE: f32 = 7.0
+pub const TXT_SHIELD_UP: f32 = 8.0
+pub const TXT_AUTHORITY: f32 = 9.0
+pub const TXT_IMMUNE: f32 = 10.0
+pub const TXT_CLEAR: f32 = 11.0
+
+// Player damage flags
+pub const DF_LIGHT: u32 = 1
+pub const DF_HEAVY: u32 = 2
+pub const DF_CLEAVE: u32 = 4
+pub const DF_DASH: u32 = 8
+pub const DF_SKILL: u32 = 16
+pub const DF_CRIT: u32 = 32
+pub const DF_DOT: u32 = 64
+pub const DF_NO_KNOCK: u32 = 128
+pub const DF_PARRY_STAGGER: u32 = 256
+
+// Internal delayed-effect kinds
+pub const DK_LOTUS: u32 = 1
+pub const DK_PLUM: u32 = 2
+pub const DK_THUNDER: u32 = 3
+pub const DK_THUNDER2: u32 = 4
+pub const DK_FOXFIRE: u32 = 5
+pub const DK_RING: u32 = 6
+pub const DK_RING_SPAWN: u32 = 7
+pub const DK_ELITE_SLAM: u32 = 8
+pub const DK_SPAWN_CIRCLE: u32 = 9
+pub const DK_ENEMY_CIRCLE: u32 = 10
+pub const DK_WAVE: u32 = 11
+
+// Boon ids (skills)
+pub const SK_PETAL_STORM: u32 = 0
+pub const SK_CHAIN_DRAW: u32 = 1
+pub const SK_MIRROR_IMAGE: u32 = 2
+pub const SK_GLASS_BELL: u32 = 3
+pub const SK_FOXFIRE_STEP: u32 = 4
+pub const SK_INK_TIDE: u32 = 5
+pub const SK_PLUM_RAIN: u32 = 6
+pub const SK_SAKURA_GUARD: u32 = 7
+pub const SK_FOX_SWAP: u32 = 8
+pub const SK_LOTUS_BLOOM: u32 = 9
+pub const SK_BLADE_FLURRY: u32 = 10
+pub const SK_THUNDER_SEAL: u32 = 11
+pub const SK_STAR_NEEDLE: u32 = 12
+pub const SK_CINDER_FAN: u32 = 13
+pub const SK_MIRROR_BULWARK: u32 = 14
+pub const SK_TWIN_FANG: u32 = 15
+pub const SK_MIRROR_HEART: u32 = 16
+pub const SK_LONG_REACH: u32 = 17
+pub const SK_WIND_STEP: u32 = 18
+pub const SK_FOX_VIGOR: u32 = 19
+pub const SK_MOON_SIPHON: u32 = 20
+pub const SK_QUICK_DRAW: u32 = 21
+pub const SK_CLEAVE_MASTERY: u32 = 22
+pub const SK_THORN_RETALIATE: u32 = 23
+pub const SK_KEEN_EDGE: u32 = 24
+pub const SK_FLOW_STATE: u32 = 25
+pub const SK_MOON_VOW: u32 = 26
+pub const SK_DASH_FANG: u32 = 27
+pub const SK_PARRY_TEMPO: u32 = 28
+// Patron verb boons (ids 32..40): rewrite Attack / Dash / Cast.
+pub const SK_PETAL_EDGE: u32 = 32
+pub const SK_PETAL_STEP: u32 = 33
+pub const SK_PETAL_CAST: u32 = 34
+pub const SK_MIRROR_EDGE: u32 = 35
+pub const SK_MIRROR_STEP: u32 = 36
+pub const SK_TWIN_CAST: u32 = 37
+pub const SK_BELL_EDGE: u32 = 38
+pub const SK_BELL_STEP: u32 = 39
+pub const SK_BELL_CAST: u32 = 40
+// Round 15: Magick / Omega boons (rank 2)
+pub const SK_DEEP_WELL: u32 = 41
+pub const SK_OMEGA_EDGE: u32 = 42
+pub const SK_RITE_RETURN: u32 = 43
+// Round 15b: more verb boons (rank 1..2)
+pub const SK_OMEGA_WARD: u32 = 44
+pub const SK_TEMPO_STEP: u32 = 45
+pub const SK_FLIP_BURST: u32 = 46
+pub const SK_PARRY_AEGIS: u32 = 47
+pub const SK_MAX: u32 = 48
+pub const SK_TEMPEST_BLOOM: u32 = 29
+pub const SK_MIRROR_BARRAGE: u32 = 30
+pub const SK_STORM_SEAL: u32 = 31
+
+// ── Data records ────────────────────────────────────────────────────────────
+
+@derive(Copy)
+pub struct Player {
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+    aim_x: f32
+    aim_y: f32
+    face: f32
+    state: u32
+    state_t: f32
+    state_dur: f32
+    atk_kind: u32
+    atk_t: f32
+    atk_dur: f32
+    atk_active: u32
+    hp: f32
+    max_hp: f32
+    inv: f32
+    hurt_t: f32
+    parry_t: f32
+    parry_cd: f32
+    parry_success_t: f32
+    dash_t: f32
+    dash_charges: u32
+    dash_max: u32
+    dash_dir_x: f32
+    dash_dir_y: f32
+    flip_t: f32
+    flip_cd: f32
+    form: u32
+    bloom: f32
+    bloom_t: f32
+    shield: u32
+    shield_t: f32
+    riposte_t: f32
+    moving: u32
+    run_t: f32
+    cast_cd: f32
+    hit_flash: f32
+    skill_ids: [i32; 3]
+    skill_cds: [f32; 3]
+    perfect_dodge_t: f32
+    charge_t: f32
+    charge_held: u32
+    weapon: u32
+    foxfire_t: f32
+    cleave_repeat_t: f32
+    cast_skill_id: i32
+    attack_held_heavy: u32
+    dash_recharge_t: f32
+    hurt_dir_x: f32
+    hurt_dir_y: f32
+    // round 10: Hades II systems (Magick / Omega / Sprint)
+    magick: f32
+    magick_max: f32
+    sprinting: u32
+    atk_act0: f32
+    atk_act1: f32
+    // internal state
+    cast_skill_t: f32
+    hit_mask: u64
+    hit_boss: u32
+    chain_step: u32
+    combo_t: f32
+    buf_light: f32
+    buf_heavy: f32
+    buf_dash: f32
+    buf_parry: f32
+    buf_cast: f32
+    buf_flip: f32
+    buf_skill: [f32; 3]
+    dash_atk_buf: f32
+    post_dash_t: f32
+    last_dash_x: f32
+    last_dash_y: f32
+    atk_aim_x: f32
+    atk_aim_y: f32
+    atk_riposte: u32
+    atk_dir_fx: u32
+    atk_crit: u32
+    atk_lunge_done: f32
+    cleave_repeat: u32
+    perfect_dodged: u32
+    moonrise: u32
+    moonrise_t: f32
+    dead_t: f32
+}
+
+@derive(Copy)
+pub struct Enemy {
+    active: u32
+    kind: u32
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+    r: f32
+    hp: f32
+    max_hp: f32
+    state: u32
+    state_t: f32
+    state_dur: f32
+    attack_type: u32
+    aim_x: f32
+    aim_y: f32
+    elite: u32
+    poise: f32
+    poise_max: f32
+    stun_t: f32
+    hit_flash: f32
+    face: f32
+    flags: u32
+    hurt_t: f32
+    spawn_t: f32
+    // internal
+    cd: f32
+    tell_idx: i32
+    atk_x: f32
+    atk_y: f32
+    lunge_x: f32
+    lunge_y: f32
+    hit_done: u32
+    shield_break_t: f32
+    slow_t: f32
+    second_slam: u32
+    second_t: f32
+    second_x: f32
+    second_y: f32
+    mark_t: f32
+    kb_x: f32
+    kb_y: f32
+    start_x: f32
+    start_y: f32
+}
+
+@derive(Copy)
+pub struct Projectile {
+    active: u32
+    team: u32
+    kind: u32
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+    r: f32
+    life: f32
+    max_life: f32
+    pierce: u32
+    aux: f32
+    // internal
+    dmg: f32
+    poise: f32
+    kb: f32
+    slow_t: f32
+    hit_mask: u64
+    hit_boss: u32
+    skill: u32
+    heavy: u32
+}
+
+@derive(Copy)
+pub struct Telegraph {
+    active: u32
+    shape: u32
+    x: f32
+    y: f32
+    ax: f32
+    ay: f32
+    a: f32
+    b: f32
+    style: u32
+    t: f32
+    dur: f32
+    kind: u32
+    locked: u32
+    owner: u32
+    owner_idx: u32
+    extra: f32
+    // internal
+    shape2: u32
+    aux: f32
+}
+
+@derive(Copy)
+pub struct Zone {
+    active: u32
+    kind: u32
+    x: f32
+    y: f32
+    r: f32
+    t: f32
+    dur: f32
+    tick: f32
+    team: u32
+    aux: f32
+    vx: f32
+    vy: f32
+    // internal
+    tick_t: f32
+    dmg: f32
+    poise: f32
+    slow_t: f32
+    skill: u32
+}
+
+@derive(Copy)
+pub struct Fx {
+    active: u32
+    kind: u32
+    x: f32
+    y: f32
+    ax: f32
+    ay: f32
+    t: f32
+    dur: f32
+    a: f32
+    b: f32
+    c: f32
+    aux: f32
+}
+
+@derive(Copy)
+pub struct Text {
+    active: u32
+    x: f32
+    y: f32
+    t: f32
+    dur: f32
+    kind: u32
+    value: f32
+    size: f32
+}
+
+@derive(Copy)
+pub struct Delayed {
+    active: u32
+    kind: u32
+    x: f32
+    y: f32
+    r: f32
+    t: f32
+    dur: f32
+    dmg: f32
+    poise: f32
+    a: f32
+    b: f32
+    c: f32
+    target: u32
+}
+
+@derive(Copy)
+pub struct Boss {
+    present: u32
+    x: f32
+    y: f32
+    r: f32
+    hp: f32
+    max_hp: f32
+    phase: u32
+    state: u32
+    state_t: f32
+    state_dur: f32
+    move_id: u32
+    poise: f32
+    poise_max: f32
+    break_t: f32
+    aim_x: f32
+    aim_y: f32
+    face: f32
+    invuln: f32
+    fly_z: f32
+    hit_flash: f32
+    stun_t: f32
+    dash_from_x: f32
+    dash_from_y: f32
+    dash_to_x: f32
+    dash_to_y: f32
+    counter_stance: u32
+    stance_t: f32
+    move_age: f32
+    // internal
+    kind: u32
+    cycle: u32
+    last_move: u32
+    cooldown: f32
+    move_stage: u32
+    stage_t: f32
+    target_x: f32
+    target_y: f32
+    dash_dir_x: f32
+    dash_dir_y: f32
+    dash_len: f32
+    dash_hit: u32
+    poise_idle_t: f32
+    break_dur: f32
+    death_t: f32
+    stance_cd: f32
+    move_serial: u32
+    lock_x: f32
+    lock_y: f32
+    lock_ax: f32
+    lock_ay: f32
+    lock_a: f32
+    lock_b: f32
+    sub_count: u32
+    counter_pending: u32
+    drift_t: f32
+    strike_hit: u32
+    tell_x: f32
+    tell_y: f32
+}
+
+@derive(Copy)
+pub struct ShopSlot {
+    kind: u32
+    id: u32
+    cost: u32
+    sold: u32
+}
+
+pub struct World {
+    // RNG / run config
+    rng: u64
+    seed: u32
+    weapon: u32
+    flags: u32
+    parry_bonus: f32
+    cast_cd_mul: f32
+    prev_held: u32
+    prev_pressed: u32
+    // flow
+    scene: u32
+    stage: u32
+    region_idx: u32
+    kind: u32
+    wave: u32
+    wave_count: u32
+    stage_t: f32
+    room_t: f32
+    room_clear_t: f32
+    gate_count: u32
+    gate_near: i32
+    gate_dwell: f32
+    gate_dwell_t: f32
+    run_time: f32
+    hitstop: f32
+    shake: f32
+    flash: f32
+    flash_r: f32
+    flash_g: f32
+    flash_b: f32
+    zoom: f32
+    slowmo: f32
+    style_score: f32
+    style_rank: u32
+    style_t: f32
+    gilt: u32
+    kills: u32
+    moon_bonus: f32
+    draft_pref: u32
+    shop_count: u32
+    event_id: i32
+    last_event_id: i32
+    event_opt_count: u32
+    events: u32
+    pending_events: u32
+    revive_used: u32
+    // entities
+    player: Player
+    boss: Boss
+    enemies: [Enemy; 32]
+    projectiles: [Projectile; 64]
+    telegraphs: [Telegraph; 32]
+    zones: [Zone; 32]
+    delayed: [Delayed; 48]
+    fxs: [Fx; 48]
+    texts: [Text; 24]
+    levels: [u32; 48]
+    // wave/progression internals
+    wave_delay: f32
+    wave_started: u32
+    hazard_t: f32
+    cleared: u32
+    clear_settled: u32
+    stage_done: u32
+    boss_dead_done: u32
+    post_clear_t: f32
+    death_scene_t: f32
+    // gates
+    gate_types: [u32; 3]
+    gate_x: [f32; 3]
+    gate_y: [f32; 3]
+    gate_r: f32
+    gate_picked_this: u32
+    gate_armed: u32
+    // draft
+    draft_ids: [u32; 3]
+    draft_rank: [u32; 3]
+    draft_count: u32
+    draft_chain: u32
+    // shop
+    shop: [ShopSlot; 3]
+    shop_n: u32
+    // event
+    event_done: u32
+    // misc
+    tick_count: u64
+}
+
+// ── Blank constructors ──────────────────────────────────────────────────────
+
+priv fn empty_player() -> Player {
+    Player {
+        x: 320.0, y: 320.0, vx: 0.0, vy: 0.0, aim_x: 1.0, aim_y: 0.0, face: 1.0,
+        state: PS_IDLE, state_t: 0.0, state_dur: 0.0,
+        atk_kind: AK_NONE, atk_t: 0.0, atk_dur: 0.0, atk_active: 0,
+        hp: 8.0, max_hp: 8.0, inv: 0.0, hurt_t: 0.0, parry_t: 0.0, parry_cd: 0.0, parry_success_t: 0.0,
+        dash_t: 0.0, dash_charges: 2, dash_max: 2, dash_dir_x: 1.0, dash_dir_y: 0.0,
+        flip_t: 0.0, flip_cd: 0.0, form: 0, bloom: 0.0, bloom_t: 0.0,
+        shield: 0, shield_t: 0.0, riposte_t: 0.0, moving: 0, run_t: 0.0, cast_cd: 0.0, hit_flash: 0.0,
+        skill_ids: [-1, -1, -1], skill_cds: [0.0, 0.0, 0.0],
+        perfect_dodge_t: 0.0, charge_t: 0.0, charge_held: 0, weapon: 0, foxfire_t: 0.0,
+        cleave_repeat_t: 0.0, cast_skill_id: -1, attack_held_heavy: 0, dash_recharge_t: 0.0,
+        hurt_dir_x: 0.0, hurt_dir_y: 0.0, magick: 60.0, magick_max: 60.0, sprinting: 0, atk_act0: 0.0, atk_act1: 0.0, cast_skill_t: 0.0,
+        hit_mask: 0, hit_boss: 0, chain_step: 0, combo_t: 0.0,
+        buf_light: 0.0, buf_heavy: 0.0, buf_dash: 0.0, buf_parry: 0.0, buf_cast: 0.0, buf_flip: 0.0,
+        buf_skill: [0.0, 0.0, 0.0], dash_atk_buf: 0.0, post_dash_t: 0.0,
+        last_dash_x: 1.0, last_dash_y: 0.0,
+        atk_aim_x: 1.0, atk_aim_y: 0.0, atk_riposte: 0, atk_dir_fx: 0, atk_crit: 0,
+        atk_lunge_done: 0.0, cleave_repeat: 0, perfect_dodged: 0, moonrise: 0, moonrise_t: 0.0, dead_t: 0.0,
+    }
+}
+
+priv fn empty_enemy() -> Enemy {
+    Enemy {
+        active: 0, kind: 0, x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, r: 11.0, hp: 1.0, max_hp: 1.0,
+        state: ES_RISE, state_t: 0.0, state_dur: 0.0, attack_type: EA_MELEE,
+        aim_x: 1.0, aim_y: 0.0, elite: 0, poise: 1.0, poise_max: 1.0, stun_t: 0.0,
+        hit_flash: 0.0, face: 1.0, flags: 0, hurt_t: 0.0, spawn_t: 0.0,
+        cd: 0.0, tell_idx: -1, atk_x: 0.0, atk_y: 0.0, lunge_x: 0.0, lunge_y: 0.0,
+        hit_done: 0, shield_break_t: 0.0, slow_t: 0.0, second_slam: 0, second_t: 0.0,
+        second_x: 0.0, second_y: 0.0, mark_t: 0.0, kb_x: 0.0, kb_y: 0.0,
+        start_x: 0.0, start_y: 0.0,
+    }
+}
+
+priv fn empty_projectile() -> Projectile {
+    Projectile {
+        active: 0, team: 1, kind: PK_INK, x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, r: 8.0,
+        life: 0.0, max_life: 0.0, pierce: 1, aux: 0.0, dmg: 1.0, poise: 1.0, kb: 90.0,
+        slow_t: 0.0, hit_mask: 0, hit_boss: 0, skill: 0, heavy: 0,
+    }
+}
+
+priv fn empty_telegraph() -> Telegraph {
+    Telegraph {
+        active: 0, shape: TS_LINE, x: 0.0, y: 0.0, ax: 1.0, ay: 0.0, a: 0.0, b: 0.0,
+        style: ST_TEAL, t: 0.0, dur: 0.0, kind: 0, locked: 1, owner: 0, owner_idx: 0, extra: 0.0,
+        shape2: 0, aux: 0.0,
+    }
+}
+
+priv fn empty_zone() -> Zone {
+    Zone {
+        active: 0, kind: ZK_INK, x: 0.0, y: 0.0, r: 30.0, t: 0.0, dur: 0.0, tick: 0.5,
+        team: 1, aux: 0.0, vx: 0.0, vy: 0.0, tick_t: 0.0, dmg: 1.0, poise: 0.0, slow_t: 0.0, skill: 0,
+    }
+}
+
+priv fn empty_fx() -> Fx {
+    Fx { active: 0, kind: 0, x: 0.0, y: 0.0, ax: 0.0, ay: 0.0, t: 0.0, dur: 0.0, a: 0.0, b: 0.0, c: 0.0, aux: 0.0 }
+}
+
+priv fn empty_text() -> Text {
+    Text { active: 0, x: 0.0, y: 0.0, t: 0.0, dur: 0.0, kind: 0, value: 0.0, size: 1.0 }
+}
+
+priv fn empty_delayed() -> Delayed {
+    Delayed { active: 0, kind: 0, x: 0.0, y: 0.0, r: 0.0, t: 0.0, dur: 0.0, dmg: 0.0, poise: 0.0, a: 0.0, b: 0.0, c: 0.0, target: 0 }
+}
+
+priv fn empty_boss() -> Boss {
+    Boss {
+        present: 0, x: 320.0, y: 190.0, r: 23.0, hp: 1.0, max_hp: 1.0, phase: 0,
+        state: BS_IDLE, state_t: 0.0, state_dur: 0.0, move_id: 0, poise: 220.0, poise_max: 220.0,
+        break_t: 0.0, aim_x: 1.0, aim_y: 0.0, face: 1.0, invuln: 0.0, fly_z: 0.0,
+        hit_flash: 0.0, stun_t: 0.0, dash_from_x: 0.0, dash_from_y: 0.0, dash_to_x: 0.0, dash_to_y: 0.0,
+        counter_stance: 0, stance_t: 0.0, move_age: 0.0,
+        kind: 0, cycle: 0, last_move: 0, cooldown: 0.0, move_stage: 0, stage_t: 0.0,
+        target_x: 320.0, target_y: 190.0, dash_dir_x: 1.0, dash_dir_y: 0.0, dash_len: 0.0,
+        dash_hit: 0, poise_idle_t: 0.0, break_dur: 0.0, death_t: 0.0, stance_cd: 0.0,
+        move_serial: 0, lock_x: 0.0, lock_y: 0.0, lock_ax: 1.0, lock_ay: 0.0, lock_a: 0.0, lock_b: 0.0,
+        sub_count: 0, counter_pending: 0, drift_t: 0.0, strike_hit: 0, tell_x: 0.0, tell_y: 0.0,
+    }
+}
+
+priv fn empty_shop() -> ShopSlot {
+    ShopSlot { kind: 0, id: 0, cost: 0, sold: 0 }
+}
+
+pub fn World.new() -> World {
+    World {
+        rng: 0x9E3779B97F4A7C15, seed: 1, weapon: 0, flags: 0,
+        parry_bonus: 0.0, cast_cd_mul: 1.0, prev_held: 0, prev_pressed: 0,
+        scene: SCENE_ARENA, stage: 0, region_idx: 0, kind: 0, wave: 0, wave_count: 3,
+        stage_t: 0.0, room_t: 0.0, room_clear_t: 0.0, gate_count: 0, gate_near: -1,
+        gate_dwell: 0.0, gate_dwell_t: 0.0, run_time: 0.0, hitstop: 0.0, shake: 0.0,
+        flash: 0.0, flash_r: 0.0, flash_g: 0.0, flash_b: 0.0, zoom: 1.0, slowmo: 0.0,
+        style_score: 0.0, style_rank: 0, style_t: 0.0, gilt: 0, kills: 0, moon_bonus: 0.0,
+        draft_pref: 0, shop_count: 0, event_id: -1, last_event_id: -1, event_opt_count: 0, events: 0,
+        pending_events: 0, revive_used: 0,
+        player: empty_player(),
+        boss: empty_boss(),
+        enemies: [empty_enemy(); 32],
+        projectiles: [empty_projectile(); 64],
+        telegraphs: [empty_telegraph(); 32],
+        zones: [empty_zone(); 32],
+        delayed: [empty_delayed(); 48],
+        fxs: [empty_fx(); 48],
+        texts: [empty_text(); 24],
+        levels: [0; 48],
+        wave_delay: 0.0, wave_started: 0, cleared: 0, clear_settled: 0, stage_done: 0, hazard_t: 0.0,
+        boss_dead_done: 0, post_clear_t: 0.0, death_scene_t: 0.0,
+        gate_types: [0, 0, 0], gate_x: [0.0, 0.0, 0.0], gate_y: [0.0, 0.0, 0.0], gate_r: 44.0,
+        gate_picked_this: 0, gate_armed: 0,
+        draft_ids: [0, 0, 0], draft_rank: [0, 0, 0], draft_count: 0, draft_chain: 0,
+        shop: [empty_shop(); 3], shop_n: 0, event_done: 0,
+        tick_count: 0,
+    }
+}

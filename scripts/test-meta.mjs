@@ -561,7 +561,16 @@ assert.ok(!panel.classList.contains("is-open"));
 assert.ok(!body.classList.contains("hangar-open"));
 assert.equal(toggleBtn.attributes["aria-expanded"], "false");
 
+// LD-069 regression: app.js calls collectFragment on every landmark/structure
+// discovery; the DOM wrapper and headless fallback must both expose it.
+assert.equal(typeof hud.collectFragment, "function");
+const fieldNote = hud.collectFragment("note:test-landmark");
+assert.equal(fieldNote.lumen, AWARDS.fragment);
+assert.equal(hud.collectFragment("note:test-landmark"), null, "a field note pays once");
+hud.update(5);
+
 // Toast lifetime is driven by update(dt), not wall-clock timers.
+hud.showToast("Test", "lifetime");
 assert.ok(toast.classList.contains("is-show"));
 hud.update(5);
 assert.ok(!toast.classList.contains("is-show"));
@@ -570,6 +579,8 @@ assert.ok(!toast.classList.contains("is-show"));
 const inert = createMetaProgression({ document: null });
 assert.equal(inert.isOpen, false);
 assert.equal(inert.open(), false);
+assert.equal(typeof inert.collectFragment, "function");
+assert.equal(inert.collectFragment("note:headless").lumen, AWARDS.fragment);
 assert.equal(inert.equipped("skin").id, "kite-classic");
 
 // A second session reads the same profile back.

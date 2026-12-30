@@ -150,7 +150,7 @@ export class SpeedLines {
     }
     this.geo.attributes.position.needsUpdate = true;
     const speedT = THREE.MathUtils.clamp((player.speed - 30) / 70, 0, 1);
-    this.mat.opacity = speedT * 0.5;
+    this.mat.opacity = speedT * (player.reduceMotion ? 0.25 : 0.5);
   }
 
   // ---------------------------------------------------- wingtip ribbons

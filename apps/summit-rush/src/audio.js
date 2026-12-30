@@ -28,6 +28,7 @@ export class Sound {
   constructor() {
     this.ctx = null;
     this.enabled = storedMute() !== true;
+    this.volume = 0.8;
     this.master = null;
     // Kept for compatibility: these point at the high wind band.
     this.windGain = null;
@@ -53,7 +54,7 @@ export class Sound {
     this.ctx = ctx;
 
     const master = ctx.createGain();
-    master.gain.value = this.enabled ? 1 : 0;
+    master.gain.value = this.enabled ? this.volume : 0;
     master.connect(ctx.destination);
     this.master = master;
 
@@ -314,11 +315,43 @@ export class Sound {
     this.#blip(660, t, 0.08, "sine", 0.05);
   }
 
+  // Pause/resume the whole audio graph (wind, pad, beat) with the game clock.
+  pause() {
+    if (!this.ctx) return;
+    if (this.beatTimer) {
+      clearInterval(this.beatTimer);
+      this.beatTimer = null;
+    }
+    try {
+      this.ctx.suspend?.();
+    } catch {}
+  }
+
+  resume() {
+    if (!this.ctx) return;
+    try {
+      this.ctx.resume?.();
+    } catch {}
+    if (!this.beatTimer && this.beatBus) {
+      this._nextBeatAt = this.ctx.currentTime + 0.2;
+      this.beatTimer = setInterval(() => this.#scheduleBeat(), 60);
+    }
+  }
+
+  setVolume(v) {
+    const n = Number(v);
+    this.volume = Math.max(0, Math.min(1, Number.isFinite(n) ? n : 0.8));
+    if (this.ctx && this.master) {
+      this.master.gain.setTargetAtTime(this.enabled ? this.volume : 0, this.ctx.currentTime, 0.05);
+    }
+    return this.volume;
+  }
+
   setEnabled(on) {
     this.enabled = !!on;
     storeMute(!this.enabled);
     if (this.ctx && this.master) {
-      this.master.gain.setTargetAtTime(this.enabled ? 1 : 0, this.ctx.currentTime, 0.05);
+      this.master.gain.setTargetAtTime(this.enabled ? this.volume : 0, this.ctx.currentTime, 0.05);
     }
     return this.enabled;
   }

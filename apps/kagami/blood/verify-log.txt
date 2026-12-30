@@ -1,0 +1,58 @@
+KAGAMI 9.0 Blood core verification log (round-2 balance / flow pass)
+date: 2026-12-28
+wasm: apps/kagami/kagami.wasm (180453 bytes)
+
+=== build.sh (blood test / check / lint / build) ===
+ok listed=0 picked=16 executed=0 passed=16 failed=0 skipped=0 refused=0 cached=16
+ok: check
+ok: 0 lint findings
+ok: built kagami -> ../kagami.wasm
+
+=== wasm exports / imports ===
+imports: []
+exports: memory:memory, __wasm_call_ctors:function, blood_alloc:function, blood_free:function, __blood_last_trap_ptr:function, k_action:function, k_begin_run:function, k_debug:function, k_init:function, k_resume_run:function, k_root:function, k_set_passive:function, k_set_slot:function, k_tick:function, k_version:function
+k_root=0x4b414741 k_version=900
+
+=== Node end-to-end verification (/tmp/kagami-blood-verify.mjs, not in repo) ===
+PASS zero imports — 180453 bytes
+PASS version 900 & root
+PASS k_begin_run ok
+PASS begin run stage 0 arena — scene=1 stage=0 ev=0x10000000
+PASS stage 0 gates: 3 at 128/320/512 types [0,1,5]
+PASS gate 0 pick returns ok
+PASS draft opens after gate 0 — scene=4 draftCount=3
+PASS draft pick returns ok
+PASS stage 1 boss Bell Widow hp 4400 poise 220
+PASS boss phase shift at <=50% — phase=0 state=4 hp=2100
+PASS boss phase 1 completes — phase=1
+PASS stage 1 boss gates: 2 at 176/464 types [0,6]
+PASS boss gate 0 opens draft
+PASS stage 2 arena starts — scene=1 stage=2
+PASS stage 2 gates: 3 types [0,2,3] at 128/320/512
+PASS gate 1 (shop) pick ok
+PASS shop opens with type-2 Mystery Boon cost 14 — [{"kind":1,"id":8,"cost":10,"sold":0},{"kind":1,"id":2,"cost":10,"sold":0},{"kind":2,"id":0,"cost":14,"sold":0}]
+PASS shop buy mystery returns ok
+PASS mystery boon deducts 14, marks sold, grants new rank-1 boon — newBoons=1 gilt=100->86
+PASS buying sold slot fails
+PASS shop leave ok
+PASS stage 3 boss Ink Crane hp 5600 poise 220
+PASS stage 3 boss gates 2 [0,6]
+PASS stage 4 arena starts — scene=1 stage=4
+PASS stage 4 gates: 3 types [6,4,5] at 128/320/512
+PASS event gate opens event with id 0..2 and optCount 2 — scene=6 eventId=1 optCount=2
+PASS stage 5 boss Mirror Thief hp 7200 poise 220
+PASS stage 5 boss death reaches ENDING with RUN_END — scene=8 ev=0x8408001
+PASS k_resume_run stage 1 flags 0 ok
+PASS resume stage 1 boss hp 4400, poise 220, gilt/moon restored — scene=2 stage=1 hp=4400 gilt=20 moon=3.5
+PASS k_resume_run stage 1 Moonfall flags=4 ok
+PASS Moonfall stage 1 boss hp 5500 (4400×1.25) — hp=5500/5500
+PASS k_resume_run stage 3 Moonfall ok
+PASS Moonfall stage 3 boss hp 7000 (5600×1.25) — stage=3 hp=7000
+PASS k_resume_run stage 5 Moonfall ok
+PASS Moonfall stage 5 boss hp 9000 (7200×1.25) — stage=5 hp=9000
+PASS Moonfall arena enemy hp scaling (×1.25)
+PASS Moonfall shrine W1 enemy hp includes 25 (sumi 20×1.25) — [23,25,25,23,23,43]
+PASS k_set_slot / k_set_passive ok
+PASS resume slots/passives applied — slot0=3 lv=2 passive17=1
+
+ALL CHECKS PASSED

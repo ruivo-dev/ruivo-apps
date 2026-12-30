@@ -15,7 +15,7 @@ export class Pen {
     this.canvas = document.createElement('canvas');
     this.canvas.width = w;
     this.canvas.height = h;
-    this.g = this.canvas.getContext('2d');
+    this.g = this.canvas.getContext('2d', { willReadFrequently: true });
     this.g.imageSmoothingEnabled = false;
   }
 
@@ -192,7 +192,7 @@ export function hexRgb(hex) {
 export function makeTint(canvas, color) {
   const c = document.createElement('canvas');
   c.width = canvas.width; c.height = canvas.height;
-  const g = c.getContext('2d');
+  const g = c.getContext('2d', { willReadFrequently: true });
   g.imageSmoothingEnabled = false;
   g.drawImage(canvas, 0, 0);
   g.globalCompositeOperation = 'source-in';
@@ -1309,11 +1309,85 @@ function sakuraBough(p, rng, x0, y0, x1, y1, s = 1) {
   }
 }
 
-export const FLOOR = { x0: 58, x1: 582, y0: 216, y1: 340 };
+// 6.8: full-bleed plates, but actors only walk where the painted floor is.
+export const FLOOR_MAX = { x0: 24, x1: 616, y0: 56, y1: 340 };
+export const FLOOR = { ...FLOOR_MAX };
+// Per-stage walkable floor shapes (rects [x0,x1,y0,y1] or ellipse [cx,cy,rx,ry]).
+// Overlaps are deliberately deep (>= 30 logical px) so walking across a
+// sub-floor seam never hits an invisible wall once actor radius padding is
+// subtracted from both sides.
+export const STAGE_FLOORS = {
+  shrine: { rects: [[54, 586, 150, 334], [122, 518, 86, 182]] },
+  shrineBoss: { ellipse: [320, 198, 240, 138] },
+  bamboo: { rects: [[54, 586, 110, 334], [118, 522, 84, 142]] },
+  bambooBoss: { ellipse: [320, 206, 236, 124] },
+  sanctum: { rects: [[104, 536, 138, 316], [128, 512, 94, 176], [166, 474, 280, 332]] },
+  sanctumBoss: { ellipse: [320, 214, 246, 128] },
+};
+export function setStageFloor(bgId) {
+  const def = STAGE_FLOORS[bgId];
+  if (!def) { Object.assign(FLOOR, FLOOR_MAX); return; }
+  if (def.ellipse) {
+    const [cx, cy, rx, ry] = def.ellipse;
+    Object.assign(FLOOR, { x0: Math.round(cx - rx), x1: Math.round(cx + rx), y0: Math.round(cy - ry), y1: Math.round(cy + ry) });
+  } else {
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (const [a, b, c, d] of def.rects) { x0 = Math.min(x0, a); x1 = Math.max(x1, b); y0 = Math.min(y0, c); y1 = Math.max(y1, d); }
+    Object.assign(FLOOR, { x0, x1, y0, y1 });
+  }
+}
+function inRect(r, x, y, pad) {
+  return x >= r[0] + pad && x <= r[1] - pad && y >= r[2] + pad && y <= r[3] - pad;
+}
+export function inStageFloor(bgId, x, y, r = 0) {
+  const def = STAGE_FLOORS[bgId];
+  if (!def) return x >= FLOOR_MAX.x0 + r && x <= FLOOR_MAX.x1 - r && y >= FLOOR_MAX.y0 + r && y <= FLOOR_MAX.y1 - r;
+  if (def.ellipse) {
+    const [cx, cy, rx, ry] = def.ellipse;
+    const ax = Math.max(1, rx - r), ay = Math.max(1, ry - r);
+    return ((x - cx) / ax) ** 2 + ((y - cy) / ay) ** 2 <= 1;
+  }
+  return def.rects.some((rc) => inRect(rc, x, y, r));
+}
+export function clampToStageFloor(bgId, x, y, r = 0) {
+  const def = STAGE_FLOORS[bgId];
+  if (!def) return { x: Math.max(FLOOR_MAX.x0 + r, Math.min(FLOOR_MAX.x1 - r, x)), y: Math.max(FLOOR_MAX.y0 + r, Math.min(FLOOR_MAX.y1 - r, y)) };
+  if (def.ellipse) {
+    const [cx, cy, rx, ry] = def.ellipse;
+    const ax = Math.max(1, rx - r), ay = Math.max(1, ry - r);
+    const dx = x - cx, dy = y - cy;
+    const d = Math.hypot(dx / ax, dy / ay);
+    if (d <= 1) return { x, y };
+    return { x: cx + dx / d, y: cy + dy / d };
+  }
+  if (def.rects.some((rc) => inRect(rc, x, y, r))) return { x, y };
+  let best = null, bd = 1e18;
+  for (const rc of def.rects) {
+    const nx = Math.max(rc[0] + r, Math.min(rc[1] - r, x));
+    const ny = Math.max(rc[2] + r, Math.min(rc[3] - r, y));
+    const d = (nx - x) ** 2 + (ny - y) ** 2;
+    if (d < bd) { bd = d; best = { x: nx, y: ny }; }
+  }
+  return best || { x, y };
+}
+
+// Generated painted backgrounds live as 640x360 PNGs under assets/ and are
+// registered by main.js once decoded. Missing/failed assets fall through to
+// the deterministic Pen bakes below, so the game never depends on the network.
+const generatedBgs = new Map();
+
+export function registerGeneratedBackground(id, img) {
+  if (img && img.width > 0) generatedBgs.set(id, img);
+}
+
+export function hasGeneratedBackground(id) {
+  return generatedBgs.has(id);
+}
 
 const bgCache = new Map();
 
 export function getBackground(id) {
+  if (generatedBgs.has(id)) return generatedBgs.get(id);
   if (bgCache.has(id)) return bgCache.get(id);
   const p = new Pen(W, H);
   if (id === 'title') paintTitle(p);

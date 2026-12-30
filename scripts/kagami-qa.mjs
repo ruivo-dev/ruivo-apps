@@ -1,7 +1,7 @@
-// KAGAMI 4.0 QA: deterministic headless run of the remake.
-// Usage: node scripts/kagami-qa.mjs
-// Serves apps/kagami on a local port, drives the game through window.__step,
-// checks the core feel/flow contracts and saves review screenshots to qa-shots/.
+// KAGAMI 9.0 QA: deterministic headless run of the Blood-core game.
+// Usage: node scripts/kagami-qa.mjs   (PLAYWRIGHT_CORE optional)
+// Serves apps/kagami, drives window.__step through a full run, checks
+// contracts and saves review screenshots to qa-shots/kagami-9.0-*.png.
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -10,17 +10,24 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { chromium } = require('/Users/ruivo/Projects/lumen-harness/node_modules/playwright-core');
+function loadPlaywright() {
+  const candidates = [
+    process.env.PLAYWRIGHT_CORE, 'playwright-core',
+    path.join(process.env.HOME || '', 'Projects/lumen-harness/node_modules/playwright-core'),
+  ].filter(Boolean);
+  for (const c of candidates) { try { return require(c); } catch { /* next */ } }
+  throw new Error('playwright-core not found; set PLAYWRIGHT_CORE');
+}
+const { chromium } = loadPlaywright();
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const APP = path.join(ROOT, 'apps', 'kagami');
 const SHOTS = path.join(ROOT, 'qa-shots');
 fs.mkdirSync(SHOTS, { recursive: true });
-const PORT = 8910;
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.md': 'text/plain' };
-
+const PORT = 8932;
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.wasm': 'application/wasm', '.m4a': 'audio/mp4', '.wav': 'audio/wav', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent((req.url || '/').split('?')[0]);
-  let file = path.join(APP, url);
+  let file = path.join(APP, url === '/' ? 'index.html' : url);
   if (!file.startsWith(APP)) { res.writeHead(403); res.end(); return; }
   if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
   if (!fs.existsSync(file)) { res.writeHead(404); res.end('not found'); return; }
@@ -29,340 +36,657 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
 
-const browser = await chromium.launch({
-  executablePath: `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell`,
-  headless: true,
-});
-const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+function findChrome() {
+  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
+  const home = process.env.HOME || '';
+  for (const c of [
+    path.join(home, 'Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'),
+    path.join(home, '.cache/ms-playwright/chromium_headless_shell-1259/chrome-headless-shell-linux-arm64/chrome-headless-shell'),
+  ]) if (fs.existsSync(c)) return c;
+  return undefined;
+}
+const browser = await chromium.launch({ executablePath: findChrome(), headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
+const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+const page = await context.newPage();
 const errors = [];
-page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
-page.on('pageerror', (e) => errors.push('pageerror: ' + ((e && e.message) || String(e))));
+const warnings = [];
+const hookLogs = (p, tag) => {
+  p.on('console', (m) => { if (m.type() === 'error') errors.push(tag + ' console: ' + m.text()); else if (m.type() === 'warning') warnings.push(tag + ' warn: ' + m.text()); });
+  p.on('pageerror', (e) => errors.push(tag + ' pageerror: ' + ((e && e.message) || e)));
+};
+hookLogs(page, 'main');
 
 const results = [];
-const assert = (name, cond, detail = '') => { results.push({ name, ok: Boolean(cond), detail: detail || '' }); };
-const E = (fn, arg) => page.evaluate(fn, arg);
-const shot = async (name) => {
-  const file = path.join(SHOTS, `kagami4-${name}.png`);
-  await page.screenshot({ path: file });
-  return file;
-};
-const boot = async () => {
-  await page.goto(`http://127.0.0.1:${PORT}/index.html?step`, { waitUntil: 'load' });
-  await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
-};
-
-try {
-  await boot();
-  await E(() => { localStorage.clear(); });
-
-  // 1. Title
-  let s = await E(() => ({ scene: __game.scene, items: __game.titleItems.map((i) => i.id), w: document.querySelector('canvas').width, h: document.querySelector('canvas').height }));
-  assert('title boots', s.scene === 'title' && s.w === 640 && s.h === 360, JSON.stringify(s));
-  assert('title menu is New Game + Settings', s.items.join(',') === 'new,settings', s.items.join(','));
-  await shot('title');
-
-  // 2. New game -> cold open (7 lines? content: 4 lines) via real input
-  await E(() => {
-    const g = __game.game;
-    __game.press('confirm'); __step(2);
-    // Finish typing the first line so the capture reads clearly.
-    __step(38);
-  });
-  s = await E(() => ({ scene: __game.scene, dlg: __game.game.dialogue && __game.game.dialogue.id, lines: __game.game.dialogue && __game.game.dialogue.lines.length }));
-  assert('new game opens cold_open', s.scene === 'dialogue' && s.dlg === 'cold_open' && s.lines === 4, JSON.stringify(s));
-  await shot('cold-open');
-  s = await E(() => {
-    const g = __game.game;
-    let guard = 0;
-    while (g.scene === 'dialogue' && guard++ < 30) { __game.press('confirm'); __step(4); }
-    __step(80);
-    return {
-      scene: g.scene, stage: g.stageIndex, kind: g.kind, room: g.roomId,
-      enemies: g.enemies.filter((e) => !e.dead).length,
-      p: g.player && { hp: g.player.hp, x: Math.round(g.player.x), y: Math.round(g.player.y) },
-    };
-  });
-  assert('cold open advances into first arena', s.scene === 'play' && s.stage === 0 && s.kind === 'arena' && s.enemies >= 4, JSON.stringify(s));
-  await E(() => { __step(30); });
-  await shot('arena-shrine');
-
-  // 3. Isolated mechanics (waves silenced so inputs are measured clean)
-  const mech = await E(() => {
-    const g = __game.game;
-    __game.startStage(0); __step(2);
-    g.waves = []; g.enemies.length = 0; g.waveIndex = 0; g.awaitingClear = false; g.clearedT = 0; __step(2);
-    const p = g.player; const out = {};
-    const x0 = p.x; __game.hold('right', true); __step(20); out.moveDx = +(p.x - x0).toFixed(1); __game.release(); __step(8);
-    const d0 = p.dashCharges; __game.press('dash'); __step(3); out.dash = { state: p.state, charges: p.dashCharges, before: d0 }; __step(20);
-    const names = [];
-    for (let k = 0; k < 3; k++) {
-      __game.press('light');
-      for (let j = 0; j < 14; j++) { __step(1); const n = p.atk && p.atk.def.name; if (n && names[names.length - 1] !== n) names.push(n); }
-    }
-    out.chain = names.slice(); for (let j = 0; j < 24; j++) __step(1);
-    __game.hold('heavy', true); __step(16); __game.release(); __step(3);
-    out.cleave = p.state === 'attack' && p.atk && p.atk.def.name === 'cleave'; __step(45);
-    const f0 = p.form; __game.press('flip'); __step(3); out.flip = [f0, p.form]; __step(30);
-    __game.press('dash'); __step(2); __game.press('light'); __step(6);
-    let dashAtk = false;
-    for (let j = 0; j < 14; j++) { __step(1); if (p.atk && p.atk.def.name === 'dashatk') dashAtk = true; }
-    out.dashAtk = dashAtk; __step(30);
-    p.bloom = 100; __game.press('bloom'); __step(2); out.bloom = { t: +p.bloomT.toFixed(2), b: p.bloom }; __step(24);
-    // Parry a live Ink Rat attack: press guard late in its wind-up.
-    const ex = Math.max(80, Math.min(560, p.x - 44));
-    const e = __game.debug.spawnEnemy('sumi', ex, p.y); e.rise = 0; e.state = 'chase'; e.cd = 0.01;
-    let pressed = false;
-    for (let i = 0; i < 120; i++) {
-      if (e.state === 'windup' && e.t >= e.def.atk.windup - 0.06) { __game.press('parry'); pressed = true; __step(4); break; }
-      __step(1);
-    }
-    out.parry = { pressed, hp: p.hp, bloom: Math.round(p.bloom), eState: e.state, stagger: +(e.staggerT || 0).toFixed(2), pState: p.state };
-    return out;
-  });
-  assert('movement is responsive', mech.moveDx > 45, `dx=${mech.moveDx}px in 20 frames`);
-  assert('dash spends a charge and dashes', mech.dash.state === 'dash' && mech.dash.charges === mech.dash.before - 1, JSON.stringify(mech.dash));
-  assert('light chain flows 1 -> 2 -> 3', JSON.stringify(mech.chain) === JSON.stringify(['light1', 'light2', 'light3']), JSON.stringify(mech.chain));
-  assert('charged heavy releases cleave', mech.cleave === true, String(mech.cleave));
-  assert('flip swaps form', mech.flip[0] === 'sakura' && mech.flip[1] === 'ink', JSON.stringify(mech.flip));
-  assert('dash-cancel into dash attack works', mech.dashAtk === true, String(mech.dashAtk));
-  assert('bloom activates at full gauge', mech.bloom.t > 5 && mech.bloom.b === 0, JSON.stringify(mech.bloom));
-  assert('perfect parry negates damage, staggers and charges bloom', mech.parry.pressed && mech.parry.hp === 8 && mech.parry.eState === 'stagger' && mech.parry.bloom >= 20, JSON.stringify(mech.parry));
-
-  // 3b. 4.1 feel contracts: auto-aim, riposte, juggle, frame strips + dissolve
-  const feel = await E(async () => {
-    const g = __game.game;
-    const reset = () => {
-      __game.startStage(0); __step(2);
-      g.waves = []; g.enemies.length = 0; g.waveIndex = 0; g.awaitingClear = false; g.clearedT = 0; g.telegraphs.length = 0; g.texts.length = 0;
-      const p = g.player;
-      p.x = 320; p.y = 300; p.vx = 0; p.vy = 0; p.state = 'idle'; p.stateT = 0; p.hurtT = 0;
-      p.buf = { light: 0, heavy: 0, dash: 0, skill: 0 };
-      p.comboT = 0; p.combo = 0; p.inv = 99; p.face = 1; p.aimX = 1; p.aimY = 0; p.riposteT = 0; p.parrySuccessT = 0;
-      return p;
-    };
-    const dummy = (x, y) => {
-      const e = __game.debug.spawnEnemy('oni', x, y);
-      e.rise = 0; e.state = 'idle'; e.cd = 999; e.hp = 200; e.maxHp = 200; e.poise = 99; e.maxPoise = 99;
-      return e;
-    };
-    const out = {};
-
-    // Baseline light damage facing right.
-    let p = reset(); let e = dummy(358, 306);
-    __game.press('light'); __step(22);
-    out.baseDmg = 200 - e.hp;
-
-    // Auto-aim: player faces left; target sits to the right at an angle.
-    p = reset(); p.face = -1; p.aimX = -1; p.aimY = 0;
-    e = dummy(352, 336);
-    __game.press('light'); __step(3);
-    out.aim = { face: p.face, ax: +p.aimX.toFixed(2), ay: +p.aimY.toFixed(2) };
-    __step(20);
-    out.autoDmg = 200 - e.hp;
-
-    // Parry -> riposte.
-    p = reset(); p.inv = 0;
-    const s = __game.debug.spawnEnemy('sumi', 364, 300); s.rise = 0; s.state = 'chase'; s.cd = 0.01;
-    let parried = false;
-    for (let i = 0; i < 160; i++) {
-      if (s.state === 'windup' && s.t >= s.def.atk.windup - 0.06) { __game.press('parry'); __step(4); parried = true; break; }
-      __step(1);
-    }
-    out.parried = parried && p.riposteT > 0;
-    g.enemies.length = 0;
-    p.x = 320; p.y = 300; p.face = 1; p.aimX = 1; p.aimY = 0;
-    e = dummy(358, 306);
-    __game.press('light'); __step(24);
-    out.ripDmg = 200 - e.hp;
-    out.ripLabel = g.texts.some((t) => t.text === 'RIPOSTE');
-
-    // Juggle: airborne foe takes the bonus.
-    p = reset();
-    e = dummy(358, 306); e.z = 300; e.vz = 0;
-    __game.press('light'); __step(22);
-    out.juggleDmg = 200 - e.hp;
-
-    // Frame strips + dissolve.
-    const m = await import('./js/sprites.js?qa=1');
-    const sp = m.getSprites();
-    const count = (grp, k) => (sp.anim[grp] && sp.anim[grp][k] ? sp.anim[grp][k].length : 0);
-    out.strips = {
-      hinaIdle: count('hina_sakura', 'idle'), hinaAtk: count('hina_sakura', 'atk1'), hinaRun: count('hina_sakura', 'run'),
-      oniIdle: count('oni', 'idle'), widow: count('bell_widow', 'idle'), widowRage: count('bell_widow_rage', 'windup'), crane: count('ink_crane', 'fly'),
-      groups: Object.keys(sp.anim).length,
-    };
-    out.dissolve = m.getDissolve(sp.anim.oni.idle[0]).length;
-    return out;
-  });
-  assert('standing light auto-aims toward an off-axis foe', feel.aim.face === 1 && feel.aim.ax > 0.2 && feel.autoDmg === feel.baseDmg && feel.autoDmg > 0, JSON.stringify(feel));
-  assert('riposte after parry deals 1.75x and calls RIPOSTE', feel.parried && feel.ripDmg === Math.round(feel.baseDmg * 1.75) && feel.ripLabel, JSON.stringify({ parried: feel.parried, base: feel.baseDmg, rip: feel.ripDmg, label: feel.ripLabel }));
-  assert('airborne foes take juggle bonus damage', feel.juggleDmg > feel.baseDmg && feel.juggleDmg === Math.round(feel.baseDmg * 1.12), JSON.stringify({ base: feel.baseDmg, juggle: feel.juggleDmg }));
-  assert('actors ship multi-frame baked strips and a 5-step dissolve', feel.strips.hinaIdle >= 6 && feel.strips.hinaAtk >= 3 && feel.strips.hinaRun >= 6 && feel.strips.oniIdle >= 3 && feel.strips.widow >= 4 && feel.strips.widowRage >= 3 && feel.strips.crane >= 5 && feel.strips.groups >= 12 && feel.dissolve === 5, JSON.stringify({ strips: feel.strips, dissolve: feel.dissolve }));
-
-  // 4. Arena clear -> draft -> pick -> boss stage
-  s = await E(() => {
-    const g = __game.game;
-    __game.startStage(0); __step(3);
-    for (let i = 0; i < 700 && g.scene === 'play'; i++) {
-      for (const e of g.enemies) if (!e.dead) __game.debug.damageEnemy(e, 99, { heavy: true, poise: 0, dirX: 1 });
-      __step(1);
-    }
-    return { scene: g.scene, draft: g.draft && g.draft.choices.map((c) => c.id), stage: g.stageIndex };
-  });
-  assert('clearing the arena opens a 3-card skill draft', s.scene === 'draft' && s.draft && s.draft.length === 3, JSON.stringify(s));
-  await shot('draft');
-  s = await E(() => {
-    const g = __game.game;
-    const picked = g.draft.choices[0].id;
-    __game.press('skill1'); __step(3);
-    return { picked, scene: g.scene, stage: g.stageIndex, kind: g.kind, boss: g.boss && g.boss.bossId, skills: [...g.progress.skills], lv: { ...g.progress.lv } };
-  });
-  assert('picking a card starts the Bell Widow boss', s.scene === 'play' && s.stage === 1 && s.kind === 'boss' && s.boss === 'bell_widow' && (s.skills.includes(s.picked) || s.lv[s.picked] > 0), JSON.stringify(s));
-  await E(() => { __step(90); });
-  await shot('boss-bell-widow');
-
-  // 5. Boss phase transition, death and reward draft
-  s = await E(() => {
-    const g = __game.game; const b = g.boss;
-    let guard = 0;
-    while (b.invuln > 0 && guard++ < 120) __step(1);
-    __game.debug.damageBoss(b, Math.ceil(b.maxHp * 0.55), { unblockable: true, heavy: true });
-    __step(20);
-    const mid = { state: b.state, phase: b.phase };
-    guard = 0;
-    while ((b.invuln > 0 || b.state === 'transition') && guard++ < 400) __step(1);
-    const after = { state: b.state, phase: b.phase, hp: Math.round(b.hp) };
-    __game.debug.damageBoss(b, 99999, { unblockable: true, heavy: true });
-    for (let i = 0; i < 320 && g.scene === 'play'; i++) __step(1);
-    return { mid, after, dead: b.dead, scene: g.scene, draft: g.draft && g.draft.choices.map((c) => c.id) };
-  });
-  assert('boss enters a telegraphed phase 2 transition', s.mid.state === 'transition' && s.after.phase === 1 && s.after.state === 'idle', JSON.stringify({ mid: s.mid, after: s.after }));
-  assert('boss defeat returns to a reward draft', s.dead && s.scene === 'draft' && s.draft && s.draft.length === 3, JSON.stringify({ dead: s.dead, scene: s.scene, draft: s.draft }));
-  s = await E(() => {
-    const g = __game.game; __game.press('skill1'); __step(3);
-    return { scene: g.scene, stage: g.stageIndex, kind: g.kind, region: g.region.id, skills: [...g.progress.skills], lv: { ...g.progress.lv } };
-  });
-  assert('draft advances to the Bamboo Sea arena', s.scene === 'play' && s.stage === 2 && s.kind === 'arena' && s.region === 'bamboo' && (s.skills.length > 0 || Object.keys(s.lv).length > 0), JSON.stringify(s));
-
-  // 6. Death -> dead overlay -> retry keeps skills and refills petals
-  s = await E(() => {
-    const g = __game.game;
-    __step(60);
-    const before = { stage: g.progress.stage, skills: [...g.progress.skills], lv: { ...g.progress.lv }, hp: g.player.hp };
-    g.player.hp = 1;
-    const e = __game.debug.spawnEnemy('oni', Math.max(90, Math.min(540, g.player.x - 80)), g.player.y); e.rise = 0; e.state = 'chase'; e.cd = 0.01;
-    let guard = 0;
-    while (!g.player.dead && guard++ < 700) __step(1);
-    for (let i = 0; i < 90 && g.overlay !== 'dead'; i++) __step(1);
-    const overlay = g.overlay;
-    __game.press('confirm'); __step(4);
-    return { before, overlay, after: { scene: g.scene, overlay: g.overlay, hp: g.player && g.player.hp, stage: g.stageIndex, skills: [...g.progress.skills], lv: { ...g.progress.lv } } };
-  });
-  assert('death shows the retry card', s.overlay === 'dead', JSON.stringify({ overlay: s.overlay }));
-  assert('retry restarts the same fight with skills kept and full petals', s.after.scene === 'play' && s.after.overlay === null && s.after.hp === 8 && s.after.stage === s.before.stage && JSON.stringify(s.after.skills) === JSON.stringify(s.before.skills), JSON.stringify(s));
-
-  // 7. Reload -> Continue resumes the saved stage with build intact
-  await page.reload({ waitUntil: 'load' });
-  await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
-  s = await E(() => {
-    const g = __game.game; const items = g.titleItems.map((i) => i.id);
-    __game.press('confirm'); __step(3);
-    return { items, scene: g.scene, stage: g.stageIndex, skillCount: g.progress.skills.length, lvCount: Object.keys(g.progress.lv).length, savedStage: g.save && g.save.stage };
-  });
-  assert('reload offers Continue and resumes the saved stage', s.items[0] === 'continue' && s.scene === 'play' && s.stage === 2 && s.skillCount + s.lvCount > 0, JSON.stringify(s));
-  await E(() => { __step(50); });
-
-  // 8. Dialogue budget: exactly two conversation trees
-  const dlg = await E(async () => { const m = await import('./js/content.js?qa=1'); return { keys: Object.keys(m.DIALOGUE), regions: m.REGIONS.length, skills: Object.keys(m.SKILLS).length, bosses: Object.keys(m.BOSSES).length }; });
-  assert('story budget is exactly two conversations', dlg.keys.length === 2 && dlg.keys.includes('cold_open') && dlg.keys.includes('thief'), JSON.stringify(dlg.keys));
-  assert('content scope: 3 regions, 3 bosses, 12 skills', dlg.regions === 3 && dlg.bosses === 3 && dlg.skills === 12, JSON.stringify(dlg));
-
-  // 9. Final boss -> ending -> title
-  s = await E(() => {
-    const g = __game.game;
-    __game.startStage(5); if (g.dialogue) { g.finishDialogue(); __step(2); }
-    __step(60);
-    const before = { stage: g.stageIndex, boss: g.boss && g.boss.bossId };
-    return before;
-  });
-  assert('stage 6 is the Mirror Thief boss', s.stage === 5 && s.boss === 'mirror_thief', JSON.stringify(s));
-  await shot('boss-mirror-thief');
-  s = await E(() => {
-    const g = __game.game; const b = g.boss;
-    g.player.inv = 999; // isolate flow from a stationary test dummy
-    let guard = 0;
-    while (b.invuln > 0 && guard++ < 120) __step(1);
-    const r1 = __game.debug.damageBoss(b, Math.ceil(b.maxHp * 0.55), { unblockable: true, heavy: true });
-    guard = 0;
-    while ((b.invuln > 0 || b.state === 'transition') && guard++ < 400) __step(1);
-    const r2 = __game.debug.damageBoss(b, 99999, { unblockable: true, heavy: true });
-    for (let i = 0; i < 380 && g.scene === 'play'; i++) __step(1);
-    if (g.scene === 'ending') __step(120);
-    return { r1, r2, dead: b.dead, scene: g.scene, endingT: +g.endingT.toFixed(2), save: g.save };
-  });
-  assert('final boss defeat reaches the ending', s.scene === 'ending' && s.save === null, JSON.stringify(s));
-  await shot('ending');
-  s = await E(() => {
-    const g = __game.game; __step(60);
-    __game.press('confirm'); __step(3);
-    return { scene: g.scene, items: g.titleItems.map((i) => i.id), save: Boolean(g.save) };
-  });
-  assert('ending returns to a clean title', s.scene === 'title' && s.items.join(',') === 'new,settings' && !s.save, JSON.stringify(s));
-
-  // 10. Clean review shots for every region and boss (direct stage setup, banner cleared)
-  await E(() => { __game.newGame(); __game.game.finishDialogue(); });
-  const cleanStage = (stage, kind) => E(({ stage, kind }) => {
-    __game.startStage(stage);
-    if (__game.game.dialogue) { __game.game.finishDialogue(); __step(2); }
-    __step(kind === 'boss' ? 40 : 84);
-    const g = __game.game;
-    g.stageIntro = 0; g.tutorialT = 0;
-    g.telegraphs.length = 0; g.projectiles.length = 0; g.zones.length = 0; g.rings.length = 0;
-    if (kind === 'boss' && g.boss) {
-      const b = g.boss;
-      g.player.x = 236; g.player.y = 308; g.player.vx = 0; g.player.vy = 0;
-      b.state = 'idle'; b.t = 0; b.busy = 999; b.cd = 999; b.atk = null; b.stance = 0;
-      b.kx = 0; b.ky = 0;
-    } else {
-      g.player.x = 320; g.player.y = 308; g.player.vx = 0; g.player.vy = 0;
-      for (const e of g.enemies) { e.rise = 0; e.state = 'idle'; e.t = 0; e.cd = 999; e.vx = 0; e.vy = 0; e.kx = 0; e.ky = 0; e.z = 0; e.vz = 0; }
-    }
-    __step(3);
-  }, { stage, kind });
-  await cleanStage(0, 'arena'); await shot('arena-shrine');
-  await cleanStage(2, 'arena'); await shot('arena-bamboo');
-  await cleanStage(3, 'boss'); await shot('boss-ink-crane');
-  await cleanStage(4, 'arena'); await shot('arena-sanctum');
-  await cleanStage(1, 'boss'); await shot('boss-bell-widow');
-  await cleanStage(5, 'boss'); await shot('boss-mirror-thief');
-
-  // 11. Action shots for docs/portal (live VFX on a clean stage)
-  await cleanStage(0, 'arena');
-  await E(() => {
-    const g = __game.game;
-    for (const e of g.enemies) { e.dead = true; } g.enemies.length = 0; g.waves = []; g.waveIndex = 0;
-    const p = g.player; p.x = 300; p.y = 302; p.face = 1; p.aimX = 1; p.aimY = 0; p.inv = 99; p.state = 'idle'; p.stateT = 0; p.comboT = 0;
-    const e = __game.debug.spawnEnemy('oni', 356, 300); e.rise = 0; e.state = 'idle'; e.cd = 999; e.hp = 99; e.maxHp = 99;
-    __game.press('light'); __step(5);
-  });
-  await shot('action-light');
-  await E(() => {
-    const g = __game.game;
-    for (const e of g.enemies) { e.dead = true; } g.enemies.length = 0;
-    const p = g.player; p.x = 300; p.y = 302; p.face = 1; p.aimX = 1; p.aimY = 0; p.state = 'idle'; p.stateT = 0; p.comboT = 0; p.vx = 0; p.vy = 0;
-    const e = __game.debug.spawnEnemy('kasa', 380, 300); e.rise = 0; e.state = 'idle'; e.cd = 999; e.hp = 99; e.maxHp = 99; e.shieldDown = 5;
-    __game.hold('heavy', true); __step(16); __game.release(); __step(11);
-  });
-  await shot('action-cleave');
-
-  const failed = results.filter((r) => !r.ok);
-  const report = { ok: failed.length === 0 && errors.length === 0, passed: results.length - failed.length, total: results.length, failed, errors, shots: fs.readdirSync(SHOTS).filter((f) => f.startsWith('kagami4-')) };
-  console.log(JSON.stringify(report, null, 2));
-  if (!report.ok) process.exitCode = 1;
-} catch (e) {
-  console.log(JSON.stringify({ ok: false, error: String((e && e.stack) || e), errors, results }, null, 2));
-  process.exitCode = 1;
-} finally {
-  await browser.close().catch(() => {});
-  server.close();
+function ok(name, cond, extra = '') {
+  results.push({ name, ok: Boolean(cond) });
+  console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}${extra ? ' — ' + extra : ''}`);
+  return Boolean(cond);
 }
+async function shot(name) {
+  const p = path.join(SHOTS, `kagami-9.0-${name}.png`);
+  await page.locator('#view').screenshot({ path: p });
+  return p;
+}
+const shots = [];
+const snap = (fn) => page.evaluate(fn);
+
+// In-page QA toolkit (deterministic stepping, helpers).
+async function installQa() {
+  await page.evaluate(() => {
+    const qa = {
+      tap(a, n = 1) { window.__game.press(a); return window.__step(n); },
+      step(n = 1) { return window.__step(n); },
+      clearHeld() { window.__game.release(); },
+      until(cond, max = 800) { for (let i = 0; i < max; i++) { const s = window.__step(1); if (cond(s, i)) return { ok: true, steps: i + 1, s }; } return { ok: false, steps: max, s: window.__snap() }; },
+      clearRoom(maxIter = 40) {
+        window.__game.release(); window.__step(40); window.__game.debug.coreDebug(1, 0, 0);
+        for (let i = 0; i < maxIter; i++) {
+          const r = qa.until((s) => s.runScene === 3 || s.runScene === 7 || s.runScene === 8 || s.scene === 'ending', 90);
+          if (r.ok) return r.s;
+          window.__game.debug.coreDebug(1, 0, 0);
+        }
+        return window.__snap();
+      },
+      waitScenes(condStr, max = 400) {
+        const cond = new Function('s', 'return ' + condStr + ';');
+        return qa.until(cond, max);
+      },
+    };
+    window.__qa = qa;
+    window.__ERR = [];
+    window.addEventListener('error', (e) => window.__ERR.push(String(e.message || e)));
+  });
+}
+async function bootPage(p, query = '?step') {
+  await p.goto(`http://127.0.0.1:${PORT}/index.html${query}`, { waitUntil: 'load' });
+  await p.waitForFunction(() => window.__KAGAMI_READY || window.__KAGAMI_FAILED, null, { timeout: 25000 }).catch(() => {});
+}
+
+let flowError = null;
+try {
+  await bootPage(page);
+  await installQa();
+
+  // ---------------------------------------------------------------- boot / title
+  const boot = await snap(() => ({ ready: Boolean(window.__KAGAMI_READY), failed: Boolean(window.__KAGAMI_FAILED), version: window.__CORE_VERSION, bytes: window.__CORE_BYTES, artApplied: window.__ART_APPLIED, scene: window.__game && window.__game.scene, sr: document.getElementById('sr-status').textContent, items: window.__game && window.__game.host.titleItems.map((i) => i.id) }));
+  ok('boots without failure', boot.ready && !boot.failed, JSON.stringify(boot.failed));
+  ok('Blood core version 900', boot.version === 900 && boot.bytes > 10000, `bytes=${boot.bytes}`);
+  ok('painted plates applied', boot.artApplied === true);
+  ok('title is first scene', boot.scene === 'title' && boot.items.includes('new'));
+  ok('title SR menu text', /title menu/i.test(boot.sr) && /NEW RUN/i.test(boot.sr), boot.sr.slice(0, 70));
+  shots.push(await shot('title'));
+
+  // settings: reduce motion toggle + persist
+  await page.evaluate(() => { window.__qa.tap('up', 2); });
+  const tsel = await snap(() => window.__game.host.titleItems[window.__game.host.titleCursor].id);
+  ok('title cursor moves to SETTINGS', tsel === 'settings', String(tsel));
+  await snap(() => window.__qa.tap('confirm', 2));
+  const setOpened = await snap(() => window.__game.overlay === 'settings');
+  ok('settings opens from title', setOpened);
+  await shot('settings');
+  await page.evaluate(() => { window.__qa.tap('down'); window.__qa.tap('confirm'); });
+  let st = await snap(() => ({ reduced: window.__game.settings.reduced, shake: window.__game.settings.shake }));
+  ok('reduced motion forces shake off', st.reduced === true && st.shake === false, JSON.stringify(st));
+  await page.evaluate(() => { window.__qa.tap('confirm'); });
+  st = await snap(() => ({ reduced: window.__game.settings.reduced, shake: window.__game.settings.shake, overlay: window.__game.overlay }));
+  ok('reduced motion toggles back', st.reduced === false && st.overlay === 'settings', JSON.stringify(st));
+  await page.evaluate(() => { window.__qa.tap('pause', 2); });
+  ok('settings closes back to title', await snap(() => window.__game.scene === 'title' && !window.__game.overlay));
+
+  // mirror from title (cursor is on SETTINGS -> up once = MIRROR)
+  await page.evaluate(() => { window.__qa.tap('up'); window.__qa.tap('confirm', 2); });
+  const mirrorOpen = await snap(() => window.__game.overlay === 'mirror');
+  ok('mirror opens from title', mirrorOpen);
+  await page.evaluate(() => { window.__qa.tap('pause', 2); });
+  ok('mirror closes', await snap(() => window.__game.scene === 'title' && !window.__game.overlay));
+
+  // ---------------------------------------------------------------- start a fresh run
+  await page.evaluate(() => { const h = window.__game.host; h.titleCursor = 0; window.__step(1); window.__game.press('confirm'); window.__step(2); });
+  const hubScene = await snap(() => window.__game.scene);
+  ok('title NEW RUN opens the Mirror Hall hub', hubScene === 'hub', String(hubScene));
+  await page.evaluate(() => { const h = window.__game.host; h.hub.x = 404; h.hub.y = 194; window.__step(2); window.__qa.tap('confirm', 2); });
+  const dia = await snap(() => window.__game.host.dialogue && window.__game.host.dialogue.id);
+  ok('hub descent opens cold-open dialogue', dia === 'cold_open', String(dia));
+  await shot('dialogue');
+  for (let i = 0; i < 4; i++) {
+    const still = await snap(() => Boolean(window.__game.host.dialogue));
+    if (!still) break;
+    await snap(() => window.__qa.tap('confirm', 2));
+  }
+  const dojo = await snap(() => window.__game.overlay);
+  ok('dojo tutorial follows dialogue', dojo === 'dojo', String(dojo));
+  await shot('dojo');
+  for (let i = 0; i < 5; i++) {
+    const ov = await snap(() => window.__game.overlay);
+    if (ov !== 'dojo') break;
+    await snap(() => window.__qa.tap('confirm', 2));
+  }
+  await page.evaluate(() => window.__step(70));
+  let s = await snap(() => window.__snap());
+  ok('run starts at stage 0 arena with wave', s.scene === 'run' && s.runScene === 1 && s.stage === 0 && s.enemies >= 5, `scene=${s.scene} runScene=${s.runScene} stage=${s.stage} enemies=${s.enemies}`);
+  ok('player HP 8 of 8', s.player.hp === 8 && s.player.maxHp === 8, `${s.player.hp}/${s.player.maxHp}`);
+  shots.push(await shot('arena-spawn'));
+
+  // Round 11: enemies chase with true velocity + facing, per-kind tell/strike
+  // voices fire, and the Moonrise event bit (2^30) survives the header split.
+  const hunt = await page.evaluate(() => {
+    const g = window.__game;
+    let sawTell = false, sawSwing = false, moon = false;
+    g.debug.setBloom();
+    for (let i = 0; i < 260; i++) {
+      const s = window.__step(1);
+      const ls = (g.audio && g.audio.lastSfx) || '';
+      if (/^etell_[0-6]$/.test(ls)) sawTell = true;
+      if (/^eswing_[0-6]$/.test(ls)) sawSwing = true;
+      if ((s.events & 1073741824) !== 0) moon = true;
+      if (i % 30 === 29) g.debug.setHp(8);
+      if (sawTell && sawSwing && moon && i > 50) break;
+    }
+    // Round 17: sample a few more frames for a chasing yokai facing the Keeper
+    // (the added arena ground bursts / token changes can catch the first
+    // break mid-windup, when velocity is intentionally frozen).
+    let facing = false;
+    for (let j = 0; j < 180 && !facing; j++) {
+      window.__step(1);
+      const p = g.snap.player;
+      const e = (g.snap.enemies || []).find((x) => Math.hypot(x.vx, x.vy) > 5 && Math.abs(x.x - p.x) > 10 && Math.sign(x.face) === -Math.sign(x.x - p.x));
+      if (e) facing = true;
+      if (j % 30 === 29) g.debug.setHp(8);
+    }
+    const p = g.snap.player;
+    return { sawTell, sawSwing, moon, facing, hp: p.hp };
+  });
+  ok('yokai enemies chase with true velocity and face the keeper', hunt.facing, JSON.stringify(hunt));
+  ok('yokai wind-up plays a per-kind tell voice', hunt.sawTell, JSON.stringify(hunt));
+  ok('yokai strike plays a per-kind swing voice', hunt.sawSwing, JSON.stringify(hunt));
+  ok('Moonrise event bit survives snapshot split (header 41)', hunt.moon, JSON.stringify(hunt));
+  shots.push(await shot('enemy-facing'));
+  await page.evaluate(() => window.__step(7));
+  shots.push(await shot('telegraph-matches'));
+
+  // ---------------------------------------------------------------- movement
+  const x0 = s.player.x;
+  await page.evaluate(() => { window.__game.hold('right', true); window.__step(24); window.__game.hold('right', false); });
+  s = await snap(() => window.__snap());
+  ok('player moves right', s.player.x > x0 + 20, `x ${x0} -> ${s.player.x}`);
+  await page.evaluate(() => window.__step(10));
+
+  // ---------------------------------------------------------------- light chain vs nearest enemy
+  const fight = await page.evaluate(() => {
+    const g = window.__game; const e = g.snap.enemies[0];
+    if (!e) return { ok: false, why: 'no enemy' };
+    g.debug.coreDebug(11, e.x - 44, e.y); g.debug.coreDebug(9, 0, 0);
+    const kinds = new Set(); let acc = 0; let hit = 0;
+    const startHp = e.hp;
+    // face right, then 3 light presses over the chain
+    g.hold('right', true); let r = window.__step(1); g.hold('right', false);
+    for (let i = 0; i < 60; i++) {
+      const press = (i === 2 || i === 15 || i === 30) ? 16 : 0;
+      g.press('light');
+      // __step(1) consumes taps; clear pressed between presses by not pressing on other ticks
+      if (i !== 2 && i !== 15 && i !== 30) g.input.consume('light');
+      r = window.__step(1); acc |= (r.events || 0);
+      if (r.player) kinds.add(r.player.state === 1 ? r.player.atkKind : 0);
+      if (acc & 1) hit++;
+    }
+    const snapNow = window.__snap();
+    const alive = g.snap.enemies.find((x) => x.idx === e.idx);
+    return { ok: true, kinds: [...kinds], acc, hit, startHp, endHp: alive ? alive.hp : 0, killed: !alive, hpPlayer: snapNow.player.hp };
+  });
+  ok('light chain attacks register hits', fight.ok && (fight.acc & 1) !== 0 && (fight.killed || fight.endHp < fight.startHp), JSON.stringify(fight));
+  ok('light chain switches drawings 1→2→3', fight.kinds.includes(1) && fight.kinds.includes(2) && fight.kinds.includes(3), `kinds=${fight.kinds}`);
+  shots.push(await shot('action-light'));
+  // VFX readability gate: near-white share of the frame during the nova cast
+  await page.evaluate(() => { const g = window.__game; g.release(); g.debug.beginRun(); for (let i = 0; i < 62; i++) window.__step(1); g.debug.coreDebug(11, 320, 282); g.debug.coreDebug(9, 0, 0); g.core.setSlot(0, 0, 1); window.__step(2); g.press('skill1'); for (let i = 0; i < 12; i++) window.__step(1); });
+  const novaWhite = await page.evaluate(() => { const c = document.getElementById('view'); const d = c.getContext('2d').getImageData(0, 0, 640, 360).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 235 && d[i + 1] > 235 && d[i + 2] > 235) n++; return n / (640 * 360); });
+  ok('Petal Storm keeps near-white pixels under 2% of the frame', novaWhite < 0.02, `${(novaWhite * 100).toFixed(2)}%`);
+
+  // ---------------------------------------------------------------- heavy + cleave
+  const cleave = await page.evaluate(() => {
+    const g = window.__game; const kinds = new Set(); let evs = 0;
+    // deterministic setup: clear the wave, stand in a quiet corner, wait for idle
+    g.debug.coreDebug(1, 0, 0); g.debug.coreDebug(11, 64, 326); g.debug.coreDebug(9, 0, 0);
+    for (let i = 0; i < 60; i++) { window.__step(1); if (g.snap.player.state === 0) break; }
+    g.debug.coreDebug(11, 64, 326);
+    g.hold('heavy', true);
+    for (let i = 0; i < 34; i++) {
+      const r = window.__step(1); evs |= (r.events || 0);
+      if (r.player && r.player.state === 1) kinds.add(r.player.atkKind);
+    }
+    g.hold('heavy', false);
+    // run until the held cleave fully ends (real hitstop stretches wall ticks)
+    for (let i = 0; i < 120; i++) { const r = window.__step(1); evs |= (r.events || 0); if (r.player && r.player.state === 1) kinds.add(r.player.atkKind); if (r.player && r.player.state === 0 && i > 12) break; }
+    g.release(); for (let i = 0; i < 4; i++) window.__step(1);
+    // tap heavy (no hold) -> heavy only
+    const kinds2 = new Set(); let evs2 = 0;
+    g.debug.coreDebug(9, 0, 0); g.press('heavy');
+    for (let i = 0; i < 30; i++) { const r = window.__step(1); evs2 |= (r.events || 0); if (r.player && r.player.state === 1) kinds2.add(r.player.atkKind); }
+    for (let i = 0; i < 20; i++) window.__step(1);
+    return { kinds: [...kinds], evs, kinds2: [...kinds2], evs2 };
+  });
+  ok('holding K upgrades heavy to cleave', cleave.kinds.includes(4) && cleave.kinds.includes(5), JSON.stringify(cleave));
+  ok('cleave swing event fires', (cleave.evs & 64) !== 0 || (cleave.evs & 128) !== 0);
+  ok('tapping K is a heavy (not cleave)', cleave.kinds2.includes(4) && !cleave.kinds2.includes(5), `kinds=${cleave.kinds2}`);
+  // cleave screenshot mid swing: fresh run, wave 0 spawned, keeper centre arena
+  await page.evaluate(() => { const g = window.__game; g.release(); g.debug.beginRun(); for (let i = 0; i < 62; i++) window.__step(1); g.debug.coreDebug(11, 320, 282); g.debug.coreDebug(9, 0, 0); g.hold('heavy', true); for (let i = 0; i < 15; i++) window.__step(1); });
+  shots.push(await shot('action-cleave'));
+  await page.evaluate(() => { const g = window.__game; g.hold('heavy', false); for (let i = 0; i < 30; i++) window.__step(1); });
+
+  // ---------------------------------------------------------------- dash / dash attack / parry / cast / form
+  // Each kit check runs in its own fresh run before wave 0 can spawn (0.55 s),
+  // so live enemies can never interrupt the presses.
+  const kit = await page.evaluate(() => {
+    const g = window.__game; const out = {};
+    const fresh = () => { g.release(); g.debug.beginRun(); window.__step(2); g.debug.coreDebug(9, 0, 0); g.debug.coreDebug(11, 320, 270); };
+    // dash + dash attack
+    fresh();
+    const c0 = g.snap.player.dashCharges;
+    g.press('dash'); window.__step(2);
+    out.dashState = g.snap.player.state === 2 ? 2 : -1; out.charges = [c0, g.snap.player.dashCharges];
+    let sawDashAtk = false;
+    g.press('light');
+    for (let i = 0; i < 18; i++) { const r = window.__step(1); if (r.player && r.player.state === 1 && r.player.atkKind === 6) sawDashAtk = true; }
+    out.dashAtk = sawDashAtk;
+    // parry
+    fresh();
+    g.press('parry'); window.__step(1);
+    out.parryState = g.snap.player.state === 3 ? 3 : -1;
+    // cast
+    fresh();
+    const pj0 = window.__snap().projectiles;
+    g.press('cast'); window.__step(2);
+    out.castCd = g.snap.player.castCd; out.projDelta = window.__snap().projectiles - pj0;
+    // form
+    fresh();
+    const f0 = g.snap.player.form; g.press('flip'); window.__step(2); out.form = [f0, g.snap.player.form];
+    return out;
+  });
+  ok('dash consumes a charge and enters dash state', kit.dashState === 2 && kit.charges[1] === kit.charges[0] - 1, JSON.stringify(kit.charges));
+  ok('dash attack triggers during dash', kit.dashAtk === true);
+  ok('parry enters parry state', kit.parryState === 3);
+  ok('basic cast fires and starts cooldown', kit.castCd > 0.5 && kit.projDelta >= 1, `cd=${kit.castCd} projDelta=${kit.projDelta}`);
+  ok('form swap toggles', kit.form[0] !== kit.form[1], `${kit.form}`);
+
+  // ---------------------------------------------------------------- boon grant + skill cast + LOOK
+  const skill = await page.evaluate(() => {
+    const g = window.__game;
+    g.release(); g.debug.beginRun(); window.__step(2);
+    g.debug.coreDebug(5, 0, 1); g.debug.coreDebug(9, 0, 0);
+    for (let i = 0; i < 3; i++) window.__step(1);
+    const slots = [...g.snap.player.skillId]; const lvs = [...g.snap.player.skillLv];
+    g.press('skill1'); let evs = 0; let cd = 0;
+    for (let i = 0; i < 12; i++) { const r = window.__step(1); evs |= (r.events || 0); if (r.player) cd = r.player.skillCd[0]; }
+    return { slots, lvs, evs, cd };
+  });
+  ok('granted art takes slot 1 and casts', skill.slots[0] === 0 && skill.lvs[0] >= 1 && (skill.evs & 1024) !== 0 && skill.cd > 0.5, JSON.stringify(skill));
+  shots.push(await shot('action-skill-nova'));
+  // try every active art once for crashes & cooldowns
+  const allSkills = await page.evaluate(() => {
+    const g = window.__game; const fails = [];
+    // each art is tested in its own fresh run before wave 0 can spawn (0.55 s)
+    for (let id = 0; id < 15; id++) {
+      g.debug.beginRun(); window.__step(2);
+      g.core.setSlot(0, id, 1); window.__step(1);
+      if (g.snap.player.skillId[0] !== id) { fails.push(id); continue; }
+      g.debug.coreDebug(9, 0, 0);
+      g.press('skill1');
+      let evs = 0; for (let i = 0; i < 16; i++) evs |= (window.__step(1).events || 0);
+      if (!(evs & 1024)) fails.push(id);
+    }
+    g.debug.beginRun(); for (let i = 0; i < 35; i++) window.__step(1);
+    return fails;
+  });
+  ok('all 15 active arts cast without error', allSkills.length === 0, `fails=${allSkills}`);
+
+  // ---------------------------------------------------------------- clear arena → gates → draft → boss
+  // Round 11 last-kill beat: clear all three waves with real kills so the
+  // final kill fires hitstop + slow-mo + the CLEAR callout.
+  await page.evaluate(() => {
+    const g = window.__game;
+    g.debug.beginRun();
+    for (let wv = 0; wv < 3; wv++) {
+      for (let i = 0; i < 150; i++) { window.__step(1); if (g.snap.enemies.length > 0) break; }
+      g.debug.coreDebug(1, 0, 0);
+      for (let i = 0; i < 12; i++) window.__step(1);
+    }
+    for (let i = 0; i < 6; i++) window.__step(1);
+    g.debug.coreDebug(11, 320, 470); // clear of the centre gate ring (gates now at y=320)
+  });
+  shots.push(await shot('room-clear'));
+  const gates = await page.evaluate(() => {
+    const g = window.__game; g.debug.coreDebug(9, 0, 0);
+    const s = window.__qa.clearRoom();
+    for (let i = 0; i < 12; i++) window.__step(1);
+    const pos = { x: g.snap.player.x, y: g.snap.player.y };
+    const cam = { x: g.host.camCx == null ? 320 : g.host.camCx, y: g.host.camCy == null ? 320 : g.host.camCy, z: g.host.camZoom || 1 };
+    const gatesScreen = g.snap.choices.gates.map((gt) => ({
+      type: gt.type, x: Math.round(320 + (gt.x - cam.x) * cam.z), y: Math.round(180 + (gt.y - cam.y) * cam.z),
+      labelY: Math.round(180 + (gt.y - 82 - cam.y) * cam.z),
+    }));
+    // step clear of the three gate rings (centre gate sits near mid-floor)
+    g.debug.coreDebug(11, 320, 470);
+    return { runScene: s.runScene, gateCount: s.gateCount, gates: s.gates, gatesScreen, gilt: s.gilt, hp: s.player.hp, stage: s.stage, pos };
+  });
+  const clearOfRings = gates.gates.every((gt) => Math.hypot(gates.pos.x - gt.x, gates.pos.y - gt.y) > 44);
+  ok('opening gates places the keeper outside every gate ring', clearOfRings, JSON.stringify(gates.pos));
+  ok('arena clear opens 3 gates (boon + rest + spirit)', gates.runScene === 3 && gates.gateCount === 3 && gates.gates.length === 3 && gates.gates[0].type === 0 && gates.gates[1].type === 1 && gates.gates[2].type === 5, JSON.stringify(gates));
+  ok('all gate rings + labels are inside the viewport on gates entry', gates.gatesScreen.every((gt) => gt.x >= 24 && gt.x <= 616 && gt.y >= 60 && gt.y <= 300 && gt.labelY >= 40), JSON.stringify(gates.gatesScreen));
+  ok('BOON gate is centre-stage (first draft on walking forward)', gates.gates[0].type === 0 && Math.abs(gates.gates[0].x - 320) < 2, JSON.stringify(gates.gates));
+  await page.evaluate(() => window.__step(90)); // let clear-reward FX settle
+  shots.push(await shot('gates'));
+  const draftOpen = await page.evaluate(() => {
+    const g = window.__game; const gt = g.snap.choices.gates;
+    g.debug.coreDebug(11, gt[0].x, gt[0].y); // walk into boon ring -> dwell
+    const r = window.__qa.until((s) => s.runScene === 4, 90);
+    return { ok: r.ok, s: r.s, choiceCount: r.s.draft ? r.s.draft.choices.length : 0 };
+  });
+  ok('standing in BOON ring opens a 3-card draft', draftOpen.ok && draftOpen.choiceCount === 3, `steps=${draftOpen.s && draftOpen.s.runScene}`);
+  shots.push(await shot('draft'));
+  const toBoss = await page.evaluate(() => {
+    const g = window.__game; window.__qa.tap('right', 1); window.__qa.tap('confirm', 2);
+    for (let i = 0; i < 80; i++) window.__step(1);
+    // wait for a telegraphed boss move at ~40% of its tell for the screenshot
+    for (let i = 0; i < 420; i++) { window.__step(1); if (g.snap.boss && g.snap.boss.state === 1 && g.snap.boss.stateT > 0.28) break; }
+    return window.__snap();
+  });
+  ok('draft pick advances to stage 1 boss', toBoss.runScene === 2 && toBoss.stage === 1 && toBoss.boss && toBoss.boss.hp === 3000, JSON.stringify(toBoss.boss));
+  await shot('boss-widow');
+  const bossFrame = await page.evaluate(() => {
+    const g = window.__game; let off = 0, n = 0, minZ = 9;
+    for (let i = 0; i < 30; i++) window.__step(1);
+    for (let i = 0; i < 90; i++) {
+      window.__step(1);
+      const b = g.snap.boss; if (!b || !b.present) continue;
+      n++;
+      const z = g.host.camZoom || 1; minZ = Math.min(minZ, z);
+      const camX = g.host.camCx == null ? 320 : g.host.camCx, camY = g.host.camCy == null ? 320 : g.host.camCy;
+      const sx = 320 + (b.x - camX) * z, sy = 180 + (b.y - camY) * z;
+      if (sx < 20 || sx > 620 || sy < 36 || sy > 324) off++;
+    }
+    return { off, n, minZ: Math.round(minZ * 100) / 100 };
+  });
+  ok('boss stays framed on screen during the fight', bossFrame.n > 0 && bossFrame.off <= Math.ceil(bossFrame.n * 0.03), JSON.stringify(bossFrame));
+  const bossPhase = await page.evaluate(() => {
+    const g = window.__game;
+    g.debug.coreDebug(3, 2300, 0);
+    const r = window.__qa.until((s) => s.boss && s.boss.phase === 1, 240);
+    for (let i = 0; i < 40; i++) window.__step(1);
+    return { ok: r.ok, boss: window.__snap().boss, events: r.s.events };
+  });
+  ok('boss phase shifts at 50% HP', bossPhase.ok && bossPhase.boss.phase === 1, JSON.stringify(bossPhase.boss));
+  shots.push(await shot('boss-widow-phase2'));
+  const bossSlain = await page.evaluate(() => {
+    const g = window.__game;
+    g.debug.coreDebug(3, 9999, 0);
+    let saw = false;
+    for (let i = 0; i < 120; i++) {
+      window.__step(1);
+      const b = g.snap.boss;
+      if (b && b.present && (b.state | 0) === 6 && (b.stateT || 0) > 0.35) { saw = true; break; }
+    }
+    return saw;
+  });
+  ok('boss death animation state reached (slain beat)', bossSlain);
+  await shot('boss-slain');
+  const bossClear = await page.evaluate(() => {
+    const g = window.__game;
+    const r = window.__qa.until((s) => s.runScene === 3, 400);
+    return r.s;
+  });
+  ok('boss death opens gates', bossClear.runScene === 3 && bossClear.gateCount === 2, JSON.stringify({ scene: bossClear.runScene, gates: bossClear.gates }));
+  ok('boss gates are active/passive boons', bossClear.gates[0].type === 0 && bossClear.gates[1].type === 6, JSON.stringify(bossClear.gates));
+  const toStage2 = await page.evaluate(() => {
+    const g = window.__game; g.action(5, 1);
+    for (let i = 0; i < 5; i++) window.__step(1);
+    const pref = g.snap.choices.draftPref; const dc = g.snap.choices.draftCount;
+    g.action(1, 0);
+    for (let i = 0; i < 5; i++) window.__step(1);
+    const mid = window.__snap();
+    const pref2 = g.snap.choices.draftPref; const dc2 = g.snap.choices.draftCount;
+    g.action(1, 0);
+    for (let i = 0; i < 8; i++) window.__step(1);
+    return { pref, dc, mid, pref2, dc2, s: window.__snap() };
+  });
+  ok('passive gate biases the draft', toStage2.pref === 1 && toStage2.dc === 3, `pref=${toStage2.pref}`);
+  ok('boss clear chains a second draft from the opposite pool', toStage2.mid.runScene === 4 && toStage2.pref2 === 0 && toStage2.dc2 === 3, `mid=${toStage2.mid.runScene} pref2=${toStage2.pref2}`);
+  ok('run advances to stage 2 arena after both drafts', toStage2.s.runScene === 1 && toStage2.s.stage === 2, `stage=${toStage2.s.stage}`);
+
+  // ---------------------------------------------------------------- save & continue
+  await page.evaluate(() => window.__step(6));
+  const savedSlots = await page.evaluate(() => (window.__game.host.runSave && window.__game.host.runSave.slots || []).map((s) => (s ? s.id : -1)));
+  await bootPage(page, '?step');
+  await installQa();
+  const titleAfter = await snap(() => ({ items: window.__game.host.titleItems.map((i) => i.id), scene: window.__game.scene }));
+  ok('reload shows CONTINUE on title', titleAfter.items.includes('continue') && titleAfter.scene === 'title', JSON.stringify(titleAfter.items));
+  await shot('title-continue');
+  const cont = await page.evaluate(() => { window.__qa.tap('confirm', 2); for (let i = 0; i < 20; i++) window.__step(1); return window.__snap(); });
+  ok('CONTINUE resumes saved stage & build', cont.scene === 'run' && cont.stage === 2 && savedSlots.length === 3 && cont.player.skillId.every((id, i) => id === savedSlots[i]) && savedSlots.some((id) => id >= 0), `stage=${cont.stage} slots=${cont.player.skillId} saved=${savedSlots}`);
+
+  // ---------------------------------------------------------------- shop
+  const shop = await page.evaluate(() => {
+    const g = window.__game; g.debug.setGilt(20); g.debug.coreDebug(9, 0, 0);
+    const s = window.__qa.clearRoom();
+    return { runScene: s.runScene, gates: s.gates.map((x) => x.type), gilt: s.gilt };
+  });
+  ok('stage 2 gates are BOON + SHOP + MOON', shop.runScene === 3 && shop.gates.length === 3 && shop.gates[0] === 0 && shop.gates[1] === 2 && shop.gates[2] === 3, JSON.stringify(shop));
+  await page.evaluate(() => { window.__game.debug.coreDebug(11, window.__game.snap.choices.gates[1].x, window.__game.snap.choices.gates[1].y); window.__qa.until((s) => s.runScene === 5, 90); });
+  const shopState = await snap(() => ({ rs: window.__game.snap.header.runScene, offers: window.__game.snap.choices.shop, gilt: window.__game.snap.header.gilt }));
+  ok('SHOP scene opens with offers (rank-up, mystery boon, tonic)', shopState.rs === 5 && shopState.offers.length === 3 && shopState.offers.some((o) => o.type === 2 && o.cost === 14) && shopState.offers.some((o) => o.type === 1), JSON.stringify(shopState.offers));
+  const shopRows = await page.evaluate(() => window.__shopRowsOf(window.__game.snap.choices).map((r) => ({ type: r.type, cost: r.cost || 0 })));
+  ok('shop rows: Mystery Boon is its own row and exactly one LEAVE row is last', shopRows.length === 4 && shopRows.some((r) => r.type === 2 && r.cost === 14) && shopRows.filter((r) => r.type === 9).length === 1 && shopRows[shopRows.length - 1].type === 9, JSON.stringify(shopRows));
+  shots.push(await shot('shop'));
+  const bought = await page.evaluate(() => {
+    const g = window.__game; const before = g.snap.header.gilt; window.__qa.tap('confirm', 2);
+    const after = window.__snap().gilt; const sold = g.snap.choices.shop[0].sold;
+    window.__qa.tap('pause', 2); for (let i = 0; i < 6; i++) window.__step(1);
+    return { before, after, sold, s: window.__snap() };
+  });
+  ok('shop purchase deducts gilt and can leave', bought.after < bought.before && bought.sold && bought.s.runScene === 2 && bought.s.stage === 3, JSON.stringify({ before: bought.before, after: bought.after, stage: bought.s.stage }));
+
+  // ---------------------------------------------------------------- event + thief dialogue + ending
+  await page.evaluate(() => { window.__game.debug.forceStage(4); for (let i = 0; i < 30; i++) window.__step(1); });
+  const ev = await page.evaluate(() => {
+    const g = window.__game; const s = window.__qa.clearRoom();
+    return { rs: s.runScene, gates: s.gates.map((x) => x.type) };
+  });
+  ok('stage 4 gates are BOON + EVENT + SPIRIT', ev.rs === 3 && ev.gates.length === 3 && ev.gates[0] === 6 && ev.gates[1] === 4 && ev.gates[2] === 5, JSON.stringify(ev));
+  await page.evaluate(() => { window.__game.debug.coreDebug(11, window.__game.snap.choices.gates[1].x, window.__game.snap.choices.gates[1].y); window.__qa.until((s) => s.runScene === 6, 90); });
+  const evState = await snap(() => ({ rs: window.__game.snap.header.runScene, id: window.__game.snap.choices.eventId, n: window.__game.snap.choices.eventOptCount }));
+  ok('EVENT scene opens', evState.rs === 6 && evState.n === 2, JSON.stringify(evState));
+  shots.push(await shot('event'));
+  const thief = await page.evaluate(() => {
+    const g = window.__game; window.__qa.tap('confirm', 3);
+    for (let i = 0; i < 12; i++) window.__step(1);
+    return { dia: g.host.dialogue && g.host.dialogue.id, scene: g.host.scene, stage: window.__snap().stage };
+  });
+  ok('event resolves into stage 5 + thief dialogue', thief.stage === 5 && thief.dia === 'thief', JSON.stringify(thief));
+  shots.push(await shot('dialogue-thief'));
+  const preEnd = await page.evaluate(() => {
+    const g = window.__game;
+    for (let i = 0; i < 4; i++) window.__qa.tap('confirm', 2);
+    for (let i = 0; i < 120; i++) window.__step(1);
+    const s0 = window.__snap();
+    g.debug.coreDebug(3, 99999, 0);
+    const r = window.__qa.until((s) => s.scene === 'ending', 500);
+    return { diaDone: !g.host.dialogue, bossPresent: Boolean(s0.boss), ending: r.ok, info: g.host.endingInfo, scene: g.host.scene, hasSave: Boolean(g.host.runSave), clears: g.meta.clears };
+  });
+  ok('thief dialogue ends and the final boss can be beaten', preEnd.diaDone && preEnd.bossPresent && preEnd.ending, JSON.stringify({ dia: preEnd.diaDone, boss: preEnd.bossPresent, ending: preEnd.ending }));
+  ok('ending pays Moon and clears the run save', preEnd.info && preEnd.info.moon > 0 && preEnd.hasSave === false && preEnd.clears >= 1, JSON.stringify(preEnd.info));
+  await page.evaluate(() => window.__step(30));
+  shots.push(await shot('ending'));
+  await page.evaluate(() => window.__qa.tap('confirm', 3));
+  const hub = await snap(() => ({ scene: window.__game.scene, meta: { ...window.__game.meta }, hub: { x: window.__game.host.hub.x, y: window.__game.host.hub.y } }));
+  ok('ending returns to the Mirror Hall', hub.scene === 'hub', hub.scene);
+  ok('Moon banked in meta', hub.meta.moon >= preEnd.info.moon, `${hub.meta.moon}`);
+  shots.push(await shot('hub'));
+
+  // hub stations: arsenal, mirror, kiku message, descent
+  const hubTest = await page.evaluate(() => {
+    const g = window.__game, h = g.host; const out = {};
+    const w0 = g.meta.weapon;
+    h.hub.x = 238; h.hub.y = 204; window.__step(2); window.__qa.tap('confirm', 2);
+    out.weapon = [w0, g.meta.weapon];
+    h.hub.x = 126; h.hub.y = 214; window.__step(2); window.__qa.tap('confirm', 2);
+    out.mirror = g.host.overlay; window.__qa.tap('pause', 2);
+    h.hub.x = 518; h.hub.y = 216; window.__step(2); window.__qa.tap('confirm', 2);
+    out.kiku = Boolean(h.hub.msg); window.__qa.tap('confirm', 2);
+    return out;
+  });
+  ok('hub arsenal cycles the blade', hubTest.weapon[0] !== hubTest.weapon[1], JSON.stringify(hubTest.weapon));
+  ok('hub mirror station opens the Mirror', hubTest.mirror === 'mirror');
+  ok('hub Kiku talks', hubTest.kiku === true);
+
+  // moonfall station (locked before the first clear; toggled with Enter once unlocked)
+  const mf = await page.evaluate(() => {
+    const g = window.__game, h = g.host;
+    h.hub.x = 320; h.hub.y = 236; window.__step(2);
+    const near = h.hub.near && h.hub.near.id;
+    const before = g.meta.moonfall;
+    window.__qa.tap('confirm', 2);
+    const on = g.meta.moonfall;
+    window.__qa.tap('confirm', 2);
+    const off = g.meta.moonfall;
+    return { near, before, on, off };
+  });
+  ok('Moonfall station toggles after the first clear', mf.near === 'moonfall' && mf.before === false && mf.on === true && mf.off === false, JSON.stringify(mf));
+
+  // mirror purchase + vit raises max HP on the next run
+  const mir = await page.evaluate(() => {
+    const g = window.__game, h = g.host;
+    h.hub.x = 126; h.hub.y = 214; window.__step(2); window.__qa.tap('confirm', 2);
+    const m0 = g.meta.moon, v0 = g.meta.vit, overlay = g.host.overlay;
+    window.__qa.tap('confirm', 2);
+    const res = { overlay, m0, m1: g.meta.moon, v0, v1: g.meta.vit };
+    window.__qa.tap('pause', 2);
+    return res;
+  });
+  ok('mirror purchase deducts Moon and raises rank', mir.overlay === 'mirror' && mir.v1 === mir.v0 + 1 && mir.m1 === mir.m0 - 40, JSON.stringify(mir));
+
+  // ---------------------------------------------------------------- fresh hub run: pause/build, restart, map, death
+  const runFlow = await page.evaluate(() => {
+    const g = window.__game, h = g.host;
+    h.hub.x = 404; h.hub.y = 194; window.__step(2); window.__qa.tap('confirm', 2);
+    for (let i = 0; i < 70; i++) window.__step(1);
+    return { scene: g.scene, s: window.__snap() };
+  });
+  ok('hub descent starts a new run (dojo skipped)', runFlow.scene === 'run' && runFlow.s.runScene === 1 && runFlow.s.enemies >= 5, `${runFlow.scene}`);
+  ok('Mirror vit rank raises starting HP to 9', runFlow.s && runFlow.s.player.maxHp === 9, `maxHp=${runFlow.s && runFlow.s.player.maxHp}`);
+  await page.evaluate(() => { const g = window.__game; g.debug.grantSkill(0, 2); g.debug.grantSkill(24, 1); for (let i = 0; i < 6; i++) window.__step(1); });
+  const pause = await page.evaluate(() => { window.__qa.tap('pause', 2); return { overlay: window.__game.overlay, sr: document.getElementById('sr-status').textContent }; });
+  ok('ESC opens pause overlay', pause.overlay === 'pause');
+  ok('pause SR exposes BUILD details', /Paused/i.test(pause.sr) && /Petal Storm level 2/i.test(pause.sr) && /Keen Edge level 1/i.test(pause.sr), pause.sr.slice(0, 90));
+  shots.push(await shot('pause-build'));
+  // restart fight keeps the build and restarts the same stage
+  const restart = await page.evaluate(() => {
+    const g = window.__game;
+    window.__qa.tap('down', 1); window.__qa.tap('confirm', 2);
+    for (let i = 0; i < 45; i++) window.__step(1);
+    const s = window.__snap();
+    return { scene: g.scene, overlay: g.host.overlay, stage: s.stage, maxHp: s.player.maxHp, slots: s.player.skillId, slotLv: s.player.skillLv, lv: s.lv, enemies: s.enemies };
+  });
+  ok('pause Restart Fight restarts the stage with the build intact', restart.scene === 'run' && restart.overlay === null && restart.stage === 0 && restart.slots[0] === 0 && restart.slotLv[0] === 2 && restart.lv[24] === 1 && restart.enemies >= 5, JSON.stringify(restart));
+  await page.evaluate(() => { window.__qa.tap('map', 2); });
+  ok('M opens route map', await snap(() => window.__game.overlay === 'map'));
+  shots.push(await shot('map'));
+  await page.evaluate(() => { window.__qa.tap('pause', 2); });
+
+  const dead = await page.evaluate(() => {
+    const g = window.__game; const m0 = g.meta.moon, d0 = g.meta.deaths;
+    const r = window.__qa.until((s) => s.runScene === 7, 5000);
+    const di = g.host.deadInfo;
+    return { ok: r.ok, steps: r.steps, di, m0, d0, moon: g.meta.moon, deaths: g.meta.deaths };
+  });
+  ok('standing still in a wave can kill the keeper (death path)', dead.ok && dead.di && dead.di.pay > 0, JSON.stringify({ steps: dead.steps, pay: dead.di && dead.di.pay }));
+  // Round 13 instant retry: banking is deferred until the player leaves, so
+  // at the death card Moon is un-banked but the death already counted.
+  ok('death counts but defers Moon banking (retry forfeits pay)', dead.moon === dead.m0 && dead.deaths === dead.d0 + 1, `${dead.m0}->${dead.moon} deaths ${dead.d0}->${dead.deaths}`);
+  await page.evaluate(() => window.__step(20));
+  shots.push(await shot('dead'));
+  await page.evaluate(() => window.__qa.tap('confirm', 2));
+  const retried = await snap(() => { const s = window.__snap(); return { scene: window.__game.scene, hp: s.player.hp, maxHp: s.player.maxHp, runScene: s.runScene }; });
+  ok('death overlay Enter instantly retries the chamber at full HP', retried.scene === 'run' && retried.hp === retried.maxHp && retried.runScene === 1, JSON.stringify(retried));
+  // Die again on purpose, then Esc banks the pay and returns to the hall.
+  await page.evaluate(() => { const g = window.__game; g.debug.setHp(0); window.__qa.until((s) => s.runScene === 7, 400); });
+  const moonBeforeEsc = await snap(() => window.__game.meta.moon);
+  await page.evaluate(() => window.__qa.tap('pause', 2));
+  const banked = await snap(() => ({ scene: window.__game.scene, moon: window.__game.meta.moon }));
+  ok('death overlay Esc banks Moon and returns to hall', banked.scene === 'hub' && banked.moon > moonBeforeEsc, `${moonBeforeEsc}->${banked.moon} scene=${banked.scene}`);
+
+  // abandon run: pause -> ABANDON RUN -> confirm overlay -> CONFIRM -> title, no run save
+  const abandon = await page.evaluate(() => {
+    const g = window.__game, h = g.host;
+    h.hub.x = 404; h.hub.y = 194; window.__step(2); window.__qa.tap('confirm', 2);
+    for (let i = 0; i < 45; i++) window.__step(1);
+    window.__qa.tap('pause', 2);
+    for (let i = 0; i < 3; i++) window.__qa.tap('down', 1);
+    window.__qa.tap('confirm', 2);
+    const overlay = h.overlay;
+    window.__qa.tap('right', 1); window.__qa.tap('confirm', 2);
+    return { overlay, scene: g.scene, save: Boolean(g.host.runSave), title: g.host.titleItems.map((i) => i.id) };
+  });
+  ok('abandon run asks for confirm and clears the save', abandon.overlay === 'confirm' && abandon.scene === 'title' && abandon.save === false && !abandon.title.includes('continue'), JSON.stringify(abandon));
+
+  // extra boss captures for review: Ink Crane (stage 3) and Mirror Thief (stage 5)
+  const crane = await page.evaluate(() => {
+    const g = window.__game;
+    g.debug.forceStage(3);
+    for (let i = 0; i < 150; i++) window.__step(1);
+    const s0 = window.__snap();
+    for (let i = 0; i < 460; i++) { window.__step(1); if (g.snap.boss && g.snap.boss.state === 1 && g.snap.boss.stateT > 0.3) break; }
+    return { stage: s0.stage, id: s0.boss && s0.boss.id, tell: g.snap.boss && g.snap.boss.state };
+  });
+  ok('forceStage(3) starts the Ink Crane', crane.stage === 3 && crane.id === 'ink_crane', JSON.stringify(crane));
+  shots.push(await shot('boss-crane'));
+  const thiefShot = await page.evaluate(() => {
+    const g = window.__game;
+    g.debug.forceStage(5);
+    for (let i = 0; i < 30; i++) window.__step(1);
+    for (let k = 0; k < 4 && g.host.dialogue; k++) { window.__qa.tap('confirm', 2); }
+    for (let i = 0; i < 160; i++) window.__step(1);
+    for (let i = 0; i < 460; i++) { window.__step(1); if (g.snap.boss && g.snap.boss.state === 1 && g.snap.boss.stateT > 0.2) break; }
+    const sum = window.__snap();
+    return { stage: sum.stage, id: sum.boss && sum.boss.id, state: g.snap.boss && g.snap.boss.state };
+  });
+  ok('forceStage(5) starts the Mirror Thief', thiefShot.stage === 5 && thiefShot.id === 'mirror_thief', JSON.stringify(thiefShot));
+  shots.push(await shot('boss-thief'));
+
+  // ---------------------------------------------------------------- noart + responsive + focus
+  const p2 = await context.newPage();
+  hookLogs(p2, 'noart');
+  await bootPage(p2, '?step&noart');
+  const noart = await p2.evaluate(() => ({ ready: Boolean(window.__KAGAMI_READY), art: window.__ART_APPLIED, scene: window.__game && window.__game.scene }));
+  ok('?noart boots cleanly with procedural plates', noart.ready && noart.art === false && noart.scene === 'title', JSON.stringify(noart));
+  await p2.screenshot({ path: path.join(SHOTS, 'kagami-9.0-noart.png') });
+  await p2.close();
+
+  await page.setViewportSize({ width: 1024, height: 576 });
+  await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+  const vp1 = await snap(() => ({ w: document.getElementById('view').style.width, h: document.getElementById('view').style.height, hint: getComputedStyle(document.getElementById('small-hint')).display }));
+  ok('1024x576 fills without letterbox', vp1.w === '1024px' && vp1.h === '576px' && vp1.hint === 'none', JSON.stringify(vp1));
+  await page.setViewportSize({ width: 600, height: 400 });
+  await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+  const vp2 = await snap(() => ({ hint: getComputedStyle(document.getElementById('small-hint')).display, text: document.getElementById('small-hint').textContent }));
+  ok('small window shows resize hint', vp2.hint === 'block' && /SMALL WINDOW/.test(vp2.text), JSON.stringify(vp2));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+
+  // focus ring visible? (focus-visible outline on canvas)
+  await page.evaluate(() => { window.__game.debug.goTitle(); window.__step(1); });
+  await page.locator('#view').focus();
+  const focus = await snap(() => { const c = document.getElementById('view'); const cs = getComputedStyle(c); return { outline: cs.outlineStyle + ' ' + cs.outlineWidth + ' ' + cs.outlineColor, offset: cs.outlineOffset }; });
+  ok('canvas focus style is inset (not clipped)', /solid 3px/.test(focus.outline) && focus.offset === '-5px', JSON.stringify(focus));
+} catch (e) {
+  flowError = e;
+  console.error('QA FLOW ERROR:', e && e.stack || e);
+}
+
+// close everything
+await browser.close();
+server.close();
+console.log(`\nQA summary: ${results.filter((r) => r.ok).length}/${results.length} passed; errors=${errors.length}; warnings=${warnings.length}`);
+if (errors.length) console.log('ERRORS:\n' + errors.slice(0, 20).join('\n'));
+if (warnings.length) console.log('WARNINGS:\n' + warnings.slice(0, 10).join('\n'));
+console.log('shots:', shots.map((s) => path.basename(s)).join(', '));
+const report = { results, errors, warnings, shots: shots.map((s) => path.basename(s)), flowError: flowError ? String(flowError) : null };
+fs.writeFileSync(path.join(SHOTS, 'kagami-9.0-qa-report.json'), JSON.stringify(report, null, 2));
+process.exitCode = (results.some((r) => !r.ok) || errors.length || flowError) ? 1 : 0;

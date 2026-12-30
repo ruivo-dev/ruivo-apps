@@ -1,0 +1,767 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>KAGAMI · VFX lab (9.0 Blood Moon)</title>
+<style>
+  html, body { margin: 0; background: #05070d; color: #b4d3e6; font: 12px/1.35 ui-monospace, Menlo, monospace; }
+  #wrap { width: 1280px; margin: 0 auto; padding: 8px 0 14px; }
+  #bar { display: flex; align-items: center; gap: 10px; height: 26px; margin-bottom: 6px; }
+  #bar .t { color: #f6c453; font-weight: bold; letter-spacing: 1px; }
+  #bar button { background: #131a2e; color: #b4d3e6; border: 1px solid #2a3a66; padding: 2px 8px; font: inherit; cursor: pointer; }
+  #bar button.on { background: #f6c453; color: #131a2e; border-color: #ffe9a8; }
+  #bar .sp { flex: 1; }
+  canvas#stage { display: block; width: 1280px; height: 720px; image-rendering: pixelated; background: #070a16; box-shadow: 0 0 0 1px #1c2748, 0 10px 40px rgba(0,0,0,.6); }
+  #foot { display: flex; justify-content: space-between; margin-top: 8px; color: #9fb6cf; }
+  #foot #label { color: #ffe9a8; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="bar">
+    <span class="t">KAGAMI · VFX LAB</span>
+    <span id="scenes"></span>
+    <span class="sp"></span>
+    <span id="cap"></span>
+  </div>
+  <canvas id="stage" width="640" height="360"></canvas>
+  <div id="foot"><span id="label"></span><span id="stats"></span></div>
+</div>
+<script type="module">
+import { createVfx, __vfxInternals } from '../js/vfx.js';
+
+const W = 640, H = 360, DT = 1 / 60, TAU = Math.PI * 2;
+const qs = new URLSearchParams(location.search);
+const stage = document.getElementById('stage');
+const ctx = stage.getContext('2d');
+const capEl = document.getElementById('cap'), labelEl = document.getElementById('label'), statsEl = document.getElementById('stats');
+const vfx = createVfx();
+window.__vfx = vfx;
+
+// ------------------------------------------------------------------ palette mirror (for the lab backdrop & placeholders only)
+const C = {
+  ink0: '#05070f', ink1: '#0b1020', ink2: '#131a2e', ink3: '#1c2748', ink4: '#2a3a66',
+  steel2: '#3a5f80', steel3: '#6992b0', steel4: '#b4d3e6', paper: '#fff3e0',
+  petal2: '#e88aa8', petal3: '#f5b0c3', petal4: '#ffe3ea', gold3: '#f6c453', gold4: '#ffe9a8',
+  verm3: '#d63a3f', verm4: '#ff5a5f', jade3: '#4bbd8c', jade4: '#9cf0cc', violet3: '#7d5cff', crimson3: '#e02a55',
+};
+
+// ------------------------------------------------------------------ backdrop painter (dark / mid / light floor variants)
+const THEMES = {
+  dark:  { sky0: '#060916', sky1: '#17213c', moon: '#fff3e0', halo: 'rgba(180,211,230,0.20)', floor0: '#1d2944', floor1: '#0b1120', line: 'rgba(90,125,175,0.20)', edge: '#3c5584', sil: '#05080f', lantern: 'rgba(255,170,90,', petalA: 0.35, vig: 0.62 },
+  mid:   { sky0: '#1b2238', sky1: '#3a4664', moon: '#fff3e0', halo: 'rgba(220,230,240,0.25)', floor0: '#5b657c', floor1: '#3a4358', line: 'rgba(230,238,250,0.10)', edge: '#93a6c4', sil: '#151c2c', lantern: 'rgba(255,190,110,', petalA: 0.35, vig: 0.42 },
+  light: { sky0: '#c9c2b4', sky1: '#e9dfc8', moon: '#fffbe8', halo: 'rgba(255,255,255,0.5)', floor0: '#d8c9ab', floor1: '#b49f7f', line: 'rgba(70,50,35,0.14)', edge: '#7c664c', sil: '#6b5a48', lantern: 'rgba(255,180,90,', petalA: 0.45, vig: 0.22 },
+};
+function hx(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function paintBackdrop(name) {
+  const T = THEMES[name] || THEMES.dark;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+  // sky
+  const sky = g.createLinearGradient(0, 0, 0, 128); sky.addColorStop(0, T.sky0); sky.addColorStop(1, T.sky1);
+  g.fillStyle = sky; g.fillRect(0, 0, W, 130);
+  // stars (dark/mid only)
+  if (name !== 'light') for (let i = 0; i < 70; i++) {
+    const x = (i * 97 + 13) % W, y = (i * 53 + 7) % 100;
+    g.fillStyle = i % 5 === 0 ? 'rgba(255,233,168,0.7)' : 'rgba(180,211,230,0.5)';
+    g.fillRect(x, y, i % 7 === 0 ? 2 : 1, 1);
+  }
+  // moon
+  const mx = 524, my = 44;
+  const halo = g.createRadialGradient(mx, my, 10, mx, my, 86);
+  halo.addColorStop(0, T.halo); halo.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = halo; g.fillRect(mx - 90, my - 90, 180, 180);
+  g.fillStyle = T.moon; g.beginPath(); g.arc(mx, my, 21, 0, TAU); g.fill();
+  g.fillStyle = 'rgba(180,170,160,0.35)'; g.fillRect(mx - 8, my - 6, 7, 5); g.fillRect(mx + 4, my + 3, 9, 6); g.fillRect(mx - 2, my + 10, 4, 3);
+  // far silhouettes: shrine roofline + torii + bamboo
+  g.fillStyle = T.sil;
+  g.beginPath(); g.moveTo(0, 128); g.lineTo(0, 108); g.lineTo(40, 104); g.lineTo(70, 96); g.lineTo(110, 104); g.lineTo(130, 128); g.closePath(); g.fill();
+  // torii gate
+  g.fillRect(168, 88, 5, 42); g.fillRect(236, 88, 5, 42); g.fillRect(156, 84, 98, 5); g.fillRect(162, 93, 86, 3); g.fillRect(196, 89, 18, 8);
+  // bamboo stalks right
+  for (let i = 0; i < 9; i++) { const bx = 560 + i * 9 + (i % 3) * 3, bh = 44 + (i % 4) * 9; g.fillRect(bx, 128 - bh, 3, bh); g.fillRect(bx - 2, 128 - bh + 8 + (i % 3) * 6, 7, 1); }
+  // floor
+  const fl = g.createLinearGradient(0, 124, 0, H); fl.addColorStop(0, T.floor1); fl.addColorStop(0.35, T.floor0); fl.addColorStop(1, T.floor1);
+  g.fillStyle = fl; g.fillRect(0, 124, W, H - 124);
+  // floor tile lines (perspective)
+  g.fillStyle = T.line;
+  for (const y of [136, 150, 168, 190, 216, 246, 280, 318, 352]) g.fillRect(0, y, W, 1);
+  for (let k = -10; k <= 10; k++) {
+    for (let y = 124; y < H; y += 2) {
+      const u = (y - 30) / 330;
+      g.fillRect(Math.round(320 + k * 62 * u), y, 1, 2);
+    }
+  }
+  // arena boundary frame + corner lanterns
+  const rf = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, 2); g.fillRect(x, y + h - 2, w, 2); g.fillRect(x, y, 2, h); g.fillRect(x + w - 2, y, 2, h); };
+  rf(34, 122, 572, 216, T.edge);
+  rf(40, 128, 560, 204, T.line);
+  for (const [lx, ly] of [[34, 122], [600, 122], [34, 332], [600, 332]]) {
+    const lg = g.createRadialGradient(lx, ly, 2, lx, ly, 46);
+    lg.addColorStop(0, T.lantern + (name === 'light' ? '0.35)' : '0.5)')); lg.addColorStop(1, T.lantern + '0)');
+    g.fillStyle = lg; g.fillRect(lx - 48, ly - 48, 96, 96);
+    g.fillStyle = '#2a1a10'; g.fillRect(lx - 4, ly - 6, 9, 12); g.fillStyle = T.lantern + '0.95)'; g.fillRect(lx - 2, ly - 4, 5, 8);
+  }
+  // scattered petals on the floor
+  for (let i = 0; i < 26; i++) {
+    const x = 50 + ((i * 131) % 540), y = 138 + ((i * 67) % 186);
+    g.fillStyle = i % 3 ? `rgba(245,176,195,${T.petalA})` : T.line;
+    g.fillRect(x, y, 3, 2); if (i % 4 === 0) g.fillRect(x + 2, y - 1, 1, 1);
+  }
+  // vignette
+  const vg = g.createRadialGradient(320, 200, 150, 320, 200, 430);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, `rgba(0,0,0,${T.vig})`);
+  g.fillStyle = vg; g.fillRect(0, 0, W, H);
+  return c;
+}
+
+// ------------------------------------------------------------------ placeholder actors (so layering can be judged)
+function shadowEl(g, x, y, rx, ry) { g.fillStyle = 'rgba(0,0,0,0.45)'; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, TAU); g.fill(); }
+function drawHina(g, x, y, flip, t, form) {
+  const s = flip ? -1 : 1, bob = Math.sin(t * 2.1) * 1.0;
+  shadowEl(g, x, y, 15, 5);
+  const P = (px, py, w, h, col) => { g.fillStyle = col; g.fillRect(Math.round(x + px * s - (s < 0 ? w : 0)), Math.round(y + py + bob), w, h); };
+  // hair back + ribbon
+  P(-7, -40, 14, 16, '#1b2038');
+  P(8 * 1, -44 + Math.sin(t * 5) * 2, 9, 3, '#d63a3f'); P(15, -46 + Math.sin(t * 5 + 1) * 2, 5, 2, '#ff5a5f');
+  // kimono body
+  g.fillStyle = form === 1 ? '#3a2a9a' : '#e88aa8';
+  g.beginPath(); g.moveTo(x - 4 * s, y - 28 + bob); g.lineTo(x + 4 * s, y - 28 + bob); g.lineTo(x + 11 * s, y - 1 + bob); g.lineTo(x - 11 * s, y - 1 + bob); g.closePath(); g.fill();
+  g.fillStyle = form === 1 ? '#7d5cff' : '#ffe3ea';
+  g.beginPath(); g.moveTo(x, y - 28 + bob); g.lineTo(x + 5 * s, y - 2 + bob); g.lineTo(x - 1 * s, y - 2 + bob); g.closePath(); g.fill();
+  // sash
+  P(-7, -17, 14, 4, form === 1 ? '#9cf0cc' : '#f6c453');
+  // head
+  g.fillStyle = '#f2d7c2'; g.beginPath(); g.arc(x + 1 * s, y - 34 + bob, 6, 0, TAU); g.fill();
+  g.fillStyle = '#232a48'; g.beginPath(); g.arc(x + 1 * s, y - 36 + bob, 6, Math.PI * 0.95, Math.PI * 2.05); g.fill();
+  P(4, -34, 2, 2, '#131a2e'); // eye
+  // katana
+  g.strokeStyle = '#b4d3e6'; g.lineWidth = 2; g.beginPath(); g.moveTo(x + 9 * s, y - 18 + bob); g.lineTo(x + 22 * s, y - 36 + bob); g.stroke();
+  g.strokeStyle = '#fff3e0'; g.lineWidth = 1; g.beginPath(); g.moveTo(x + 10 * s, y - 19 + bob); g.lineTo(x + 22 * s, y - 36 + bob); g.stroke();
+}
+function drawSumi(g, x, y, t) {
+  const bob = Math.sin(t * 5 + 1) * 1.5;
+  shadowEl(g, x, y, 15, 5);
+  g.fillStyle = '#2a3a66'; g.beginPath(); g.ellipse(x, y - 10 + bob, 15, 10, 0, 0, TAU); g.fill();
+  g.fillStyle = '#131a2e'; g.beginPath(); g.ellipse(x - 2, y - 12 + bob, 11, 7, 0, 0, TAU); g.fill();
+  g.fillStyle = '#b4d3e6'; g.fillRect(x - 10, y - 16 + bob, 3, 3); g.fillRect(x - 3, y - 16 + bob, 3, 3); g.fillStyle = '#131a2e'; g.fillRect(x - 9, y - 15 + bob, 1, 2); g.fillRect(x - 2, y - 16 + bob, 1, 2);
+  g.fillStyle = '#1c2748'; g.fillRect(x - 17, y - 8 + bob, 6, 3); g.fillRect(x + 12, y - 6 + bob, 6, 2);
+}
+function drawChochin(g, x, y, t) {
+  const bob = Math.sin(t * 2.4 + 2) * 2.5;
+  shadowEl(g, x, y, 12, 4);
+  g.fillStyle = '#3a2410'; g.fillRect(x - 10, y - 44 + bob, 20, 4); g.fillRect(x - 8, y - 14 + bob, 16, 4);
+  g.fillStyle = '#c8401f'; g.beginPath(); g.ellipse(x, y - 28 + bob, 12, 14, 0, 0, TAU); g.fill();
+  g.fillStyle = '#ff6a3d'; g.beginPath(); g.ellipse(x - 2, y - 29 + bob, 8, 10, 0, 0, TAU); g.fill();
+  g.fillStyle = '#ffe9a8'; g.fillRect(x - 6, y - 31 + bob, 4, 5); g.fillRect(x + 3, y - 31 + bob, 4, 5);
+  g.fillStyle = '#131a2e'; g.fillRect(x - 5, y - 29 + bob, 2, 2); g.fillRect(x + 4, y - 29 + bob, 2, 2);
+}
+function drawKasa(g, x, y, t) {
+  const bob = Math.sin(t * 2.0) * 1.2;
+  shadowEl(g, x, y, 18, 6);
+  g.fillStyle = '#2a2f55'; g.beginPath(); g.moveTo(x - 24, y - 20 + bob); g.lineTo(x, y - 46 + bob); g.lineTo(x + 24, y - 20 + bob); g.closePath(); g.fill();
+  g.fillStyle = '#7d5cff'; g.beginPath(); g.moveTo(x - 18, y - 22 + bob); g.lineTo(x, y - 42 + bob); g.lineTo(x + 18, y - 22 + bob); g.closePath(); g.fill();
+  g.fillStyle = '#fff3e0'; g.fillRect(x - 2, y - 41 + bob, 4, 4);
+  g.fillStyle = '#131a2e'; g.fillRect(x - 7, y - 18 + bob, 14, 16);
+  g.fillStyle = '#ff6a3d'; g.fillRect(x - 4, y - 14 + bob, 3, 3); g.fillRect(x + 2, y - 14 + bob, 3, 3);
+}
+const DEFAULT_ACTORS = [
+  { kind: 'hina', x: 116, y: 266, flip: false, form: 0 },
+  { kind: 'sumi', x: 546, y: 198 },
+  { kind: 'chochin', x: 556, y: 288 },
+  { kind: 'kasa', x: 86, y: 176 },
+];
+function drawActors(g, list, t) {
+  if (!list) return;
+  for (const a of list) {
+    if (a.kind === 'hina') drawHina(g, a.x, a.y, a.flip, t, a.form || 0);
+    else if (a.kind === 'sumi') drawSumi(g, a.x, a.y, t);
+    else if (a.kind === 'chochin') drawChochin(g, a.x, a.y, t);
+    else if (a.kind === 'kasa') drawKasa(g, a.x, a.y, t);
+  }
+}
+
+// ------------------------------------------------------------------ scene machinery
+let bgCanvas = null, bgName = '', bgTheme = 'dark';
+function setBg(name) { if (bgName === name && bgCanvas) return; bgName = name; bgCanvas = paintBackdrop(name); }
+
+const FX_NAMES = ['', 'SLASH_ARC', 'SLASH_RING', 'HIT_SPARK', 'PARRY_FLASH', 'CAST_RING', 'DASH_PUFF', 'PETAL_NOVA', 'CHAIN_BEAM', 'THUNDER', 'LOTUS_BURST', 'HEAL', 'BLINK', 'FOXFIRE_BURST', 'MIRROR_BURST', 'BOSS_SLAM', 'BOSS_DASH', 'BELL_TOLL', 'FEATHER', 'SKILL_FLARE', 'DEATH_POP', 'SHOCK_RING', 'INK_SPLASH', 'GOLD_RING', 'MOONRISE', 'REVIVE', 'COUNTER_FLASH'];
+const BURST_NAMES = ['hit', 'heavyHit', 'cleave', 'kill', 'parry', 'perfectDodge', 'playerHurt', 'heal', 'pickup', 'levelUp', 'enemyTell', 'bossTell', 'death', 'shieldBreak', 'formSwap', 'dash', 'cast', 'step', 'gateOpen'];
+const PROJ_NAMES = ['blade', 'ember', 'ink', 'wave', 'tide', 'needle', 'cinder', 'mirrorBlade', 'feather', 'lotusSeed', 'star', 'bossOrb', 'bellWave', 'shade'];
+const PROJ_R = [10, 8, 8, 11, 18, 7, 9, 10, 9, 9, 9, 14, 14, 10];
+const ZONE_NAMES = ['ink pool', 'fire', 'foxfire', 'lotus', 'sanctum', 'heal spring', 'slow field', 'quake'];
+function hashf(n) { n = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); n ^= n >>> 13; n = Math.imul(n, 0xc2b2ae35); n ^= n >>> 16; return (n >>> 0) / 4294967296; }
+
+function fxDemo(kind, n) {
+  const cx = 320, cy = 218;
+  const dir = -0.75 + (n % 5) * 0.42;
+  switch (kind) {
+    case 1: return { kind, x: cx - 64, y: cy + 6, ax: Math.cos(dir), ay: Math.sin(dir), a: 92, b: 1.9, c: [0, 0, 2, 0, 6][n % 5], t: 0, dur: 0 };
+    case 2: return { kind, x: cx, y: cy, a: 86, c: 0, t: 0, dur: 0 };
+    case 3: return { kind, x: cx, y: cy - 4, a: 22, c: [2, 0, 10, 8][n % 4], t: 0, dur: 0 };
+    case 4: return { kind, x: cx, y: cy, a: 22, c: 2, t: 0, dur: 0 };
+    case 5: return { kind, x: cx, y: cy + 8, a: 32, c: 7, t: 0, dur: 0 };
+    case 6: return { kind, x: cx + 70, y: cy + 6, ax: -1, ay: 0, a: 18, t: 0, dur: 0 };
+    case 7: return { kind, x: cx, y: cy, a: 110, c: 0, t: 0, dur: 0 };
+    case 8: return { kind, x: 196, y: cy + 4, ax: 462, ay: cy - 20, a: 16, t: 0, dur: 0 };
+    case 9: return { kind, x: cx, y: cy, a: 34, t: 0, dur: 0 };
+    case 10: return { kind, x: cx, y: cy, a: 70, c: 0, t: 0, dur: 0 };
+    case 11: return { kind, x: cx, y: cy + 6, a: 26, t: 0, dur: 0 };
+    case 12: return { kind, x: cx - 34, y: cy + 6, ax: 1, ay: 0, a: 20, t: 0, dur: 0 };
+    case 13: return { kind, x: cx, y: cy + 6, a: 42, t: 0, dur: 0 };
+    case 14: return { kind, x: cx, y: cy, a: 40, t: 0, dur: 0 };
+    case 15: return { kind, x: cx, y: cy, a: 100, t: 0, dur: 0 };
+    case 16: return { kind, x: 150, y: cy + 10, ax: 520, ay: cy - 6, a: 18, t: 0, dur: 0 };
+    case 17: return { kind, x: cx, y: cy + 8, a: 128, t: 0, dur: 0 };
+    case 18: return { kind, x: cx + 50, y: cy + 10, ax: 0.3, ay: 0.95, a: 12, t: 0, dur: 0 };
+    case 19: return { kind, x: cx, y: cy + 8, a: 48, c: [7, 9, 2, 3, 0][n % 5], t: 0, dur: 0 };
+    case 20: return { kind, x: cx, y: cy + 4, a: 20, c: n % 7, t: 0, dur: 0 };
+    case 21: return { kind, x: cx, y: cy, a: 86, c: [2, 0, 9, 8][n % 4], t: 0, dur: 0 };
+    case 22: return { kind, x: cx, y: cy + 2, a: 24, t: 0, dur: 0 };
+    case 23: return { kind, x: cx, y: cy, a: 54, c: 2, t: 0, dur: 0 };
+    case 24: return { kind, x: cx, y: cy + 14, a: 94, t: 0, dur: 0 };
+    case 25: return { kind, x: cx, y: cy + 12, a: 34, t: 0, dur: 0 };
+    case 26: return { kind, x: cx, y: cy + 4, a: 24, t: 0, dur: 0 };
+  }
+  return { kind, x: cx, y: cy, a: 20, t: 0, dur: 0 };
+}
+const FX_SPACING = 1.55;
+
+function makeFxScene(only) {
+  const kinds = only !== null && only >= 1 && only <= 26 ? [only] : Array.from({ length: 26 }, (_, i) => i + 1);
+  const state = { time: 0, telegraphs: [], zones: [], projectiles: [], player: { x: 116, y: 266, form: 0, shield: 0 }, boss: null, enemies: [] };
+  let idx = 0, nextAt = 0, label = '';
+  return {
+    state, duration: kinds.length * FX_SPACING, actors: DEFAULT_ACTORS,
+    label: () => label,
+    reset() { idx = 0; nextAt = 0; label = ''; },
+    step(dt, now) {
+      while (idx < kinds.length && now + 1e-9 >= nextAt) {
+        const kind = kinds[idx], cycle = Math.floor(now / (kinds.length * FX_SPACING));
+        const fx = fxDemo(kind, idx + cycle);
+        vfx.spawnFx(fx);
+        label = `FX ${String(kind).padStart(2, '0')} · ${FX_NAMES[kind]}   a=${fx.a} b=${fx.b} c=${fx.c}`;
+        idx++; nextAt += FX_SPACING;
+      }
+    },
+  };
+}
+
+// telegraphs
+const TG_DUR = 1.2, TG_PERIOD = 1.6;
+function tgGeom(shape, cx, cy) {
+  switch (shape) {
+    case 0: return { shape: 0, x: cx - 140, y: cy - 24, ax: 1, ay: 0.06, a: 250, b: 26 };
+    case 1: return { shape: 1, x: cx, y: cy - 4, a: 84 };
+    case 2: return { shape: 2, x: cx - 104, y: cy + 22, ax: 0.955, ay: -0.296, a: 156, b: 0.62 };
+    case 3: return { shape: 3, x: cx, y: cy, a: 114, b: 46 };
+    case 4: return { shape: 4, x: cx + 10, y: cy + 30, a: 34 };
+  }
+}
+const TG_COMBOS = [];
+for (let s = 0; s < 5; s++) for (let sh = 0; sh < 5; sh++) TG_COMBOS.push({ shape: sh, style: s });
+function makeTgScene(only) {
+  const combos = only !== null ? [TG_COMBOS[clip(only, 0, 24)]] : TG_COMBOS;
+  const state = { time: 0, telegraphs: [], zones: [], projectiles: [], player: { x: 70, y: 300, form: 0, shield: 0 }, boss: null, enemies: [] };
+  const styleName = ['gold parry', 'teal ink', 'red dodge', 'petal', 'white/gold'];
+  const shapeName = ['LINE', 'CIRCLE', 'CONE', 'RING', 'COLUMN'];
+  let label = '';
+  return {
+    state, duration: combos.length * TG_PERIOD, actors: [],
+    label: () => label,
+    reset() { label = ''; },
+    step(dt, now) {
+      const i = Math.floor(now / TG_PERIOD) % combos.length, local = now - Math.floor(now / TG_PERIOD) * TG_PERIOD;
+      const c = combos[i];
+      const g = tgGeom(c.shape, 320, 222);
+      const t = Math.min(local, TG_DUR);
+      state.telegraphs = local < TG_DUR + 0.3 ? [{ ...g, style: c.style, t, dur: TG_DUR, locked: 1, kind: 0, active: 1 }] : [];
+      label = `TG ${shapeName[c.shape]} · style ${c.style} (${styleName[c.style]})   t=${t.toFixed(2)}/${TG_DUR}${local >= TG_DUR ? '  LOCKED' : ''}`;
+    },
+  };
+}
+function clip(v, a, b) { return v < a ? a : v > b ? b : v; }
+function makeTgAllScene() {
+  const state = { time: 0, telegraphs: [], zones: [], projectiles: [], player: { x: 70, y: 300, form: 0, shield: 0 }, boss: null, enemies: [] };
+  return {
+    state, duration: 0, actors: [],
+    label: () => 'telegraph grammar — gold parry · teal ink · red dodge-only hatch · petal mark · white/gold special',
+    reset() {},
+    step(dt, now) {
+      const w = (base, sp) => clip(base + sp * Math.sin(now * 1.3 + base * 2), 0.12, 0.96);
+      state.telegraphs = [
+        { shape: 0, x: 62, y: 158, ax: 1, ay: 0.03, a: 128, b: 14, style: 0, t: w(0.72, 0.16) * TG_DUR, dur: TG_DUR, locked: 1, active: 1 },
+        { shape: 2, x: 76, y: 324, ax: 0.86, ay: -0.5, a: 114, b: 0.5, style: 0, t: 0.88 * TG_DUR, dur: TG_DUR, locked: 1, active: 1 },
+        { shape: 1, x: 262, y: 186, a: 40, style: 1, t: w(0.55, 0.15) * TG_DUR, dur: TG_DUR, locked: 1, active: 1 },
+        { shape: 3, x: 370, y: 274, a: 62, b: 26, style: 2, t: w(0.72, 0.14) * TG_DUR, dur: TG_DUR, locked: 1, active: 1 },
+        { shape: 1, x: 478, y: 188, a: 46, style: 2, t: w(0.8, 0.12) * TG_DUR, dur: TG_DUR, locked: 1, active: 1 },
+        { shape: 4, x: 562, y: 294, a: 28, style: 1, t: w(0.62, 0.15) * TG_DUR, dur: TG_DUR, locked: 1, active: 1 },
+        { shape: 1, x: 250, y: 300, a: 24, style: 3, t: 0.72 * TG_DUR, dur: TG_DUR, locked: 1, active: 1 },
+        { shape: 3, x: 478, y: 306, a: 22, b: 8, style: 4, t: 0.92 * TG_DUR, dur: TG_DUR, locked: 1, active: 1 },
+      ];
+    },
+  };
+}
+
+// zones
+function makeZonesScene(only) {
+  const state = { time: 0, telegraphs: [], zones: [], projectiles: [], player: { x: 320, y: 320, form: 0, shield: 0 }, boss: null, enemies: [] };
+  const solo = only !== null && only >= 0 && only <= 7;
+  const ZDUR = solo ? 6.0 : 5.2;
+  return {
+    state, duration: 0, actors: [],
+    label: () => solo ? `ZONE ${only} · ${ZONE_NAMES[only]}  (r=58)` : 'zones — ink pool · fire · foxfire · lotus · sanctum · heal · slow · quake',
+    reset() {},
+    step(dt, now) {
+      const lt = now % (ZDUR + 0.5);
+      state.zones = [];
+      if (solo) {
+        state.zones.push({ kind: only, x: 320, y: 222, r: 58, t: lt, dur: ZDUR, tick: 0.45, team: 0, aux: 0, active: 1 });
+      } else {
+        for (let i = 0; i < 8; i++) {
+          const col = i % 4, row = (i / 4) | 0;
+          state.zones.push({ kind: i, x: 110 + col * 140, y: 182 + row * 106, r: 36, t: Math.max(0, lt - i * 0.04), dur: ZDUR, tick: 0.45, team: 0, aux: 0, active: 1 });
+        }
+      }
+    },
+    overlay(g) {
+      if (solo) return;
+      g.font = '9px monospace'; g.textBaseline = 'top';
+      for (let i = 0; i < 8; i++) {
+        const col = i % 4, row = (i / 4) | 0, x = 110 + col * 140, y = 182 + row * 106 + 46;
+        const tx = `${i} ${ZONE_NAMES[i]}`; const w = g.measureText(tx).width;
+        g.fillStyle = 'rgba(5,7,15,0.6)'; g.fillRect(Math.round(x - w / 2 - 3), Math.round(y - 1), Math.round(w + 6), 12);
+        g.fillStyle = '#ffe9a8'; g.fillText(tx, Math.round(x - w / 2), Math.round(y));
+      }
+    },
+  };
+}
+
+// projectiles
+function makeProjScene(only) {
+  const state = { time: 0, telegraphs: [], zones: [], projectiles: [], player: { x: 116, y: 266, form: 0, shield: 0 }, boss: null, enemies: [] };
+  const solo = only !== null && only >= 0 && only <= 13;
+  const period = 1.7;
+  const PDUR = 0.9;
+  let label = '';
+  const kinds = solo ? [only] : Array.from({ length: 14 }, (_, i) => i);
+  return {
+    state, duration: kinds.length * period, actors: DEFAULT_ACTORS,
+    label: () => label,
+    reset() { state.projectiles = []; label = ''; },
+    step(dt, now) {
+      const i = Math.floor(now / period) % kinds.length, local = now - Math.floor(now / period) * period;
+      const k = kinds[i];
+      if (local < dt * 1.5 && state.projectiles.length < 2) {
+        state.projectiles = [];
+        for (let r = 0; r < 3; r++) {
+          const dy = (r - 1) * 22;
+          state.projectiles.push({ team: 0, kind: k, x: 150, y: 218 + dy, vx: 250, vy: 0, r: PROJ_R[k], life: PDUR, maxLife: PDUR, pierce: 1, aux: 0 });
+          state.projectiles.push({ team: 1, kind: k, x: 490, y: 218 + dy, vx: -230, vy: 0, r: PROJ_R[k], life: PDUR, maxLife: PDUR, pierce: 1, aux: 0 });
+        }
+      }
+      for (const p of state.projectiles) { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
+      state.projectiles = state.projectiles.filter((p) => p.life > -0.2);
+      label = `PROJ ${String(k).padStart(2, '0')} · ${PROJ_NAMES[k]}   r=${PROJ_R[k]}   (top: team 0 player / bottom: team 1 enemy)`;
+    },
+  };
+}
+function makeProjAllScene() {
+  const state = { time: 0, telegraphs: [], zones: [], projectiles: [], player: { x: 320, y: 330, form: 0, shield: 0 }, boss: null, enemies: [] };
+  return {
+    state, duration: 0, actors: [],
+    label: () => 'all projectile kinds · left = player team 0 · right = enemy team 1 · aux=1 ink forms on blade & mirrorBlade',
+    reset() {},
+    step(dt, now) {
+      const list = state.projectiles; list.length = 0;
+      for (let k = 0; k < 14; k++) {
+        const y = 139 + k * 14.3;
+        const xl = 175 + ((now * 130 + k * 37) % 130) - 20;
+        const xr = 475 - ((now * 120 + k * 41) % 130) + 20;
+        list.push({ team: 0, kind: k, x: xl, y, vx: 130, vy: 0, r: PROJ_R[k] * 0.82, life: 1, maxLife: 1, pierce: 1, aux: (k === 0 || k === 7) ? 0 : 0 });
+        list.push({ team: 1, kind: k, x: xr, y, vx: -120, vy: 0, r: PROJ_R[k] * 0.82, life: 1, maxLife: 1, pierce: 1, aux: (k === 0 || k === 7) ? 1 : 0 });
+      }
+    },
+    overlay(g) {
+      g.font = '9px monospace'; g.textBaseline = 'middle';
+      const txt = (s, x, y, col) => { const w = g.measureText(s).width; g.fillStyle = 'rgba(5,7,15,0.62)'; g.fillRect(Math.round(x - w / 2 - 3), Math.round(y - 6), Math.round(w + 6), 12); g.fillStyle = col; g.fillText(s, Math.round(x - w / 2), Math.round(y)); };
+      txt('TEAM 0 · PLAYER', 220, 130, '#ffe9a8'); txt('TEAM 1 · ENEMY', 420, 130, '#ff9a6b');
+      g.textAlign = 'left';
+      for (let k = 0; k < 14; k++) { g.fillStyle = '#9fb6cf'; g.fillText(String(k) + ' ' + PROJ_NAMES[k], 46, 139 + k * 14.3); }
+      g.textAlign = 'left';
+    },
+  };
+}
+
+// bursts
+const BURST_PERIOD = 1.1;
+function makeBurstScene(only) {
+  const solo = only !== null && only >= 0 && only < BURST_NAMES.length;
+  const names = solo ? [BURST_NAMES[only]] : BURST_NAMES;
+  const state = { time: 0, telegraphs: [], zones: [], projectiles: [], player: { x: 116, y: 266, form: 0, shield: 0 }, boss: null, enemies: [] };
+  let idx = 0, nextAt = 0, label = '';
+  return {
+    state, duration: names.length * BURST_PERIOD, actors: DEFAULT_ACTORS,
+    label: () => label,
+    reset() { idx = 0; nextAt = 0; label = ''; },
+    step(dt, now) {
+      while (idx < names.length && now + 1e-9 >= nextAt) {
+        const name = names[idx], cycle = idx + Math.floor(now / (names.length * BURST_PERIOD));
+        const o = { dir: -0.9 + (cycle % 7) * 0.5 };
+        if (name === 'hit' || name === 'heavyHit') { o.color = [2, 0, 10, 8][cycle % 4]; }
+        if (name === 'kill' || name === 'death') { o.kind = cycle % 7; }
+        if (name === 'formSwap') o.to = cycle % 2;
+        if (name === 'playerHurt') o.dir = Math.PI;
+        if (name === 'perfectDodge') o.dir = -0.4 + 0.5 * (cycle % 3);
+        vfx.burst(name, 320, 224, o);
+        label = `burst('${name}')` + (o.kind !== undefined ? `  kind=${o.kind}` : '') + (o.to !== undefined ? `  to=${o.to}` : '') + (o.color !== undefined ? `  color=${o.color}` : '');
+        idx++; nextAt += BURST_PERIOD;
+      }
+    },
+  };
+}
+
+// hero: one composed skirmish frame for demo screenshots (everything interacting)
+const HERO_PERIOD = 2.8;
+function makeHeroScene() {
+  const state = { time: 0, telegraphs: [], zones: [], projectiles: [], player: { x: 250, y: 250, form: 0, shield: 2, shieldT: 3.2, parrySuccessT: 0 }, boss: null, enemies: [] };
+  let lastCycle = -1, fired = [0, 0, 0, 0];
+  const actors = [
+    { kind: 'hina', x: 250, y: 250, flip: false, form: 0 },
+    { kind: 'sumi', x: 512, y: 178 },
+    { kind: 'chochin', x: 168, y: 174 },
+    { kind: 'kasa', x: 96, y: 182 },
+  ];
+  return {
+    state, duration: 0, actors,
+    label: () => 'HERO · petal storm + parry + kill + sakura guard + foxfire + heal spring + telegraphs',
+    reset() { lastCycle = -1; fired = [0, 0, 0, 0]; },
+    step(dt, now) {
+      const cyc = Math.floor(now / HERO_PERIOD), T = now - cyc * HERO_PERIOD;
+      if (cyc !== lastCycle) { lastCycle = cyc; fired = [0, 0, 0, 0]; }
+      if (T >= 0.02 && !fired[0]) {
+        fired[0] = 1;
+        vfx.spawnFx({ kind: 7, x: 322, y: 226, a: 98, c: 0, dur: 1.15, t: 0 });
+        vfx.spawnFx({ kind: 1, x: 255, y: 246, ax: Math.cos(-0.32), ay: Math.sin(-0.32), a: 84, b: 1.8, c: 0, dur: 0.42, t: 0 });
+      }
+      if (T >= 0.36 && !fired[1]) {
+        fired[1] = 1;
+        vfx.burst('kill', 512, 178, { kind: 0, size: 20 });
+        vfx.burst('parry', 406, 244, { dir: 0.15 });
+        vfx.burst('hit', 468, 280, { dir: -0.4, color: 2, size: 15 });
+      }
+      if (T >= 0.78 && !fired[2]) {
+        fired[2] = 1;
+        vfx.burst('heal', 146, 294);
+        vfx.burst('hit', 486, 296, { dir: 2.2, color: 10, size: 14 });
+      }
+      const list = state.projectiles; list.length = 0;
+      const addP = (team, kind, x, y, vx, vy, r, aux) => list.push({ team, kind, x, y, vx, vy, r, life: 9, maxLife: 9, pierce: 1, aux: aux || 0 });
+      for (let i = 0; i < 3; i++) { const u = (T * 1.1 + i * 0.4) % 1; addP(0, 0, 286 + u * 220, 232 - u * 40 + i * 7, 300, -40, 10, 0); }
+      { const u = (T * 0.95 + 0.55) % 1; addP(0, 0, 396 + u * 100, 300 - u * 20, 200, -30, 10, 1); }
+      for (let i = 0; i < 2; i++) { const u = (T * 1.3 + i * 0.5) % 1; addP(0, 5, 270 + u * 230, 274 - u * 40 + i * 10, 430, -70, 7, 0); }
+      { const u = (T * 0.8 + 0.1) % 1; addP(1, 2, 500 - u * 130, 262 + Math.sin(u * 6) * 10, -130, 0, 8, 0); }
+      { const u = (T * 0.9 + 0.45) % 1; addP(1, 1, 506 - u * 150, 258 - Math.sin(u * 5) * 8, -150, 0, 8, 0); }
+      state.zones = [
+        { kind: 2, x: 492, y: 300, r: 28, t: Math.min(T + 0.3, HERO_PERIOD + 0.2), dur: HERO_PERIOD + 0.6, tick: 0.45, team: 0, aux: 0, active: 1 },
+        { kind: 5, x: 140, y: 298, r: 26, t: T + 0.1, dur: HERO_PERIOD + 1.0, tick: 0.45, team: 0, aux: 0, active: 1 },
+      ];
+      const k1 = Math.min(0.94, (T + 0.9) / 2.6), k2 = Math.min(0.92, (T + 0.5) / 2.4);
+      state.telegraphs = [
+        { shape: 3, x: 176, y: 180, a: 46, b: 20, style: 2, t: k1, dur: 1, locked: k1 > 0.76 ? 1 : 0, active: 1 },
+        { shape: 2, x: 566, y: 196, ax: -0.95, ay: 0.31, a: 96, b: 0.42, style: 0, t: k2, dur: 1, locked: k2 > 0.76 ? 1 : 0, active: 1 },
+      ];
+      state.player.parrySuccessT = T > 0.36 ? Math.max(0, 0.32 - (T - 0.36)) : 0;
+      state.player.shieldT = 3.2 - T;
+    },
+  };
+}
+
+// ambient
+function makeAmbientScene() {
+  const state = { time: 0, telegraphs: [], zones: [], projectiles: [], player: { x: 140, y: 268, form: 0, shield: 0 }, boss: null, enemies: [] };
+  let dtLast = 0;
+  const R_NAMES = ['shrine (sakura petals, warm shafts)', 'bamboo (leaves, fireflies, jade shafts)', 'sanctum (ash petals, embers, crimson shafts)'];
+  return {
+    state, duration: 13.5, actors: DEFAULT_ACTORS, ambientScene: true,
+    label: () => `ambient(ctx, region=${Math.floor((simT % 13.5) / 4.5)})  · ${R_NAMES[Math.floor((simT % 13.5) / 4.5)]}`,
+    reset() { dtLast = 0; },
+    step(dt) { dtLast = dt; },
+    drawAmbient(g) { vfx.ambient(g, Math.floor((simT % 13.5) / 4.5), simT, dtLast); },
+  };
+}
+
+// stress / benchmark
+function makeStressScene() {
+  const state = { time: 0, telegraphs: [], zones: [], projectiles: [], player: { x: 116, y: 266, form: 0, shield: 0 }, boss: null, enemies: [] };
+  let accFx = 0, seedN = 1;
+  const rnd = () => { seedN = (seedN * 1664525 + 1013904223) >>> 0; return seedN / 4294967296; };
+  return {
+    state, duration: 0, actors: DEFAULT_ACTORS,
+    label: () => `STRESS · particles=${vfx.stats().particles} fx=${vfx.stats().fx}`,
+    reset() { accFx = 0; seedN = 1; },
+    step(dt, now) {
+      // continuous projectiles
+      if (state.projectiles.length < 10) {
+        for (let i = state.projectiles.length; i < 10; i++) {
+          const k = i % 14;
+          state.projectiles.push({ team: i % 2, kind: k, x: 80 + rnd() * 480, y: 150 + rnd() * 160, vx: (rnd() < 0.5 ? 1 : -1) * (90 + rnd() * 80), vy: (rnd() - 0.5) * 30, r: PROJ_R[k], life: 99, maxLife: 99, pierce: 1, aux: k === 7 ? 1 : 0 });
+        }
+      }
+      for (const p of state.projectiles) {
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        if (p.x < 50 || p.x > 590) p.vx = -p.vx;
+        if (p.y < 140 || p.y > 320) p.vy = -p.vy;
+      }
+      accFx += dt;
+      // fill ~3000 particles with particle-only bursts (no composite FX) so the load is particle-dominated
+      let guard = 0;
+      while (vfx.stats().particles < 3030 && guard++ < 14) {
+        const names = ['heal', 'levelUp', 'gateOpen', 'death', 'kill', 'parry', 'formSwap', 'shieldBreak'];
+        const nm = names[(rnd() * names.length) | 0];
+        vfx.burst(nm, 70 + rnd() * 500, 150 + rnd() * 170, { noFx: true, dir: rnd() * TAU, kind: (rnd() * 7) | 0, to: rnd() < 0.5 ? 0 : 1, color: (rnd() * 10) | 0, amp: 1.15 });
+      }
+      // realistic amount of composite FX alive (about 6)
+      while (vfx.stats().fx < 4 && accFx >= 0.1) {
+        accFx -= 0.1;
+        const kinds = [7, 24, 25, 15, 17, 10, 4, 20, 23, 13, 14, 21];
+        const k = kinds[(rnd() * kinds.length) | 0];
+        vfx.spawnFx({ kind: k, x: 70 + rnd() * 500, y: 160 + rnd() * 150, ax: rnd() * 2 - 1, ay: rnd() * 2 - 1, a: k === 7 ? 70 : k === 24 ? 80 : 44, b: k === 10 ? 0.6 : 0, c: (rnd() * 7) | 0, t: 0, dur: 0 });
+      }
+      if (accFx > 0.5) accFx = 0.5;
+    },
+  };
+}
+
+// tour: cycles through everything
+const TOUR_SEGS = [
+  { name: 'telegraphs', dur: 12 },
+  { name: 'fx', dur: 26 * FX_SPACING },
+  { name: 'zones', dur: 8 },
+  { name: 'projectiles', dur: 14 * 1.7 },
+  { name: 'bursts', dur: 19 * 1.1 },
+  { name: 'ambient', dur: 13.5 },
+];
+function makeTourScene() {
+  let segIdx = -1, sub = null, subStart = 0;
+  const total = TOUR_SEGS.reduce((s, x) => s + x.dur, 0);
+  const scene = {
+    state: null, duration: total, actors: DEFAULT_ACTORS, isTour: true,
+    label: () => sub ? sub.label() : '',
+    reset() { segIdx = -1; sub = null; subStart = 0; },
+    step(dt, now) {
+      let t0 = 0, i = 0;
+      for (; i < TOUR_SEGS.length; i++) { if (now < t0 + TOUR_SEGS[i].dur) break; t0 += TOUR_SEGS[i].dur; }
+      if (i >= TOUR_SEGS.length) i = TOUR_SEGS.length - 1;
+      if (i !== segIdx) { segIdx = i; subStart = t0; sub = makeScene(TOUR_SEGS[i].name, null); sub.reset(); sub.step(0, 0); }
+      sub.step(dt, now - subStart);
+    },
+    get sub() { return sub; },
+  };
+  return scene;
+}
+
+function makeScene(name, only) {
+  switch (name) {
+    case 'fx': return makeFxScene(only);
+    case 'telegraphs': return only === -1 ? makeTgAllScene() : makeTgScene(only);
+    case 'tgall': return makeTgAllScene();
+    case 'zones': return makeZonesScene(only);
+    case 'projectiles': return makeProjScene(only);
+    case 'projall': return makeProjAllScene();
+    case 'bursts': return makeBurstScene(only);
+    case 'hero': return makeHeroScene();
+    case 'ambient': return makeAmbientScene();
+    case 'stress': return makeStressScene();
+    case 'tour': return makeTourScene();
+  }
+  return makeTourScene();
+}
+
+// ------------------------------------------------------------------ runtime state
+let scene = makeTourScene(), scName = 'tour', scOnly = null, simT = 0, playing = !qs.has('still'), quality = qs.has('q') ? +qs.get('q') : 2;
+vfx.setQuality(quality);
+bgName = '';
+
+function resetAll() {
+  vfx.reset(); simT = 0;
+  if (scName === 'tour') scene = makeTourScene(); else scene = makeScene(scName, scOnly);
+  scene.reset();
+  if (scene.state) scene.state.time = 0;
+}
+
+function activeScene() { return scene.isTour ? scene.sub : scene; }
+
+function tick(dt) {
+  simT += dt;
+  if (scene.duration && simT >= scene.duration) {
+    if (scene.isTour) { simT -= scene.duration; scene.reset(); }
+    else { simT -= scene.duration; scene.reset(); }
+  }
+  scene.step(dt, simT);
+  const as = activeScene();
+  if (as && as.state) as.state.time = simT;
+  if (scene.state) scene.state.time = simT;
+  const _u0 = performance.now();
+  vfx.update(dt);
+  uLast = performance.now() - _u0;
+  lastDt = dt;
+}
+let lastDt = 0;
+
+function drawLabel(g, txt, x, y) {
+  if (!txt) return;
+  g.font = '10px monospace'; g.textBaseline = 'top';
+  const w = g.measureText(txt).width;
+  g.fillStyle = 'rgba(5,7,15,0.72)'; g.fillRect(x - 4, y - 3, Math.ceil(w) + 8, 15);
+  g.fillStyle = '#ffe9a8'; g.fillText(txt, x, y);
+}
+
+function renderFrame() {
+  setBg(bgTheme);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(bgCanvas, 0, 0);
+  const as = activeScene();
+  const st = as && as.state ? as.state : { time: simT, telegraphs: [], zones: [], projectiles: [] };
+  st.time = simT;
+  const actors = as ? as.actors : [];
+  if (as && as.ambientScene) {
+    vfx.ambient(ctx, Math.floor((simT % 13.5) / 4.5), simT, lastDt);
+    // ambient scene also shows a little of the floor layer so the layer order is honest
+    ctx.save(); ctx.globalAlpha = 1; vfx.drawUnder(ctx, st); drawActors(ctx, actors, simT); vfx.drawOver(ctx, st); ctx.restore();
+  } else {
+    vfx.drawUnder(ctx, st);
+    drawActors(ctx, actors, simT);
+    vfx.drawOver(ctx, st);
+  }
+  if (as && as.overlay) as.overlay(ctx);
+  const label = as && as.label ? as.label() : '';
+  if (label && bgTheme !== 'none') drawLabel(ctx, label, 9, 343);
+  // caption
+  const stat = vfx.stats();
+  capEl.textContent = `quality ${quality} · bg ${bgTheme}`;
+  labelEl.textContent = label || scName;
+  statsEl.textContent = `particles ${stat.particles}  fx ${stat.fx}  t=${simT.toFixed(2)}s`;
+}
+
+// ------------------------------------------------------------------ public hooks for QA / bench
+function setScene(name, only, bg) {
+  scName = name; scOnly = only === undefined || only === null ? null : only;
+  if (bg) bgTheme = bg;
+  resetAll();
+}
+function seek(t) {
+  resetAll();
+  if (scene.state) scene.state.time = 0;
+  if (scene.duration && t > scene.duration) t = t % scene.duration;   // looping scenes seek inside one cycle
+  if (t <= 0) { scene.step(0, 0); const as = activeScene(); if (as && as.state) as.state.time = 0; renderFrame(); return; }
+  let guard = 0;
+  while (simT < t - 1e-7 && guard++ < 4000) tick(Math.min(DT, t - simT));
+  if (scene.state) scene.state.time = simT;
+  renderFrame();
+}
+function stepFrames(n, dt = DT) { for (let i = 0; i < n; i++) tick(dt); renderFrame(); }
+
+window.__lab = {
+  vfx, setScene, seek, step: stepFrames, render: renderFrame, tick,
+  get simT() { return simT; },
+  get scene() { return scName; },
+  get state() { const as = activeScene(); return as ? as.state : null; },
+  pause() { playing = false; }, play() { playing = true; },
+  setBg(b) { bgTheme = b; bgCanvas = null; },
+};
+
+window.__bench = async function bench(seconds = 10, qualityLvl = 2) {
+  setScene('stress', null, 'dark'); simT = 0;
+  vfx.setQuality(qualityLvl); quality = qualityLvl;
+  const frames = Math.round(seconds * 60), warm = 90;
+  const ctx = stage.getContext('2d');
+  const out = [];
+  let uSum = 0, dSum = 0, pSum = 0, pMax = 0;
+  const as = activeScene(), st = as.state;
+  for (let f = 0; f < frames + warm; f++) {
+    await new Promise((r) => requestAnimationFrame(r));
+    const t0 = performance.now();
+    tick(DT);
+    st.time = simT;
+    vfx.drawUnder(ctx, st);
+    vfx.drawOver(ctx, st);
+    const t2 = performance.now();
+    const ps = vfx.stats().particles;
+    if (f >= warm) {
+      out.push({ u: uLast, d: t2 - t0 - uLast, tot: t2 - t0, p: ps });
+      uSum += uLast; dSum += t2 - t0 - uLast; pSum += ps; if (ps > pMax) pMax = ps;
+    }
+  }
+  out.sort((a, b) => a.tot - b.tot);
+  const mid = out.slice(Math.floor(frames * 0.1), Math.ceil(frames * 0.9));
+  const trim = mid.reduce((s, x) => s + x.tot, 0) / Math.max(1, mid.length);
+  return {
+    frames, seconds, quality: qualityLvl,
+    avgUpdateMs: +(uSum / frames).toFixed(3), avgDrawMs: +(dSum / frames).toFixed(3), avgTotalMs: +((uSum + dSum) / frames).toFixed(3),
+    trimmedAvgMs: +trim.toFixed(3),
+    p50Ms: +out[Math.floor(frames * 0.5)].tot.toFixed(3), p95Ms: +out[Math.floor(frames * 0.95)].tot.toFixed(3), maxMs: +out[frames - 1].tot.toFixed(3),
+    avgParticles: Math.round(pSum / frames), maxParticles: pMax,
+    over4msPct: +(100 * out.filter((x) => x.tot > 4).length / frames).toFixed(1),
+  };
+};
+let uLast = 0;
+
+// sync CPU-only benchmark (no rAF pacing) for a pure JS cost lower bound
+window.__benchSync = function benchSync(seconds = 5, qualityLvl = 2) {
+  setScene('stress', null, 'dark');
+  vfx.setQuality(qualityLvl);
+  const frames = Math.round(seconds * 60);
+  for (let f = 0; f < 90; f++) tick(DT);
+  let uSum = 0, dSum = 0, pSum = 0, maxMs = 0;
+  for (let f = 0; f < frames; f++) {
+    const t0 = performance.now(); tick(DT); const t1 = performance.now(); renderFrame(); const t2 = performance.now();
+    uSum += t1 - t0; dSum += t2 - t1; pSum += vfx.stats().particles; maxMs = Math.max(maxMs, t2 - t0);
+  }
+  return { avgUpdateMs: +(uSum / frames).toFixed(3), avgDrawMs: +(dSum / frames).toFixed(3), avgTotalMs: +((uSum + dSum) / frames).toFixed(3), maxMs: +maxMs.toFixed(3), avgParticles: Math.round(pSum / frames) };
+};
+
+// URL params: ?scene=fx&only=7&t=12.3&bg=dark&q=2&auto=0
+const pScene = qs.get('scene') || 'tour';
+let pOnly = qs.has('only') ? +qs.get('only') : null;
+if (pScene === 'telegraphs' && qs.get('only') === 'all') pOnly = -1;
+bgTheme = qs.get('bg') || 'dark';
+setScene(pScene, pOnly, bgTheme);
+if (qs.has('t')) { playing = false; seek(+qs.get('t')); }
+else if (qs.has('still')) { playing = false; seek(0); }
+else { tick(0); renderFrame(); }
+if (qs.get('auto') === '0') playing = false;
+
+// scene buttons
+const bar = document.getElementById('scenes');
+const btns = [];
+for (const nm of ['tour', 'fx', 'telegraphs', 'tgall', 'zones', 'projectiles', 'projall', 'bursts', 'hero', 'ambient', 'stress']) {
+  const b = document.createElement('button'); b.textContent = nm; b.onclick = () => {
+    setScene(nm, null); simT = 0; playing = true;
+    if (nm === 'telegraphs') b.title = 'all telegraph combos';
+    btns.forEach((x) => x.classList.toggle('on', x === b));
+  };
+  if (nm === scName) b.classList.add('on');
+  bar.appendChild(b); btns.push(b);
+}
+let lastNow = 0, acc = 0;
+function loop(now) {
+  requestAnimationFrame(loop);
+  if (!playing) { lastNow = now; return; }
+  if (!lastNow) lastNow = now;
+  let d = (now - lastNow) / 1000; lastNow = now;
+  if (d > 0.1) d = 0.1;
+  acc += d;
+  let n = 0;
+  while (acc >= DT && n < 4) { tick(DT); acc -= DT; n++; }
+  if (n > 0) renderFrame();
+}
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { playing = !playing; e.preventDefault(); }
+  else if (e.code === 'Period') { playing = false; stepFrames(1); }
+});
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

@@ -101,11 +101,23 @@ assert.equal(veteranStore.getItem(ONBOARDING_KEY), "1");
 veteran.replay();
 assert.equal(veteran.begin(), true);
 
-// ---------- Approaching the shrine flips the goal even with no carry ----------
+// ---------- The goal never flips to the shrine empty-handed ----------
+// (Judge 2 P0-5 / Judge 4 P0-5: collect persists until >=2 carried, or the
+// shrine is reached WITH a light aboard.)
 const approaching = createOnboardingState({});
 approaching.begin();
 approaching.update({ dt: 0.1, carried: 0, beaconDistance: 60 });
-assert.equal(approaching.snapshot().stage, STAGE.shrine);
+assert.equal(approaching.snapshot().stage, STAGE.collect, "zero carry keeps the collect goal");
+approaching.update({ dt: 0.1, carried: 0, beaconDistance: 26 });
+assert.equal(approaching.snapshot().stage, STAGE.collect, "reaching the shrine empty-handed still gathers first");
+approaching.update({ dt: 0.1, carried: 1, beaconDistance: 26 });
+assert.equal(approaching.snapshot().stage, STAGE.shrine, "shrine reached with a light flips the goal");
+const holding = createOnboardingState({});
+holding.begin();
+holding.update({ dt: 0.1, carried: 1, beaconDistance: 320 });
+assert.equal(holding.snapshot().stage, STAGE.collect, "one light + distant shrine stays collecting");
+holding.update({ dt: 0.1, carried: 2, beaconDistance: 320 });
+assert.equal(holding.snapshot().stage, STAGE.shrine, "two lights flips the goal");
 
 // ---------- Patience bows out of the UI without losing the win ----------
 const patient = createOnboardingState({ storage: fakeStorage() });
@@ -341,11 +353,12 @@ assert.ok(guidedStarter, "guidedBeacon finds the shrine ahead of spawn");
 assert.equal(guidedStarter.z, starter.z);
 assert.ok(Math.abs(guidedStarter.distance - Math.hypot(starter.x - spawnX, starter.z)) < 1e-9);
 
-// The starter shrine is not streamed in from spawn (ACTIVE_RADIUS 235), so
-// structures.ahead() must find it from the deterministic anchor stream.
+// LD-069: beacons are protected from de-overlap, so the starter shrine is a
+// real active structure from spawn (no more phantom guide to a culled beacon).
 const freshStructures = createStructures(THREE, { world });
-assert.equal(guidedBeacon({ x: spawnX, z: 0 }, freshStructures.structures), null,
-  "no active shrine is ahead of spawn");
+const activeStarter = guidedBeacon({ x: spawnX, z: 0 }, freshStructures.structures);
+assert.ok(activeStarter, "the active starter shrine is present from spawn");
+assert.equal(activeStarter.z, starter.z);
 const streamAhead = freshStructures.ahead("beacon", spawnX, 0);
 assert.ok(streamAhead, "structures.ahead finds a shrine ahead from spawn");
 assert.equal(streamAhead.id, starter.id);

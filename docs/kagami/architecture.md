@@ -1,123 +1,77 @@
-# KAGAMI architecture (4.2)
+# KAGAMI 9.0 architecture
 
-*11 modules, one canvas, one fixed-step loop. See `redesign-4.0.md` for the
-game design, `redesign-4.1.md` for the animation/combat iteration and
-`redesign-4.2.md` for the art redraw.*
+## One canvas, one Blood core, one thin host
 
-## Layers
+```
+apps/kagami/
+├─ blood/                 Blood 0.0.25 package (the whole run simulation)
+│  ├─ package.blood
+│  ├─ build.sh            blood test/check/lint + wasm build
+│  └─ src/*.blood         types, util, entities, damage, player, skills,
+│                         enemies, boss, progress, world, export, tests
+├─ kagami.wasm            compiled core (zero host imports, ~176 KB)
+├─ index.html             shell + boot watchdog
+├─ styles.css             shell / hints / focus ring
+└─ js/
+   ├─ main.js             boot, settings, canvas fit, input/audio unlock, loop, hooks
+   ├─ bridge.js           WASM loader + snapshot parser (3,584 floats)
+   ├─ host.js             title/hub/dialogue/dojo/settings/mirror/confirm/pause
+   │                      state, run lifecycle, save/meta, a11y live region
+   ├─ content.js          display copy: regions, boons, weapons, events, dialogue
+   ├─ render.js           draws snapshot + all host screens on 640×360 canvas
+   ├─ core.js             fixed 60 Hz loop, input, 5×7 + 7×9 pixel fonts, audio
+   ├─ rig.js              one key-posed pixel rig for 11 actors (+ dev/rig-src)
+   ├─ vfx.js              pooled particles, telegraphs, zones, projectiles, FX
+   ├─ icons.js            boon icons (28×28 / 40×40)
+   ├─ art/backdrops.js    painted plate pack + live ambient layers + fallbacks
+   └─ art/ui.js           panels, bars, keycaps, glyphs, pips
+   └─ art.js              Pen rasteriser (kept: icons.js draws with it)
+apps/kagami/legacy/       pre-9.0 game.js, hina.js, enemies-art.js,
+                          boss-art.js, sprites.js, vfx-art.js — unused reference
+```
 
-One 640×360 canvas (`#view`), drawn in one pass per animation frame at whole
-pixels:
+## Frame flow
 
-1. baked arena backdrop (offscreen canvas from `art.js`)
-2. animated ambient motes/petals/leaves
-3. floor telegraphs, zones, rings (all in the same `(x, y)` floor space as
-   hit detection, so the painted warning is the hitbox)
-4. afterimages
-5. actors depth-sorted by `y` (player, yokai, boss) with contact shadows
-6. slash arcs, projectiles, particles
-7. floating damage/status text
-8. warm screen flash / low-health vignette
-9. HUD (petals, bloom, active skill slots, boss bar, stage banner, hint)
-10. overlay (dialogue, draft cards, pause, settings, retry)
+1. `main.js` runs `createLoop` (fixed 1/60 s step). Each tick calls
+   `host.tick(dt)`:
+   - host scenes (title/hub/dialogue/dojo/overlay) update locally;
+   - in a run, held keys + consumed presses become an input bitmask and
+     `core.tick(held, pressed, ax, ay, dt)` writes the 3,584-float snapshot;
+   - header[32] carries the tick's events (hits, parry, tells, boss phase,
+     room clear, death, ending…) which the host maps to audio SFX and state
+     transitions; `host.prepareFrame()` spawns new core FX slots into `vfx`.
+2. Once per animation frame `drawFrame(ctx, host)` draws: plate + ambient,
+   world transform (shake/zoom), `vfx.drawUnder` (telegraphs, zones, ground
+   FX), actors depth-sorted by floor `y` via `drawActor` (rig cache →
+   `drawImage`), `vfx.drawOver` (projectiles, slashes, particles), post FX,
+   floating texts, flash, HUD, run sub-screens (draft/shop/event/dead/gates)
+   and host overlays (pause+BUILD, map, settings, mirror, confirm, dojo).
+3. `host.updateAria()` keeps `#sr-status` (aria-live polite) in sync with the
+   current scene, overlay, build, and run state.
 
-`imageSmoothingEnabled = false` on every context; CSS integer-scales the
-canvas (640×360 → 1280×720 at 2×, 1920×1080 at 3×).
+## Blood snapshot (see `docs/kagami/9.0-overhaul.md` §5)
 
-## Loop and input
+Header (128) · Player (64) · Boss (64) · Enemies 32×24 · Projectiles 64×12 ·
+Telegraphs 32×16 · Zones 32×12 · FX 48×12 · Texts 24×8 · Choices (96).
+`bridge.js` parses it into plain objects; the renderer never mutates it.
 
-- `createLoop` in `core.js`: fixed 60 Hz step via accumulator, max 5 steps
-  per frame, render once per frame. `?step` boots paused; `window.__step(n)`
-  runs n steps and renders once.
-- `game.tick(step)` always advances the input clock, then:
-  hitstop skips the simulation (shake/flash still decay); otherwise
-  `dt = step * (slowmo > 0 ? 0.34 : 1)` and the simulation advances.
-- Input has a 0.18 s press buffer consumed through `input.tap(action)`.
-  `game.js` copies presses into the player's per-action buffer, so an input
-  made during hitstop or at the end of an attack still fires on the first
-  legal frame. Default bindings are in `core.js` (`KEYMAP`).
+## Save / meta
 
-## Modules
+- `kagami_v9_meta`: `{moon, vit, parry, hand, castCd, revive, weapon, clears,
+  deaths, totalTime, bestStage, bestMoon, tutorialSeen, seen{cold_open, thief}}`.
+- `kagami_v9_run`: stage-entry run save `{seed, weapon, stage, hp, maxHp, gilt,
+  moonBonus, runTime, slots[3], passives[], reviveUsed}` — resumed with
+  `k_resume_run` + `k_set_slot` + `k_set_passive` before the first tick.
+- `kagami_v9_settings`: `{shake, reduced, sound, volume}`; OS
+  `prefers-reduced-motion` is a runtime overlay only (locks rows, forces
+  reduced + shake off) and never overwrites stored prefs.
+- Payouts: clear `round((80 + moonBonus) × (1 + 0.15·moon-siphon))`;
+  death `12 + 4×stage + moonBonus`.
 
-| file | exports / owns |
-|---|---|
-| `core.js` | `W/H`, `PAL`, math, `createInput`, `createLoop`, `drawText/textWidth/wrapLines`, `Audio` (SFX + sequenced tracks), save/settings |
-| `art.js` | `Pen` (scanline pixel rasteriser + outline), `getBackground(id)`, `FLOOR` bounds |
-| `hina.js` | Hina + Mirror Thief frame strips (`sakura`, `ink`, `thief` palettes) |
-| `enemies-art.js` | Yokai frame strips (`chochin`, `kasa`, `sumi`, `koi`, `oni`) |
-| `boss-art.js` | Bell Widow + Ink Crane calm/rage frame strips |
-| `icons.js` | 12 skill icons |
-| `sprites.js` | `getSprites()` → `{ spr, icons, anim }`, `getDissolve(frame)`; each frame has `canvas`, `ax/ay` and lazy tinted copies (`warm/cool/gold/jade/pink/dark/white`); `anim` holds per-actor frame groups and flat aliases kept for old ids |
-| `content.js` | `REGIONS`, `stageInfo(i)`, `ENEMIES`, `BOSSES`, `SKILLS`, `DIALOGUE`, `ENDING` |
-| `game.js` | `createGame({ input, audio, settings, onSettingsChange })`; owns flow, player, enemies, bosses, skills, draft, save |
-| `render.js` | `drawFrame(ctx, game)`; reads state only |
-| `main.js` | canvas fit, input/audio/settings wiring, hooks |
+## Testing
 
-## State and flow
-
-`game.scene` ∈ `title | dialogue | draft | play | ending`.
-`game.overlay` ∈ `null | pause | settings | dead` (pauses the simulation).
-`game.progress` (saved as `kagami_v4_save`):
-`{ v:4, stage, skills[3], lv{id:1..3}, seen[], deaths, totalTime, completed }`.
-
-- `newGame()` clears the save, plays `cold_open`, then `startStage(0)`.
-- `startStage(i)` sets region/kind/background, spawns wave data or the boss,
-  saves progress, and for the Mirror Thief may open `thief` dialogue once.
-- Arena: waves spawn one after another in `tick` (0.55 s first delay,
-  0.9 s breath between waves); clearing the last wave sets `awaitingClear`
-  → heals one petal → `openDraft()`.
-- Boss: `damageBoss` triggers the 50 % transition then death; death clears
-  telegraphs/projectiles/rings, kills adds, and queues the reward draft
-  (or the ending after stage 5).
-- `openDraft()` offers three distinct cards: unowned actives while
-  `skills.length < 3`, any owned skill below level 3, unowned passives.
-  `pickDraft(i)` applies the pick, saves, and starts the next stage.
-- Death: `killPlayer()` saves, `overlay='dead'` after 0.85 s; Enter calls
-  `retryStage()` (same stage, full petals, skills untouched).
-
-## Combat contracts
-
-- All distances are screen-floor pixels `(x, y)`; actors are circles `r`.
-  FLOOR = `{ x0:58, x1:582, y0:216, y1:340 }`.
-- Player: `state` ∈ `idle | dash | attack | charge | cast | parry | flip |
-  hurt | dead`; actions are in `game.js` (`startAttack`, `startDash`,
-  `startParry`, `startFlip`, `castSkill`). Attack `active: [a0,a1]` frames
-  resolve through `coneHit` with a per-swing `Set`; dash cancels any attack
-  after its first active beat and chains the dash attack out of the dash.
-- `damagePlayer` order: invuln → dash/flip i-frames → parry window →
-  Shield → hit. Parry calls `parrySuccess` (slow-mo, hitstop, bloom,
-  Mirror Heart, stagger source).
-- Enemies: `state` ∈ `rise | chase | windup | strike | recover | stagger |
-  dead`. `startEnemyWindup` creates the exact floor telegraph(s) in
-  `game.telegraphs` whose `onFire` commits the hit/projectile; enemy state
-  only drives pose/lunge/cooldown. Attack tokens: `enemyToken()` allows two
-  melee or one ranged wind-up.
-- Bosses: own objects in `game.boss`; `busy` gates new attacks, telegraphs
-  drive the damage, `dashT` interpolates dashes, `phase` flips after
-  `transition`. All per-boss logic lives in `updateBellWidow`,
-  `updateInkCrane`, `updateMirrorThief`.
-- Projectiles (`game.projectiles`), zones (`game.zones`), rings
-  (`game.rings`), timers (`game.timers`), particles, texts and slash VFX
-  are plain arrays on `game` updated in `tick`.
-- HP is integer petals (8 max); enemies hit for 1 (oni and most boss blows 2;
-  rings/zones 1). Boss HP 540 / 640 / 780; `player.bloom` 0..100.
-
-## Testing hooks
-
-`window.__game` (`game`, `input`, `loop`, `audio`, getters, `press/hold/
-release`, `newGame`, `continueGame`, `toTitle`, `startStage`, `retry`,
-`debug.{spawnEnemy,spawnBoss,damageEnemy,damageBoss,dealHit,castSkill,…}`),
-`window.__step(n)` (advances n fixed steps, renders once, returns snapshot),
-`window.__snap()`.
-
-Run `node scripts/kagami-qa.mjs`: it serves `apps/kagami/`, boots Chromium
-at 1280×720, asserts 29 feel/flow contracts (including auto-aim, riposte
-×1.75, juggle damage and multi-frame strips/dissolve) and writes clean review
-stills plus action shots to `qa-shots/`.
-
-4.1 combat contracts: `autoAim(p, range)` snaps standing light/heavy/skill
-aim to the nearest target; `parrySuccess` sets `player.riposteT = 0.85` and
-the next attack gets `atk.riposte` (×1.75, crit hitstop/shake, `RIPOSTE`
-text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
-`killEnemy` launches with `vz` and `render.js` plays `getDissolve()` over the
-0.55 s `deathT`.
+- `bash apps/kagami/blood/build.sh` — 12/12 Blood tests, check, lint, wasm.
+- `node scripts/kagami-core-check.mjs` — 29/29 pure-Node contract checks.
+- `node scripts/kagami-qa.mjs` — 63/63 headless browser flow checks, 0 console
+  errors/warnings, screenshots in `qa-shots/kagami-9.0-*.png`.
+- `node scripts/kagami-anim-sheet.mjs` — real in-game attack contact sheet.

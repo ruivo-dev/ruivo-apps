@@ -24,6 +24,18 @@ const RIVAL_LIVERIES = [
 const RACE_PACE = [1.0, 0.965, 0.935, 0.905, 0.875, 0.85];
 const LANES = [-52, -26, 0, 26, 52, 13];
 
+// Each mountain fields a different pack temperament: line weave, wobble and
+// lane spread change the shape of the fight, not just the speed number.
+export const RACE_TEMPERAMENTS = {
+  peak: { weave: 22, wobble: 9, lane: 1 },
+  needle: { weave: 30, wobble: 14, lane: 0.82 },
+  hollow: { weave: 16, wobble: 7, lane: 1.12 },
+  redhorn: { weave: 34, wobble: 16, lane: 0.96 },
+  gale: { weave: 40, wobble: 20, lane: 1.18 },
+  glassfall: { weave: 26, wobble: 8, lane: 0.88 },
+  glacier: { weave: 18, wobble: 6, lane: 1.06 },
+};
+
 /** Default number of rivals in a race (the player makes it +1 racers). */
 export const RACE_FIELD = 5;
 
@@ -43,7 +55,7 @@ export function rivalFor(map, playerCharacterId, slot = 0) {
  * mountain difficulty: The Peak ~63.5 m/s (~136 s), Gale Pass ~77.5 m/s.
  */
 export function rivalSpeed(map) {
-  return 60 + (map.difficulty || 1) * 3.5;
+  return 56 + (map.difficulty || 1) * 3.2;
 }
 
 function nameTagTexture(name, livery) {
@@ -125,7 +137,15 @@ export class Rival {
     scene.add(this.tag);
 
     this.active = false;
-    this.speed = 60;
+    this.world = null;
+    this.temperament = RACE_TEMPERAMENTS.peak;
+    this._avoid = 0;
+    this._hazardX = 0;
+    this._hazardY = 0;
+    this.speed = 60; // nominal/base pace (sets the target time & grid order)
+    this.currentSpeed = 60; // live pace after bounded rubber-banding
+    this.rubber = 1;
+    this.finishedAt = null;
     this.startZ = 0;
     this.finishZ = 0;
     this.scheduledTime = 0;
@@ -147,9 +167,17 @@ export class Rival {
   }
 
   /** Put this racer on the grid for the mountain at a given target speed. */
-  start(map, speed, mapIndex = 0) {
+  start(map, speed, mapIndex = 0, world = null) {
     this.active = true;
+    this.world = world;
+    this._avoid = 0;
+    this._hazardX = 0;
+    this._hazardY = 0;
     this.speed = speed;
+    this.currentSpeed = speed;
+    this.rubber = 1;
+    this.finishedAt = null;
+    this.temperament = RACE_TEMPERAMENTS[map?.id] || RACE_TEMPERAMENTS.peak;
     // Staggered grid rows just ahead of the player's launch pad, and a lane
     // each so the pack starts side by side rather than on one pixel.
     this.startZ = COURSE.startZ - 20 - 35 - this.slot * 14;
@@ -157,7 +185,7 @@ export class Rival {
     this.scheduledTime = Math.max(1, (this.startZ - this.finishZ) / this.speed);
     this.t = 0;
     this.phase = (mapIndex * 1.3 + this.slot * 1.9) % 6.283;
-    this.lane = LANES[this.slot % LANES.length];
+    this.lane = LANES[this.slot % LANES.length] * (this.temperament.lane ?? 1);
     this.startAlt = heightAt(centerX(COURSE.startZ - 20), COURSE.startZ - 20) + 210 + (this.slot % 2) * 9;
     this.x = centerX(this.startZ) + this.lane;
     this.y = this.startAlt;
@@ -186,9 +214,39 @@ export class Rival {
     this.tag.visible = false;
   }
 
-  /** This racer's scheduled course position (z) at elapsed seconds t. */
+  /** Nominal schedule position (z) at elapsed seconds t (pre-rubber-band). */
   zAt(t) {
     return Math.max(this.finishZ, this.startZ - this.speed * t);
+  }
+
+  /**
+   * Bounded rubber-band: rivals ahead ease off (max -5%) once they have a
+   * clear lead, rivals behind push (max +8%) so the pack stays in the fight.
+   * Bounded and only while the player is alive and racing, so it can never
+   * produce a runaway or erase a genuinely faster run.
+   */
+  paceFactor(player) {
+    if (!player || !player.alive || player.finished || this.finishedAt != null) return 1;
+    const gap = this.z - player.pos.z; // > 0: rival is behind (higher z)
+    // Symmetric, bounded +/-6% so the pack stays close without favouring
+    // either side of the chase.
+    if (gap > 0) return 1 + Math.min(1, Math.max(0, gap - 40) / 900) * 0.06;
+    return 1 - Math.min(1, Math.max(0, -gap - 120) / 1200) * 0.06;
+  }
+
+  /** Actual race clock when this racer crossed the finish (null while flying). */
+  resultTime() {
+    if (this.finishedAt != null) return this.finishedAt;
+    const remaining = Math.max(0, this.z - this.finishZ);
+    const speed = Math.max(1, this.currentSpeed || this.speed);
+    return this.t + remaining / speed;
+  }
+
+  /** Fixed speed a racer travels at when projecting a finish time. */
+  projectedTime() {
+    if (this.finishedAt != null) return this.finishedAt;
+    const remaining = Math.max(0, this.z - this.finishZ);
+    return this.t + remaining / Math.max(1, this.currentSpeed || this.speed);
   }
 
   /** Seconds from launch until this racer's schedule reaches position z. */
@@ -202,26 +260,98 @@ export class Rival {
    */
   gapFor(playerZ, elapsed) {
     if (!this.active) return null;
-    const z = Math.max(playerZ, this.finishZ);
-    return (this.startZ - z) / this.speed - elapsed;
+    const pz = Math.max(playerZ, this.finishZ);
+    const speed = Math.max(1, this.currentSpeed || this.speed);
+    // Real positions now decide the gap: positive means the player is ahead.
+    return (this.z - pz) / speed;
   }
 
   update(dt, player, t = 0) {
     if (!this.active) return;
     this.t += dt;
     this.prev.set(this.x, this.y, this.z);
-    this.z = this.zAt(this.t);
+    if (this.finishedAt == null) {
+      // Advance from the live position, reacting mildly to the player's z.
+      this.rubber = this.paceFactor(player);
+      this.currentSpeed = this.speed * this.rubber;
+      const rem = this.z - this.finishZ;
+      const step = this.currentSpeed * dt;
+      if (rem <= 0) {
+        this.z = this.finishZ;
+        this.finishedAt = this.t;
+      } else if (step >= rem) {
+        const over = step - rem;
+        this.z = this.finishZ;
+        this.finishedAt = Math.max(0, this.t - over / Math.max(1, this.currentSpeed));
+      } else {
+        this.z -= step;
+      }
+    } else {
+      this.rubber = 1;
+      this.currentSpeed = 0;
+      this.z = this.finishZ;
+    }
 
     // Plausible racing line: a lane each, weaving gently through the valley
     // corridor ~84 m over the deck, diving from launch height in the first
     // 900 m. Different phases keep the pack from flying in one line.
-    const weave = Math.sin(this.z * 0.005 + this.phase) * 24 + Math.sin(this.z * 0.013 + this.slot * 2.1) * 10;
-    this.x = centerX(this.z) + this.lane + weave;
+    const style = this.temperament;
+    const weave = Math.sin(this.z * 0.005 + this.phase) * style.weave +
+      Math.sin(this.z * 0.013 + this.slot * 2.1) * style.wobble;
+    // Rivals read the same signature hazards the player faces: they lean
+    // against shear corridors, rise over cold sinks and swerve rockfall lanes.
+    let hx = 0;
+    let hy = 0;
+    const hw = this.world;
+    if (hw?.shearZones?.length) {
+      for (const zone of hw.shearZones) {
+        const reach = zone.half + 90;
+        const d = Math.abs(this.z - zone.z);
+        if (d < reach) hx -= zone.dir * 42 * (1 - d / reach);
+      }
+    }
+    if (hw?.downdrafts?.length) {
+      for (const d of hw.downdrafts) {
+        if (Math.abs(this.z - d.z) < 130 && Math.abs(this.x - d.x) < d.r + 40) {
+          hy += 46 * (1 - Math.min(1, Math.abs(this.z - d.z) / 130));
+        }
+      }
+    }
+    if (hw?.rockfalls?.length) {
+      for (const rf of hw.rockfalls) {
+        const d = Math.abs(this.z - rf.z);
+        if (d < 95 && Math.abs(this.x - rf.x) < rf.r * 2 + 26) {
+          hx += (this.x >= rf.x ? 1 : -1) * (rf.r * 2 + 30) * (1 - d / 95);
+        }
+      }
+    }
+    const hk = 1 - Math.exp(-4 * dt);
+    this._hazardX += (hx - this._hazardX) * hk;
+    this._hazardY += (hy - this._hazardY) * hk;
+    this.x = centerX(this.z) + this.lane + weave + this._hazardX;
     const floor = heightAt(this.x, this.z);
-    const yTarget = floor + 72 + this.slot * 9 + Math.sin(this.z * 0.009 + this.phase) * 16;
+    const yTarget = floor + 72 + this.slot * 9 + Math.sin(this.z * 0.009 + this.phase) * 16 + this._hazardY;
     const dive = THREE.MathUtils.smoothstep(this.z, this.startZ - 900, this.startZ);
     this.y = this.startAlt + (yTarget - this.startAlt) * (1 - dive);
     if (this.y < floor + 24) this.y = floor + 24;
+
+    // Keep the racing line clear of rocks, towers and trees: rise smoothly
+    // over any collider within the wing span instead of clipping through it.
+    const baseY = this.y;
+    let need = 0;
+    if (this.world?.collidersAround) {
+      for (const c of this.world.collidersAround(this.x, this.z, 80)) {
+        if (c.kind === "bridge") continue;
+        if (Math.hypot(this.x - c.x, this.z - c.z) >= c.r + 18) continue;
+        // Rotors are moving hazards without a static top: clear their sweep.
+        const top = c.kind === "rotor"
+          ? (c.y ?? heightAt(c.x, c.z)) + (c.r ?? 40) + 18
+          : heightAt(c.x, c.z) + (c.top ?? 20) + 16;
+        if (baseY < top) need = Math.max(need, top - baseY);
+      }
+    }
+    this._avoid += (need - this._avoid) * (1 - Math.exp(-7 * dt));
+    if (this._avoid > 0.05) this.y = baseY + this._avoid;
 
     // Heading from the actual motion, like the crowd flyers.
     this._move.set(this.x - this.prev.x, this.y - this.prev.y, this.z - this.prev.z);
@@ -298,7 +428,7 @@ export class RaceField {
   }
 
   /** Put a fresh pack on the grid; rebuilds only if the roster changed. */
-  start(map, playerCharacterId, count = RACE_FIELD) {
+  start(map, playerCharacterId, count = RACE_FIELD, world = null) {
     const mapIndex = Math.max(0, MAPS.findIndex((m) => m.id === map.id));
     const poolSize = Math.max(1, CHARACTERS.length - 1);
     const n = Math.max(1, Math.min(count, poolSize));
@@ -311,7 +441,7 @@ export class RaceField {
       this._ids = ids;
     }
     const base = rivalSpeed(map);
-    this.racers.forEach((r, i) => r.start(map, base * (RACE_PACE[i % RACE_PACE.length] || 0.85), mapIndex));
+    this.racers.forEach((r, i) => r.start(map, base * (RACE_PACE[i % RACE_PACE.length] || 0.85), mapIndex, world));
     this.active = true;
     this.total = this.racers.length + 1; // + the player
     this.schedules = this.racers
@@ -326,6 +456,26 @@ export class RaceField {
 
   get leader() {
     return this.schedules[0]?.r ?? this.racers[0] ?? null;
+  }
+
+  /** Nominal pacesetter target time shown on the launch cue. */
+  get pacesetterTime() {
+    return this.schedules[0]?.t ?? 0;
+  }
+
+  /** Live projected finish time of the quickest rival (updates with rubber-band). */
+  targetTime() {
+    if (!this.racers.length) return 0;
+    let best = Infinity;
+    for (const r of this.racers) best = Math.min(best, r.projectedTime());
+    return best === Infinity ? (this.schedules[0]?.t ?? 0) : best;
+  }
+
+  /** Rivals ordered by their live/projected finish time. */
+  results() {
+    return this.racers
+      .map((r) => ({ r, time: r.projectedTime() }))
+      .sort((a, b) => a.time - b.time);
   }
 
   update(dt, player, t = 0) {
@@ -364,9 +514,9 @@ export class RaceField {
    * unfinished run is a DNF and concedes to the pacesetter.
    */
   outcome(finished, finishTime) {
-    if (!this.active || !this.schedules.length) return null;
-    const sched = this.schedules;
-    const winner = sched[0].r;
+    if (!this.active || !this.racers.length) return null;
+    const res = this.results();
+    const winner = res[0].r;
     const total = this.total;
     if (!finished || finishTime == null) {
       return {
@@ -380,26 +530,26 @@ export class RaceField {
       };
     }
     let ahead = 0;
-    for (const s of sched) if (s.t < finishTime) ahead++;
+    for (const s of res) if (s.time < finishTime) ahead++;
     const place = ahead + 1;
     if (place === 1) {
-      const second = sched[1]?.r;
+      // First place: compare against the quickest rival (second overall).
       return {
         won: true,
         place: 1,
         total,
-        margin: second ? Math.max(0, second.scheduledTime - finishTime) : 0,
-        name: second?.character.name ?? winner.character.name,
+        margin: Math.max(0, res[0].time - finishTime),
+        name: res[0].r.character.name,
         winnerName: winner.character.name,
       };
     }
-    const justAhead = sched[ahead - 1].r;
+    const justAhead = res[ahead - 1];
     return {
       won: false,
       place,
       total,
-      margin: Math.max(0, finishTime - justAhead.scheduledTime),
-      name: justAhead.character.name,
+      margin: Math.max(0, finishTime - justAhead.time),
+      name: justAhead.r.character.name,
       winnerName: winner.character.name,
     };
   }

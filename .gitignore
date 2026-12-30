@@ -8,3 +8,7 @@ dist/
 experiments/engines/.cache/
 experiments/engines/vendor/
 .tmp/
+
+# python bytecode
+__pycache__/
+*.pyc

@@ -27,8 +27,11 @@ const FLARE_GRAVITY = 0.45;
 const FLARE_PITCH = 0.22;
 
 const TRICK_TIME = 0.55; // seconds per barrel roll
-const TRICK_BONUS = 9; // speed gained on a clean trick
-const TRICK_WINDOW = 0.28; // max seconds between taps
+const TRICK_QUEUE_MS = 900; // buffered trick press survives until the active trick ends
+const TRICK_WINDOW = 0.35; // max seconds between taps
+const TRICK_RECOVER = 1.0; // seconds of heavier drag and softer handling after a trick
+const RECOVER_DRAG = 1.3; // energy cost multiplier while recovering
+const RECOVER_TURN = 0.68; // turn authority multiplier while recovering
 
 export class Input {
   constructor() {
@@ -42,6 +45,8 @@ export class Input {
     this.flare = false; // Shift held: hard flare
     this.trick = 0; // queued barrel roll (+1 left, -1 right), consumed by Player
     this.flip = 0; // queued flip (+1 back, -1 front), consumed by Player
+    this.sensitivity = 1; // steering multiplier from settings
+    this.invertPitch = false; // invert the pitch axis (flight-stick style)
     this._tapAt = { left: -Infinity, right: -Infinity, up: -Infinity, down: -Infinity };
     // On-screen / gamepad states. Button holds live here so touch players
     // get tuck, flare and tricks, not just steering.
@@ -51,9 +56,23 @@ export class Input {
     this.btnFlarePad = false;
     this.padPitch = 0;
     this.padRoll = 0;
+    this.padPause = false;
+    this.padNav = null; // menu navigation edges: { x, y, confirm, back }
     this._padPrev = [];
+    this._padStartPrev = false;
+    this._navX = 0;
+    this._navY = 0;
+    this._navXAt = 0;
+    this._navYAt = 0;
+    this._btnTapAt = { roll: -Infinity, flip: -Infinity };
 
     addEventListener("keydown", (e) => {
+      // Native controls own their keys: sliders/checkboxes/buttons inside
+      // menus, settings and overlays must receive arrows and Space untouched.
+      const el = e.target;
+      const tag = el?.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || el?.isContentEditable) return;
+      if (el?.closest?.("button, a, [role=button], .overlay:not(.hidden), #onboard:not(.hidden)")) return;
       if (!e.repeat) this.#keyDown(e.code);
       this.keys.add(e.code);
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
@@ -68,6 +87,11 @@ export class Input {
     else if (code === "ArrowRight" || code === "KeyD") this.#tap("right", -1, now);
     else if (code === "ArrowUp" || code === "KeyW") this.#tapFlip("up", now);
     else if (code === "ArrowDown" || code === "KeyS") this.#tapFlip("down", now);
+    // Single-key tricks: Q/E barrel rolls, Z/C front/back flips.
+    else if (code === "KeyQ") this.trick = 1;
+    else if (code === "KeyE") this.trick = -1;
+    else if (code === "KeyZ") this.flip = -1;
+    else if (code === "KeyC") this.flip = 1;
   }
 
   // Double-tap up/down queues a back/front flip.
@@ -146,8 +170,27 @@ export class Input {
     };
     bind(tuck, () => { this.btnTuck = true; }, () => { this.btnTuck = false; });
     bind(flare, () => { this.btnFlare = true; }, () => { this.btnFlare = false; });
-    bind(roll, () => { this.trick = 1; });
-    bind(flip, () => { this.flip = 1; });
+    // Tap = left roll / backflip; double-tap = right roll / frontflip.
+    bind(roll, () => {
+      const now = performance.now();
+      if (now - this._btnTapAt.roll < TRICK_WINDOW * 1000) {
+        this.trick = -1;
+        this._btnTapAt.roll = -Infinity;
+      } else {
+        this.trick = 1;
+        this._btnTapAt.roll = now;
+      }
+    });
+    bind(flip, () => {
+      const now = performance.now();
+      if (now - this._btnTapAt.flip < TRICK_WINDOW * 1000) {
+        this.flip = -1;
+        this._btnTapAt.flip = -Infinity;
+      } else {
+        this.flip = 1;
+        this._btnTapAt.flip = now;
+      }
+    });
   }
 
   // Standard-mapping gamepad: left stick / d-pad steer + pitch, hold A to
@@ -157,6 +200,7 @@ export class Input {
     this.padRoll = 0;
     this.btnTuckPad = false;
     this.btnFlarePad = false;
+    this.padNav = null;
     let pad = null;
     try {
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -186,6 +230,27 @@ export class Input {
     if (edge(5)) this.trick = -1; // RB: barrel roll right
     if (edge(3)) this.flip = 1; // Y: backflip
     if (edge(2)) this.flip = -1; // X: frontflip
+    // Menu navigation edges: stick/D-pad directions repeat slowly, A confirms
+    // and B backs out. Flight still reads the same buttons on their own.
+    const now = performance.now();
+    const navX = held(15) || ax > 0.55 ? 1 : held(14) || ax < -0.55 ? -1 : 0;
+    const navY = held(13) || ay > 0.55 ? 1 : held(12) || ay < -0.55 ? -1 : 0;
+    let nx = 0;
+    let ny = 0;
+    if (navX !== this._navX || (navX && now - this._navXAt > 260)) {
+      if (navX) { nx = navX; this._navXAt = now; }
+      this._navX = navX;
+    }
+    if (navY !== this._navY || (navY && now - this._navYAt > 260)) {
+      if (navY) { ny = navY; this._navYAt = now; }
+      this._navY = navY;
+    }
+    const confirm = held(0) && !prev[0];
+    const back = held(1) && !prev[1];
+    if (nx || ny || confirm || back) this.padNav = { x: nx, y: ny, confirm, back };
+    const startHeld = held(9);
+    if (startHeld && !this._padStartPrev) this.padPause = true;
+    this._padStartPrev = startHeld;
     this._padPrev = (pad.buttons || []).map((b) => !!b && (b.pressed || (b.value ?? 0) > 0.5));
   }
 
@@ -194,8 +259,11 @@ export class Input {
     const k = this.keys;
     const up = (k.has("ArrowUp") || k.has("KeyW") ? 1 : 0) - (k.has("ArrowDown") || k.has("KeyS") ? 1 : 0);
     const left = (k.has("ArrowLeft") || k.has("KeyA") ? 1 : 0) - (k.has("ArrowRight") || k.has("KeyD") ? 1 : 0);
-    this.pitch = THREE.MathUtils.clamp(up + this.touchPitch + this.padPitch, -1, 1);
-    this.roll = THREE.MathUtils.clamp(left + this.touchRoll + this.padRoll, -1, 1);
+    const sens = this.sensitivity ?? 1;
+    let pitch = THREE.MathUtils.clamp(up + this.touchPitch + this.padPitch, -1, 1) * sens;
+    if (this.invertPitch) pitch = -pitch;
+    this.pitch = THREE.MathUtils.clamp(pitch, -1, 1);
+    this.roll = THREE.MathUtils.clamp((left + this.touchRoll + this.padRoll) * sens, -1, 1);
     this.tuck = k.has("Space") || this.btnTuck || this.btnTuckPad;
     this.flare = k.has("ShiftLeft") || k.has("ShiftRight") || this.btnFlare || this.btnFlarePad;
   }
@@ -233,6 +301,9 @@ export class Player {
     this.surgeActive = 0;
     this.surgeFired = false;
     this._trickTime = 0;
+    this._queuedTrick = null;
+    this._queuedLife = 0;
+    this.trickRecover = 0;
     this._buffetTime = 0;
     this._buffetPitch = 0;
     this._buffetRoll = 0;
@@ -243,6 +314,7 @@ export class Player {
     this.perk = null;
     this.mapMod = {}; // per-stage physics (see maps.js)
     this.draft = 0; // slipstream between towers (main.js sets it)
+    this.tailwind = 0; // steady tailwind push (daily modifier)
     this.mod = { flow: 1, boost: 0, skimRange: 14, trick: 1, surge: 2.2, drag: 1, wind: 1, points: 1 };
     this.reset();
   }
@@ -281,11 +353,15 @@ export class Player {
     this.surgeActive = 0;
     this.surgeFired = false;
     this._trickTime = 0;
+    this._queuedTrick = null;
+    this._queuedLife = 0;
+    this.trickRecover = 0;
     this._buffetTime = 0;
     this._buffetPitch = 0;
     this._buffetRoll = 0;
     this._windT = 0;
-    if (this.input) this.input.trick = 0;
+    this.tailwind = 0;
+    if (this.input) { this.input.trick = 0; this.input.flip = 0; }
     this.#applyOrientation();
   }
 
@@ -343,15 +419,25 @@ export class Player {
     }
     const inp = this.input;
 
+    this.trickRecover = Math.max(0, this.trickRecover - dt);
+    if (this._queuedTrick) {
+      this._queuedLife -= dt * 1000;
+      if (this._queuedLife <= 0) this._queuedTrick = null;
+    }
     if (inp.trick) {
       const dir = inp.trick;
       inp.trick = 0;
-      if (!this.trickActive) this.#startTrick(dir, "roll");
+      this.#queueOrStartTrick(dir, "roll");
     }
     if (inp.flip) {
       const dir = inp.flip;
       inp.flip = 0;
-      if (!this.trickActive) this.#startTrick(dir, "flip");
+      this.#queueOrStartTrick(dir, "flip");
+    }
+    if (!this.trickActive && this._queuedTrick) {
+      const q = this._queuedTrick;
+      this._queuedTrick = null;
+      this.#startTrick(q.dir, q.type);
     }
     this.#updateTrick(dt);
 
@@ -384,7 +470,8 @@ export class Player {
 
     // Bank turns the suit (more speed, tighter turn; less authority in a stall).
     const speedFactor = THREE.MathUtils.clamp(this.speed / 55, 0.55, 1.35);
-    this.yaw += this.roll * 0.95 * speedFactor * (1 - stallNow * 0.7) * (this.stats.turn ?? 1) * (this.mapMod.turn ?? 1) * dt;
+    const recoverTurn = this.trickRecover > 0 ? RECOVER_TURN : 1;
+    this.yaw += this.roll * 0.95 * speedFactor * (1 - stallNow * 0.7) * (this.stats.turn ?? 1) * (this.mapMod.turn ?? 1) * recoverTurn * dt;
 
     // Path vector for this frame's attitude.
     this._euler.set(this.pitch, this.yaw, this.roll, "YXZ");
@@ -396,8 +483,10 @@ export class Player {
     let grav = 1;
     if (this.tuck) { drag *= TUCK_DRAG; grav *= TUCK_GRAVITY; }
     if (this.flare) { drag *= FLARE_DRAG; grav *= FLARE_GRAVITY; }
-    if (this.trickActive) drag *= 0.75; // brief speed bonus window
+    if (this.trickActive) drag *= 0.9; // slight streamlining only
+    if (this.trickRecover > 0) drag *= RECOVER_DRAG; // coming out of a trick bleeds energy
     this.speed += (gravityAlong * grav - drag * this.speed * this.speed) * dt;
+    if (this.tailwind) this.speed = Math.min(this.speed + this.tailwind * dt, MAX_SPEED * 1.15);
     const cap = (this.tuck ? MAX_SPEED * 1.08 : MAX_SPEED) + (this.skim || 0) * 16 + (this.surgeActive > 0 ? 26 : 0);
     this.speed = THREE.MathUtils.clamp(this.speed, MIN_SPEED, cap);
     this.stall = THREE.MathUtils.clamp((STALL_SPEED - this.speed) / (STALL_SPEED - MIN_SPEED), 0, 1);
@@ -413,6 +502,19 @@ export class Player {
     const dir = this._dir.copy(this.forward);
     if (this.stall > 0) {
       dir.y -= this.stall * 1.1;
+      dir.normalize();
+    }
+    // Tricks are flown, not posed: rolls sideslip the path, flips arc it.
+    // Backflips climb slightly and bleed speed; frontflips dip and gain it.
+    if (this.trickActive) {
+      const u = Math.min(1, this._trickTime / (TRICK_TIME * this.mod.trick));
+      const k = Math.sin(u * Math.PI);
+      if (this.trickType === "flip") {
+        dir.y += this.trickDir * 0.26 * k;
+        this.speed = Math.max(MIN_SPEED, this.speed - this.trickDir * 3.2 * k * dt);
+      } else {
+        dir.x -= this.trickDir * 0.2 * k;
+      }
       dir.normalize();
     }
 
@@ -473,13 +575,24 @@ export class Player {
     if (this.pos.z < (this.world.finishZ ?? COURSE.finishZ)) this.finished = true;
   }
 
+  #queueOrStartTrick(dir, type = "roll") {
+    if (this.trickActive) {
+      // Buffer one input across the active trick instead of dropping it.
+      this._queuedTrick = { dir, type };
+      this._queuedLife = TRICK_QUEUE_MS;
+    } else {
+      this.#startTrick(dir, type);
+    }
+  }
+
   #startTrick(dir, type = "roll") {
     this.trickActive = true;
     this.trickType = type;
     this.trickDir = dir;
     this.trickAngle = 0;
     this._trickTime = 0;
-    this.speed += TRICK_BONUS; // the per-frame clamp applies the real cap
+    // Never clear an active recovery: queuing the next trick carries the
+    // handling/energy cost forward instead of bypassing it.
   }
 
   #updateTrick(dt) {
@@ -495,6 +608,7 @@ export class Player {
       this.trickActive = false;
       this.trickAngle = 0;
       this.trickDir = 0;
+      this.trickRecover = TRICK_RECOVER; // handling/energy recovery after every trick
     }
   }
 

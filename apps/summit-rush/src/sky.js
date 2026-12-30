@@ -166,6 +166,9 @@ function createDome(p) {
   });
   const dome = new THREE.Mesh(geo, mat);
   dome.frustumCulled = false;
+  // Draw after the opaque terrain: depth testing then rejects every sky
+  // pixel the mountain already covers instead of shading the full screen.
+  dome.renderOrder = 10;
   return dome;
 }
 

@@ -11,6 +11,10 @@
 </head>
 <body>
   <canvas id="game" aria-label="Summit Rush game canvas"></canvas>
+  <div id="boot" class="boot" role="status" aria-live="polite">
+    <span class="boot-title">Summit Rush</span>
+    <span class="boot-sub">Loading the mountain…</span>
+  </div>
   <div id="weather" class="weather" aria-hidden="true"></div>
   <span id="fps" class="fps" aria-hidden="true"></span>
 
@@ -22,7 +26,7 @@
             <span class="stat-label">Speed</span>
             <span class="gauge-read"><span id="stat-speed" class="stat-value">0</span><span class="stat-unit">km/h</span></span>
           </div>
-          <div class="gauge-track"><div id="speed-fill" class="gauge-fill"></div></div>
+          <div class="gauge-track"><span class="gauge-stall" aria-hidden="true"></span><div id="speed-fill" class="gauge-fill"></div></div>
         </div>
         <div class="tape-row">
           <div id="alt-tape" class="tape">
@@ -49,9 +53,11 @@
     <div id="prox" class="prox hidden" aria-hidden="true"><span id="prox-mult" class="prox-mult">×1.0</span><span class="prox-label">Low line</span></div>
     <div id="style-rank" class="style-rank hidden" aria-hidden="true"><span id="style-rank-letter" class="style-rank-letter">D</span><span class="style-rank-track"><span id="style-rank-fill" class="style-rank-fill"></span></span></div>
     <div id="combo" class="combo hidden"><span id="combo-value" class="combo-value">×2</span><span class="combo-label">combo</span></div>
+    <div id="recover" class="recover hidden" aria-hidden="true">Recovering · handling reduced</div>
     <div id="ring-flash" class="ring-flash" aria-live="polite" aria-atomic="true"></div>
     <div id="ghost-gap" class="ghost-gap hidden" aria-hidden="true">BEST +0.0s</div>
     <div id="rival-gap" class="rival-gap hidden" aria-hidden="true">RIVAL · 0.0s AHEAD</div>
+    <div id="finish-cue" class="finish-cue hidden" aria-hidden="true"></div>
     <div class="hud-xp" aria-hidden="true">
       <span id="hud-level" class="hud-level">Lv 1</span>
       <span class="hud-xp-track"><span id="hud-xp-fill" class="hud-xp-fill"></span></span>
@@ -62,6 +68,25 @@
       <button id="btn-flare" class="touch-btn" type="button">Flare</button>
       <button id="btn-roll" class="touch-btn touch-tap" type="button">Roll</button>
       <button id="btn-flip" class="touch-btn touch-tap" type="button">Flip</button>
+    </div>
+    <div id="onboard" class="onboard hidden" role="dialog" aria-modal="true" aria-label="How to fly">
+      <p class="onboard-title">How to fly</p>
+      <ul class="onboard-keys">
+        <li><b>← / →</b> or <b>A / D</b> bank · <b>↓ / ↑</b> or <b>S / W</b> dive / pull up</li>
+        <li><b>Space</b> hold to tuck (faster) · <b>Shift</b> hold to flare (landing)</li>
+        <li><b>Q / E</b> roll · <b>Z / C</b> flip — or double-tap <b>←→ / ↑↓</b>; chain for combos</li>
+      </ul>
+      <ul class="onboard-pad">
+        <li><b>Left stick / D-pad</b> bank and pitch · <b>A</b> hold to tuck · <b>B</b> flare</li>
+        <li><b>LB / RB</b> roll · <b>Y / X</b> flip · <b>Start</b> pause</li>
+        <li>In menus: D-pad moves focus · <b>A</b> confirms · <b>B</b> back · <b>Start</b> launches</li>
+      </ul>
+      <ul class="onboard-touch">
+        <li>Drag anywhere to <b>steer</b> and pitch</li>
+        <li>Hold <b>Tuck</b> to dive faster · hold <b>Flare</b> to land</li>
+        <li>Tap <b>Roll</b> / <b>Flip</b> — tap twice for the other way; chain for combos</li>
+      </ul>
+      <button id="btn-onboard-ok" class="btn btn-ghost" type="button">Got it</button>
     </div>
   </div>
 
@@ -85,20 +110,30 @@
       <section class="poster-section" aria-labelledby="pick-map-label">
         <div class="selector-head">
           <p id="pick-map-label" class="picker-label">Mountain</p>
-          <button id="btn-daily" class="daily-btn" type="button"></button>
+          <span class="challenge-row">
+            <button id="btn-daily" class="daily-btn" type="button"></button>
+            <button id="btn-weekly" class="daily-btn" type="button"></button>
+          </span>
         </div>
         <div id="pick-map" class="map-rail" role="group" aria-labelledby="pick-map-label"></div>
+        <p id="challenge-brief" class="challenge-brief" aria-live="polite"></p>
         <ul id="mission-list" class="mission-list" aria-label="Missions for this mountain"></ul>
         <p id="secret-count" class="secret-count"></p>
       </section>
 
       <section class="poster-section poster-mode" aria-label="Game mode">
         <div class="mode-row" role="group" aria-label="Game mode">
-          <button class="mode-btn is-on" data-mode="descent" type="button">Descent</button>
-          <button class="mode-btn" data-mode="survival" type="button">Survival</button>
-          <button class="mode-btn" data-mode="race" type="button">Race</button>
-          <button class="mode-btn" data-mode="zen" type="button">Zen</button>
+          <button class="mode-btn is-on" data-mode="descent" type="button" aria-pressed="true">Descent</button>
+          <button class="mode-btn" data-mode="survival" type="button" aria-pressed="false">Survival</button>
+          <button class="mode-btn" data-mode="race" type="button" aria-pressed="false">Race</button>
+          <button class="mode-btn" data-mode="zen" type="button" aria-pressed="false">Zen</button>
         </div>
+        <p id="mode-desc" class="mode-desc" aria-live="polite"></p>
+        <p id="controls-legend" class="controls-legend">
+          <span class="legend-keys"><b>↓</b> dive · <b>↑</b> pull up · <b>←→</b> bank · <b>Space</b> tuck · <b>Shift</b> flare · <b>Q/E</b> roll · <b>Z/C</b> flip · double-tap <b>←→ / ↑↓</b> tricks</span>
+          <span class="legend-touch">Drag to steer · hold <b>Tuck</b> / <b>Flare</b> · tap <b>Roll</b> / <b>Flip</b> twice for the other way</span>
+          <span class="legend-pad">Gamepad: stick steer · <b>A</b> tuck · <b>B</b> flare · <b>LB/RB</b> roll · <b>Y/X</b> flip · <b>Start</b> pause</span>
+        </p>
         <div id="menu-level" class="menu-level" aria-live="polite">
           <div class="menu-level-top">
             <span id="menu-level-badge" class="level-badge">Lv 1</span>
@@ -112,6 +147,7 @@
       <footer class="poster-foot">
         <button id="btn-start" class="btn btn-launch">Launch ↟</button>
         <button id="btn-sound" class="icon-btn icon-sound" aria-pressed="true" aria-label="Toggle sound">♪</button>
+        <button id="btn-settings" class="icon-btn icon-settings" type="button" aria-label="Settings" aria-haspopup="dialog">⚙</button>
         <p id="start-best" class="best"></p>
       </footer>
     </div>
@@ -119,9 +155,10 @@
 
   <div id="over" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="over-title">
     <div class="panel">
+      <div class="over-scroll">
       <p id="over-eyebrow" class="eyebrow">Run over</p>
       <h2 id="over-title">Splatted on the ridge</h2>
-      <div class="grade-row">
+      <div class="grade-row" id="over-grade-row">
         <div id="over-grade" class="grade grade-c">C</div>
         <div class="grade-meta">
           <p id="over-grade-label" class="grade-label">Rough landing</p>
@@ -149,9 +186,11 @@
       </div>
       <p id="over-unlocks" class="unlocks hidden"></p>
       <p id="over-best" class="best">Best: 0</p>
+      </div>
       <div class="over-actions">
         <button id="btn-again" class="btn">Fly again ↟</button>
         <button id="btn-share" class="btn btn-ghost">Copy share line</button>
+        <button id="btn-menu" class="btn btn-ghost">Menu</button>
       </div>
     </div>
   </div>
@@ -163,10 +202,54 @@
       <div class="stack">
         <button id="btn-resume" class="btn">Resume</button>
         <button id="btn-pause-restart" class="btn btn-ghost">Restart run</button>
-        <button id="btn-motion" class="btn btn-ghost" aria-pressed="false">Reduce shake: off</button>
+        <button id="btn-pause-settings" class="btn btn-ghost" aria-haspopup="dialog">Settings</button>
+        <button id="btn-motion" class="btn btn-ghost" aria-pressed="false">Reduce motion: off</button>
         <button id="btn-quit" class="btn btn-ghost">Quit to menu</button>
       </div>
-      <p class="pause-hint"><kbd>Esc</kbd> or <kbd>P</kbd> to resume</p>
+      <p class="pause-hint"><kbd>Esc</kbd>/<kbd>P</kbd> resume · <kbd>Space</kbd> tuck · <kbd>Shift</kbd> flare · <kbd>Q/E</kbd> roll · <kbd>Z/C</kbd> flip · double-tap arrows tricks</p>
+    </div>
+  </div>
+
+  <div id="settings" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="panel panel-settings">
+      <p class="eyebrow">Settings</p>
+      <h2 id="settings-title">Tune your flight</h2>
+      <div class="settings-grid">
+        <label class="set-row" for="set-sens">
+          <span class="set-head">Steering sensitivity <output id="set-sens-val" for="set-sens">1.00×</output></span>
+          <input id="set-sens" data-set="sens" type="range" min="0.5" max="1.6" step="0.05" value="1">
+        </label>
+        <label class="set-check" for="set-invert">
+          <input id="set-invert" data-set="invertPitch" type="checkbox">
+          <span>Invert pitch axis (<b>↑</b> dives, <b>↓</b> climbs)</span>
+        </label>
+        <label class="set-row" for="set-fov">
+          <span class="set-head">Field of view <output id="set-fov-val" for="set-fov">0°</output></span>
+          <input id="set-fov" data-set="fov" type="range" min="-8" max="10" step="1" value="0">
+        </label>
+        <label class="set-row" for="set-dist">
+          <span class="set-head">Camera distance <output id="set-dist-val" for="set-dist">1.00×</output></span>
+          <input id="set-dist" data-set="dist" type="range" min="0.75" max="1.4" step="0.05" value="1">
+        </label>
+        <label class="set-row" for="set-shake">
+          <span class="set-head">Shake &amp; rumble <output id="set-shake-val" for="set-shake">100%</output></span>
+          <input id="set-shake" data-set="shake" type="range" min="0" max="1.5" step="0.1" value="1">
+        </label>
+        <label class="set-row" for="set-volume">
+          <span class="set-head">Master volume <output id="set-volume-val" for="set-volume">80%</output></span>
+          <input id="set-volume" data-set="volume" type="range" min="0" max="1" step="0.05" value="0.8">
+        </label>
+        <label class="set-check" for="set-motion">
+          <input id="set-motion" data-set="reducedMotion" type="checkbox">
+          <span>Reduce camera motion (calmer FOV, roll, drift and swirl)</span>
+        </label>
+      </div>
+      <div class="over-actions settings-actions">
+        <button id="btn-settings-close" class="btn" type="button">Done</button>
+        <button id="btn-settings-reset" class="btn btn-ghost" type="button">Reset defaults</button>
+      </div>
+      <p class="settings-note"><b>Fixed controls:</b> <kbd>↓/↑</kbd> or <kbd>S/W</kbd> pitch · <kbd>←/→</kbd> or <kbd>A/D</kbd> bank · <kbd>Space</kbd> tuck · <kbd>Shift</kbd> flare · <kbd>Q/E</kbd> roll · <kbd>Z/C</kbd> flip · <kbd>Esc</kbd> pause.</p>
+      <p class="pause-hint">Changes save automatically and apply immediately.</p>
     </div>
   </div>
 

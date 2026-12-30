@@ -1,8 +1,43 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.40.0";
+export const VERSION = "0.42.1";
 
 export const CHANGELOG = [
+  {
+    version: "0.42.1",
+    notes: [
+      "Re-score polish: landmark crag overlays held back (they read as floating origami slabs) until a ground-integrated rock pass lands",
+      "Sky rays keep a 13.5u camera-clearance bubble so close fly-bys never slice across shrines, bridges or the lens",
+      "Verified by the same judges: model craft 4.6 -> 6.5, with the mossback scale bug measured fixed at 40u/20u/10u/6u",
+    ],
+  },
+  {
+    version: "0.42.0",
+    notes: [
+      "Model overhaul: rebuilt mossback colossus, reed grazers, dust-drifter sky rays, fish and skimmers with real anatomy, joints and walk/graze/flap animation",
+      "The dinosaurs no longer shrink or vanish — constant authored scale, persistent anchors, colossal 1.25x mossbacks, rays are approachable world-anchored giants",
+      "Rebuilt hero flora: branched scalloped parasol canopy, wide planar riff-fan tree, 3D fiddlehead croziers, geometry-led groundcover, sculpted rocks, 2048px gouache card atlas",
+      "Kite scout with lofted gull wings, distinct central drive + twin outboard bells, framed glass canopy/pilot, strapped cargo and painted hull panels; volumetric beacon beam; detailed pavilion/bridge/observatory; authored landmark crags",
+      "Fixed ribbon flex bug, retired dotted overhead root gates, removed giant low-poly creature/ray glitches; pluralised Lights chip",
+    ],
+  },
+  {
+    version: "0.41.1",
+    notes: [
+      "Re-score pass: wind now hugs the river surface as thin streaks (no dotted sky arcs); megafauna keep clear of the camera",
+      "Field labels say Lights gathered (payout no longer looks like carried cargo); opening wall warning silenced; Account & save tucks away",
+      "Startup veil waits for shader precompile, fresh profiles skip the 404 cloud check, score mix lifted to a present level, mobile HUD trimmed",
+    ],
+  },
+  {
+    version: "0.41.0",
+    notes: [
+      "Four-judge overhaul: painted gouache valley, rebuilt sky/terrain/post, organic flora, megafauna and grounded shrines",
+      "Functional loop: reachable light chains, active-beacon chapters that pay +12, zero-drift flight with level trim, real storm events",
+      "Adaptive procedural score and ambience, cinematic field-journal title, illustrated field-locker hangar, pause/settings, mobile menu",
+      "Fixes the field-note crash and eliminates mobile overflow; reduced-motion, invert-Y, sensitivity and quality settings persist",
+    ],
+  },
   {
     version: "0.40.0",
     notes: [

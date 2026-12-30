@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Vesper — guide a living murmuration of up to 8,000 starlings across the last light of day. Fold the flock into a ribbon, gather embers and comets, flare goshawks, kestrels, merlins and the Warden, and lead them home to the roost before dawn.">
+  <meta name="theme-color" content="#070b1c">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Vesper — a murmuration at the edge of night">
+  <meta property="og:description" content="Guide a thousand starlings home before the goshawks take the dark. A flock odyssey simulated in Blood, drawn in WebGL2.">
+  <meta property="og:url" content="https://apps.ruivo.dev/vesper/">
+  <meta name="twitter:card" content="summary_large_image">
+  <title>Vesper — a murmuration at the edge of night</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/instrument-serif-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/instrument-serif-400-italic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main id="app" class="app" data-screen="loading">
+    <div id="stage" class="stage">
+      <canvas id="gl" class="gl" aria-label="Vesper playfield: a murmuration of starlings over a dusk valley"></canvas>
+      <div id="floaters" class="floaters" aria-hidden="true"></div>
+      <div id="hit-flash" class="screen-flash hit" aria-hidden="true"></div>
+      <div id="flare-flash" class="screen-flash flare" aria-hidden="true"></div>
+      <div class="edge-shade" aria-hidden="true"></div>
+    </div>
+
+    <div id="hawk-alert" class="hawk-alert" role="status">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.8 19.5h18.4L12 3Zm0 6.2v4.9M12 16.7v.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span id="hawk-alert-text">Goshawk diving — flare!</span>
+    </div>
+
+    <div id="boss-meter" class="boss-meter" aria-live="off">
+      <span id="boss-label" class="boss-label">The Warden · two flares to drive it off</span>
+      <span id="boss-pips" class="boss-pips" aria-hidden="true"><i></i><i></i></span>
+    </div>
+
+    <!-- ── In-flight HUD ─────────────────────────────────────────────────────────────────── -->
+    <div id="hud" class="hud">
+      <header class="hud-top">
+        <div class="hud-brand">
+          <svg class="spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.6c.5 5.7 2.7 7.9 8.4 8.4-5.7.5-7.9 2.7-8.4 8.4-.5-5.7-2.7-7.9-8.4-8.4 5.7-.5 7.9-2.7 8.4-8.4Z" fill="currentColor"/></svg>
+          <span class="hud-word">Vesper</span>
+        </div>
+
+        <div class="roost" id="dusk-bar" role="progressbar" aria-label="Dusk progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="roost-head">
+            <span class="roost-leg" id="leg-label">I · Blue hour</span>
+            <span class="roost-goal"><span id="roost-goal-label">Roost in</span> <b id="time-left">42s</b></span>
+          </div>
+          <div class="dusk-track" aria-hidden="true">
+            <div class="dusk-fill" id="dusk-fill"></div>
+            <i class="dusk-tick" style="left:33.333%"></i>
+            <i class="dusk-tick" style="left:66.667%"></i>
+            <i class="dusk-goal-mark hold" id="dusk-goal-hold" style="left:45%"></i>
+            <i class="dusk-goal-mark early" id="dusk-goal-early" style="left:80%"></i>
+            <div class="dusk-marker" id="dusk-marker"></div>
+          </div>
+        </div>
+
+        <div class="hud-score">
+          <span class="hud-label">Flight score</span>
+          <div class="score-row">
+            <strong id="score">0</strong>
+            <span class="best-hud">Best <b id="best-hud">0</b></span>
+          </div>
+        </div>
+
+        <div class="sys-tools">
+          <button id="mute-btn" class="icon-btn" type="button" aria-label="Mute sound" aria-pressed="false" title="Mute sound">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 9.2v5.6h3.7l4.8 3.9V5.3L7.7 9.2H4Z" fill="currentColor"/>
+              <path class="wave" d="M15.6 9.1a4.1 4.1 0 0 1 0 5.8M18.1 6.7a7.6 7.6 0 0 1 0 10.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+              <path class="slash" d="m15.4 9.3 4.6 5.4M20 9.3l-4.6 5.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+          </button>
+          <button id="fs-btn" class="icon-btn" type="button" aria-label="Enter fullscreen" aria-pressed="false" title="Fullscreen">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="pause-btn" class="icon-btn" type="button" aria-label="Pause flight" title="Pause (Esc)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13M16 5.5v13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <footer class="hud-bottom">
+        <div class="flock-panel">
+          <span class="hud-label">Starlings aloft</span>
+          <div class="flock-row">
+            <strong id="flock-count">360</strong>
+            <div id="combo-box" class="combo" aria-live="off">
+              <span class="combo-label">Chain</span>
+              <b id="combo-value">×2</b>
+              <span class="combo-bar" aria-hidden="true"><i id="combo-fill"></i></span>
+            </div>
+          </div>
+        </div>
+
+        <div id="hint" class="hint" role="status" aria-live="polite"></div>
+
+        <div class="flare-wrap">
+          <div class="action-row">
+            <div class="fold-wrap">
+              <span id="fold-key" class="flare-key" aria-hidden="true"><kbd>Hold Shift</kbd></span>
+              <button id="fold-btn" class="fold-btn ready" type="button" aria-label="Hold to fold the flock into a ribbon" aria-disabled="false">
+                <span class="fold-ring" id="fold-ring" aria-hidden="true"></span>
+                <span class="fold-core">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5 11 12l-6 5.5M19 6.5 13 12l6 5.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  <span id="fold-label" class="fold-label">Fold</span>
+                </span>
+              </button>
+            </div>
+            <div class="flare-col">
+              <span class="flare-key" aria-hidden="true"><kbd>Space</kbd> or click</span>
+              <button id="flare-btn" class="flare-btn ready" type="button" aria-label="Flare — startle nearby hunters" aria-disabled="false">
+                <span class="flare-ring" id="flare-ring" aria-hidden="true"></span>
+                <span class="flare-core">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.4c.5 5.4 2.5 7.4 7.9 7.9-5.4.5-7.4 2.5-7.9 7.9-.5-5.4-2.5-7.4-7.9-7.9 5.4-.5 7.4-2.5 7.9-7.9Z" fill="currentColor"/><path d="M19 16.2c.2 2.2 1 3 3.2 3.2-2.2.2-3 1-3.2 3.2-.2-2.2-1-3-3.2-3.2 2.2-.2 3-1 3.2-3.2Z" fill="currentColor" opacity=".7"/></svg>
+                  <span id="flare-label" class="flare-label">Flare</span>
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </footer>
+    </div>
+
+    <!-- ── Title ─────────────────────────────────────────────────────────────────────────── -->
+    <section id="title-screen" class="overlay title-overlay" aria-labelledby="game-title" hidden>
+      <div class="title-copy">
+        <p class="eyebrow"><span class="eyebrow-line" aria-hidden="true"></span>A murmuration at the edge of night</p>
+        <h1 id="game-title" class="title-word">Vesper<span class="title-dot" aria-hidden="true">.</span></h1>
+        <p class="lede">The last light is leaving the valley. Fold a thousand starlings into one living ribbon, gather the falling embers, and bring them home before the goshawks and the Warden take the dark.</p>
+
+        <div class="mode-tabs" role="tablist" aria-label="Flight mode">
+          <button class="mode-tab active" type="button" role="tab" data-mode="campaign" aria-selected="true">
+            <span>Blue hour</span><small>3 legs to dawn</small>
+          </button>
+          <button class="mode-tab" type="button" role="tab" data-mode="daily" aria-selected="false">
+            <span>Daily Dusk</span><small id="mode-daily-date">Today</small>
+          </button>
+          <button class="mode-tab" type="button" role="tab" data-mode="endless" aria-selected="false">
+            <span>Long Dusk</span><small id="mode-endless-best">No dawn</small>
+          </button>
+        </div>
+        <p id="title-mode-note" class="title-mode-note"></p>
+
+        <div class="title-actions">
+          <button id="btn-start" class="btn btn-primary" type="button">
+            <span id="btn-start-label">Begin the flight</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <p id="title-best-wrap" class="title-best" hidden><span id="title-best-label">Best flight</span> <b id="title-best">0</b></p>
+        </div>
+
+        <div class="plumage-picker" id="plumage-picker" role="group" aria-label="Flock plumage">
+          <span class="plumage-label">Plumage</span>
+          <button class="plumage-btn selected" type="button" data-plumage="ember" aria-pressed="true" aria-label="Ember plumage">
+            <span class="plumage-dot" style="background:#ffb45a"></span><span class="plumage-name">Ember</span>
+            <svg class="plumage-lock" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M8 11V8a4 4 0 0 1 8 0v3M6.5 11h11v8.5h-11z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          </button>
+          <button class="plumage-btn" type="button" data-plumage="rose" aria-pressed="false" aria-label="Rose plumage — locked. Reach dawn once." title="Rose — reach dawn once">
+            <span class="plumage-dot" style="background:#ff8fa3"></span><span class="plumage-name">Rose</span>
+            <svg class="plumage-lock" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M8 11V8a4 4 0 0 1 8 0v3M6.5 11h11v8.5h-11z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          </button>
+          <button class="plumage-btn" type="button" data-plumage="tide" aria-pressed="false" aria-label="Tide plumage — locked. Grow the flock to 1,850." title="Tide — grow the flock to 1,850">
+            <span class="plumage-dot" style="background:#69e0d0"></span><span class="plumage-name">Tide</span>
+            <svg class="plumage-lock" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M8 11V8a4 4 0 0 1 8 0v3M6.5 11h11v8.5h-11z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          </button>
+          <button class="plumage-btn" type="button" data-plumage="dawn" aria-pressed="false" aria-label="Dawn plumage — locked. Keep flying for 4 legs in Long Dusk." title="Dawn — keep flying for 4 legs in Long Dusk">
+            <span class="plumage-dot" style="background:#ffe6a0"></span><span class="plumage-name">Dawn</span>
+            <svg class="plumage-lock" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M8 11V8a4 4 0 0 1 8 0v3M6.5 11h11v8.5h-11z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          </button>
+          <span id="plumage-status" class="plumage-status" role="status"></span>
+        </div>
+
+        <ol class="how" aria-label="How to fly">
+          <li>
+            <span class="how-num">01</span>
+            <div>
+              <h2>Follow &amp; fold</h2>
+              <p>Move your cursor or drag a finger. Hold Fold (Shift) for a fast ribbon, then release after a beat for a Bloom that pulls embers in.</p>
+            </div>
+          </li>
+          <li>
+            <span class="how-num">02</span>
+            <div>
+              <h2>Embers &amp; comets</h2>
+              <p>Sweep drifting lights to grow the flock and chain. At ×8, Rise lights: press Flare to shape a murmuration, or hold ×8 to farm more time.</p>
+            </div>
+          </li>
+          <li>
+            <span class="how-num">03</span>
+            <div>
+              <h2>Flare the hunters</h2>
+              <p>Flare with <kbd>Space</kbd>/<kbd>F</kbd> or gamepad <kbd>A</kbd> just before a hawk reaches you. Merlins are quick; the Warden needs two. Then lead the flock into the roost.</p>
+            </div>
+          </li>
+        </ol>
+
+        <p class="title-foot">Three legs to dawn <span aria-hidden="true">·</span> 8,000-wing sky <span aria-hidden="true">·</span> magpies, merlins and Wardens <span aria-hidden="true">·</span> simulated in Blood</p>
+      </div>
+    </section>
+
+    <!-- ── Pre-run blessing draft ────────────────────────────────────────────────────────── -->
+    <section id="draft-screen" class="overlay modal-overlay" role="dialog" aria-modal="true" aria-labelledby="draft-title" hidden>
+      <div class="panel panel-narrow">
+        <p class="eyebrow" id="draft-eyebrow">Choose a blessing</p>
+        <h2 id="draft-title" class="panel-title large">Shape this flight.</h2>
+        <p class="panel-note">One gift for the whole flight. Pick a card, press 1–3, or skip it and fly plain.</p>
+        <div id="draft-options" class="blessing-options" role="group" aria-label="Choose a blessing"></div>
+        <p id="draft-hint" class="clear-blessing-hint"></p>
+        <div class="panel-actions">
+          <button id="btn-draft-skip" class="btn btn-ghost" type="button">Skip blessing</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Leg clear ─────────────────────────────────────────────────────────────────────── -->
+    <section id="clear-screen" class="overlay modal-overlay" role="dialog" aria-modal="true" aria-labelledby="clear-title" hidden>
+      <div class="panel">
+        <p class="eyebrow" id="clear-eyebrow">I of III · Roost reached</p>
+        <h2 id="clear-title" class="panel-title">The flock holds.</h2>
+        <p class="panel-note" id="clear-note">The first star is out. Gale lanes are rising, and the goshawks are learning your shape.</p>
+        <dl class="stat-grid three">
+          <div><dt>Starlings kept</dt><dd id="clear-birds">0</dd></div>
+          <div><dt>Leg bonus</dt><dd id="clear-bonus" class="gold">+0</dd></div>
+          <div><dt>Flight score</dt><dd id="clear-score">0</dd></div>
+        </dl>
+        <div id="clear-blessings" class="clear-blessings" hidden>
+          <p id="clear-blessing-hint" class="clear-blessing-hint"></p>
+          <div id="blessing-options" class="blessing-options" role="group" aria-label="Choose a blessing"></div>
+        </div>
+        <p id="clear-active-blessings" class="active-blessings" hidden></p>
+        <button id="btn-continue" class="btn btn-primary" type="button">
+          <span id="btn-continue-label">Continue into the last light</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <!-- ── Victory ───────────────────────────────────────────────────────────────────────── -->
+    <section id="victory-screen" class="overlay modal-overlay" role="dialog" aria-modal="true" aria-labelledby="victory-title" hidden>
+      <div class="panel">
+        <p class="eyebrow" id="victory-eyebrow">Dawn · the roost is reached</p>
+        <h2 id="victory-title" class="panel-title large">You brought them through.</h2>
+        <p class="panel-note" id="victory-note">The valley turns gold, the hunters peel away, and every starling you kept is home. The night can have what’s left of the sky.</p>
+        <dl class="stat-grid six">
+          <div><dt>Flight score</dt><dd id="victory-score" class="gold">0</dd></div>
+          <div><dt>Best flight</dt><dd id="victory-best">0</dd></div>
+          <div><dt>Peak flock</dt><dd id="victory-peak">0</dd></div>
+          <div><dt>Embers gathered</dt><dd id="victory-embers">0</dd></div>
+          <div><dt>Starlings lost</dt><dd id="victory-lost">0</dd></div>
+          <div><dt>Flares fired</dt><dd id="victory-flares">0</dd></div>
+        </dl>
+        <div id="victory-medals" class="medals" role="group" aria-label="Medals earned" hidden></div>
+        <p id="victory-medal-note" class="medal-note" role="status" hidden></p>
+        <p id="victory-unlocks" class="unlock-note" hidden></p>
+        <p id="victory-newbest" class="new-best" hidden><span aria-hidden="true">✦</span> A new best flight</p>
+        <p id="victory-next" class="result-next" hidden></p>
+        <div class="panel-actions">
+          <button id="btn-again" class="btn btn-primary" type="button">
+            <span>Fly again</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="btn-victory-endless" class="btn btn-ghost" type="button">Fly into the Long Dusk</button>
+          <button id="btn-victory-title" class="btn btn-ghost" type="button">Back to the ridge</button>
+        </div>
+        <p class="share-row"><button id="btn-share-victory" class="link-btn" type="button">Share card <span aria-hidden="true">↗</span></button></p>
+      </div>
+    </section>
+
+    <!-- ── Defeat ────────────────────────────────────────────────────────────────────────── -->
+    <section id="defeat-screen" class="overlay modal-overlay" role="dialog" aria-modal="true" aria-labelledby="defeat-title" hidden>
+      <div class="panel">
+        <p class="eyebrow"><span id="defeat-eyebrow">Nightfall</span> <span id="defeat-sep" aria-hidden="true">·</span> <span id="defeat-leg">I · Blue hour</span></p>
+        <h2 id="defeat-title" class="panel-title">The sky went quiet.</h2>
+        <p class="panel-note" id="defeat-note">A murmuration needs a few hundred wings to hold its shape. With the flock thinned below 200, the last stragglers scatter into the dark — but the ridge will be here when you come back.</p>
+        <dl class="stat-grid three" id="defeat-stats">
+          <div><dt id="defeat-score-label">Flight score</dt><dd id="defeat-score" class="gold">0</dd></div>
+          <div><dt id="defeat-best-label">Best flight</dt><dd id="defeat-best">0</dd></div>
+          <div><dt id="defeat-embers-label">Embers gathered</dt><dd id="defeat-embers">0</dd></div>
+          <div id="defeat-legs-row" hidden><dt>Legs kept</dt><dd id="defeat-legs">0</dd></div>
+        </dl>
+        <div id="defeat-medals" class="medals" role="group" aria-label="Medals earned" hidden></div>
+        <p id="defeat-medal-note" class="medal-note" role="status" hidden></p>
+        <p id="defeat-unlocks" class="unlock-note" hidden></p>
+        <p id="defeat-next" class="result-next" hidden></p>
+        <div class="panel-actions">
+          <button id="btn-retry" class="btn btn-primary" type="button">
+            <span>Try the dusk again</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="btn-defeat-title" class="btn btn-ghost" type="button">Back to the ridge</button>
+        </div>
+        <p class="share-row"><button id="btn-share-defeat" class="link-btn" type="button">Share card <span aria-hidden="true">↗</span></button></p>
+      </div>
+    </section>
+
+    <!-- ── Pause ─────────────────────────────────────────────────────────────────────────── -->
+    <section id="pause-screen" class="overlay modal-overlay pause-overlay" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+      <div class="panel panel-narrow">
+        <p class="eyebrow">Hold the dusk</p>
+        <h2 id="pause-title" class="panel-title">Paused.</h2>
+        <p class="panel-note">The flock hangs mid-wing. Nothing moves until you do.</p>
+        <p id="pause-blessings" class="pause-blessings" hidden></p>
+        <div class="panel-actions column">
+          <button id="btn-resume" class="btn btn-primary" type="button">
+            <span>Resume the flight</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5 18.5 12 8 18.5v-13Z" fill="currentColor"/></svg>
+          </button>
+          <button id="btn-restart" class="btn btn-ghost" type="button">Restart this flight</button>
+          <button id="btn-quit" class="btn btn-quiet" type="button">Leave for the ridge</button>
+        </div>
+        <div class="pause-extra">
+          <details class="howto">
+            <summary>How to fly</summary>
+            <ul>
+              <li><b>Guide</b> — mouse, touch drag, <kbd>WASD</kbd>/arrows, or gamepad left stick / D-pad.</li>
+              <li><b>Fold &amp; Bloom</b> — hold <kbd>Shift</kbd>, right-click, the Fold button, or gamepad LB/LT for a fast ribbon. Release after 0.75s with breath left for a <b>Bloom</b> that pulls nearby embers into the star.</li>
+              <li><b>Embers &amp; comets</b> — only the guiding star gathers them: amber embers add 18 starlings, comets add 40 and pay 1.5×. Four-ember constellations pay +150 and +1s chain. Chains climb to ×8.</li>
+              <li><b>Rise &amp; murmuration</b> — ×8 lights Rise. Each extra ember while lit adds +1s to the chain (up to 8s). Press Flare to spend Rise into a giant bird or tide and a flare; if the chain timer lapses, Rise fires itself. While shaped, the chain stays ×8 and loose embers gather into the flock.</li>
+              <li><b>Flare</b> — <kbd>Space</kbd>, <kbd>F</kbd>, click, quick tap, or gamepad <kbd>A</kbd>/<kbd>RT</kbd>. Flare a dive inside 148 units for a perfect flare (+150, longer stun).</li>
+              <li><b>The Warden</b> — appears at 45% of leg III and every third Long Dusk leg. The first flare enrages it, the second drives it off. Undefeated, it circles the roost and pulls banked birds out every few seconds. Warden’s Bane makes a perfect Flare drive it off at once.</li>
+              <li><b>Hunter packs</b> — goshawks, kestrels and quick merlins. Leg II brings a merlin; leg III adds a second goshawk; Long Dusk fields up to five regular hunters plus the Warden.</li>
+              <li><b>Blessings</b> — draft 1 of 3 before leg I and after each leg clear (click/tap a card, press 1–3, or gamepad D-pad + A; Continue skips). Twelve rule-changers cover fold, embers, roost, flares, the Warden and wind.</li>
+              <li><b>Magpies</b> — raiders steal embers from leg II; flare one to make it drop the cache. They never hurt the flock.</li>
+              <li><b>Roost</b> — in leg III the great tree opens for the final 14 seconds. Sweep the star through its branches so at least 45% of the flock is roosted when the last light dies.</li>
+              <li><b>Stay aloft</b> — if fewer than 200 starlings remain, or the roost is left unfilled at dawn, the run ends. Every hawk bite also takes a chain step and a second of chain timer (the Warden takes two).</li>
+            </ul>
+          </details>
+          <fieldset class="display-opts">
+            <legend>Display</legend>
+            <label><input type="checkbox" id="opt-soften"><span>Soften flashes</span></label>
+            <label><input type="checkbox" id="opt-contrast"><span>Extra contrast</span></label>
+            <label><input type="checkbox" id="opt-calm"><span>Calm sky</span></label>
+          </fieldset>
+        </div>
+        <p class="pause-keys"><kbd>Esc</kbd> to resume</p>
+      </div>
+    </section>
+
+    <!-- ── Share card ────────────────────────────────────────────────────────────────────── -->
+    <section id="share-screen" class="overlay modal-overlay share-overlay" role="dialog" aria-modal="true" aria-labelledby="share-title" hidden>
+      <div class="panel share-panel">
+        <p class="eyebrow">Flight ledger</p>
+        <h2 id="share-title" class="panel-title">Take the dusk with you.</h2>
+        <canvas id="share-canvas" class="share-canvas" width="1200" height="630" aria-label="Share card preview"></canvas>
+        <div class="panel-actions">
+          <button id="btn-share-download" class="btn btn-primary" type="button">
+            <span>Download PNG</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="btn-share-copy" class="btn btn-ghost" type="button">Copy result</button>
+          <button id="btn-share-close" class="btn btn-quiet" type="button">Close</button>
+        </div>
+        <p id="share-status" class="share-status" role="status"></p>
+      </div>
+    </section>
+
+    <!-- ── Boot / error ──────────────────────────────────────────────────────────────────── -->
+    <div id="boot-screen" class="boot-screen" role="alert">
+      <div class="boot-inner">
+        <svg class="spark boot-spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.6c.5 5.7 2.7 7.9 8.4 8.4-5.7.5-7.9 2.7-8.4 8.4-.5-5.7-2.7-7.9-8.4-8.4 5.7-.5 7.9-2.7 8.4-8.4Z" fill="currentColor"/></svg>
+        <p id="boot-msg" class="boot-msg">Waking the flock…</p>
+        <button id="boot-retry" class="btn btn-ghost" type="button" hidden>Try again</button>
+      </div>
+    </div>
+
+    <div id="sr-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+  </main>
+
+  <noscript>
+    <div class="noscript">Vesper needs JavaScript and WebGL2 to wake the flock. Please enable JavaScript and reload.</div>
+  </noscript>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
