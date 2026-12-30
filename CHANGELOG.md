@@ -3,6 +3,14 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Emberwake 0.6.0 — Gifts of the Patrons (2026-12-30)
+
+- **Boon draft redesign**: the between-chamber draft is now a proper beat — three ornate patron cards with corner-bracket frames, a glowing medallion (spinning rune ring + patron glyph), an oversized patron watermark, a patron-coloured top rail and a hover sheen. Hover/focus lifts and lights the card while the other two dim.
+- **New card content**: every boon gains a one-line flavour quote and 2–3 effect tags (`FINISHER · BURN · 2.5 s`); numbers in the effect text are bolded (`+25%`, `1.2 s`). Duo boons add a `RARE` chip, an animated prismatic top rail, a gold medallion and a `DUO · FORGE + STORM` patron line.
+- **Carried boons**: the draft lists the boons the run already holds as a `CARRIED` chip row beneath the subtitle.
+- **Screen dressing**: embers drift up through the overlay, the title carries an ember-gold gradient and glow, the HUD hides while the court stays visible behind a lighter blur, and cards enter in a stagger (reduced-motion safe). Landscape phones get a compact three-column draft; portrait screens stack.
+- **QA**: new check that every draft shows three complete cards with flavour, tags and carried boons, and the draft screenshot now waits for the entrance animation. 47/47.
+
 ## Emberwake 0.5.0 — Living Court (2026-12-30)
 
 - **Hero reactions and footwork**: procedural hit-flinch on the authored hero (root recoil, spine/chest/head snap, braced arms, planted lead leg, guard drop), strafe aim (hips and chest turn toward the aim while the legs keep the run direction) and heel-to-toe foot roll on the planted gait.

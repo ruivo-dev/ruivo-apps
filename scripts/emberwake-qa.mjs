@@ -406,10 +406,10 @@ try {
   const stateInfo = () => page.evaluate(() => ({ ui: __emberwake.uiState, mode: __emberwake.snap.mode, act: __emberwake.snap.act, chamber: __emberwake.snap.chamber, story: __emberwake.snap.story, hp: Math.round(__emberwake.snap.hp), boons: __emberwake.snap.boonCount, kos: JSON.parse(JSON.stringify(__bot.kos)) }));
   async function chooseDraft(shotName) {
     const info = await page.evaluate(() => ({
-      ui: __emberwake.uiState, cards: [...document.querySelectorAll('#draft-cards .boon-card')].map((b) => ({ pick: b.dataset.pick, name: b.querySelector('.boon-name')?.textContent, desc: b.querySelector('.boon-desc')?.textContent, patron: b.querySelector('.boon-patron')?.textContent, duo: b.classList.contains('duo') })),
+      ui: __emberwake.uiState, cards: [...document.querySelectorAll('#draft-cards .boon-card')].map((b) => ({ pick: b.dataset.pick, name: b.querySelector('.boon-name')?.textContent, desc: b.querySelector('.boon-desc')?.textContent, patron: b.querySelector('.boon-patron')?.textContent, duo: b.classList.contains('duo'), flavor: b.querySelector('.boon-flavor')?.textContent || '', tags: b.querySelectorAll('.boon-tag').length, num: b.querySelectorAll('.boon-desc .boon-num').length, foot: b.querySelector('.boon-foot-text')?.textContent || '' })), owned: document.querySelectorAll('#draft-owned .boon-chip').length, hudHidden: getComputedStyle(document.getElementById('hud')).visibility === 'hidden',
       offers: __emberwake.snap.draft.slice(), kicker: document.getElementById('draft-kicker').textContent, hidden: document.getElementById('draft').classList.contains('is-hidden'), chamber: __emberwake.snap.chamber, act: __emberwake.snap.act,
     }));
-    if (shotName) await shot(shotName);
+    if (shotName) { await page.waitForTimeout(780); await shot(shotName); }
     await page.click('#draft-cards .boon-card[data-pick="0"]');
     await page.waitForTimeout(80);
     return info;
@@ -519,6 +519,8 @@ try {
   assert('run kills all three bosses and every enemy family', [5, 6, 7].every((id) => endWait.kos.bossKills.includes(id)) && [0, 1, 2, 3, 4, 5, 6, 7].every((id) => (endWait.kos.spawns[id] || 0) > 0) && endWait.kills >= 48, JSON.stringify({ bossKills: endWait.kos.bossKills, spawns: endWait.kos.spawns, kills: endWait.kills }));
   assert('Melt, Overload and Superconduct reactions all fired during the run', endWait.kos.react[1] > 0 && endWait.kos.react[2] > 0 && endWait.kos.react[3] > 0, JSON.stringify(endWait.kos.react));
   assert('six boon drafts were offered and claimed across the run', endWait.meta && endWait.boons.length === 6, JSON.stringify({ boons: endWait.boons }));
+  const draftCardsOk = draftInfos.length === 6 && draftInfos.every((d) => d.ui === 'draft' && d.hidden === false && d.hudHidden && d.cards.length === 3 && d.cards.every((c) => c.name && c.desc && c.flavor && c.tags >= 2 && c.foot));
+  assert('every draft screen shows three ornate boon cards with flavor, tags and carried boons', draftCardsOk && draftInfos[0].owned === 0 && draftInfos[5].owned >= 4, JSON.stringify({ drafts: draftInfos.length, owned: draftInfos.map((d) => d.owned), first: draftInfos[0] && draftInfos[0].cards.map((c) => c.name) }));
   assert('victory banks Cinders, best score, clears, story progress and unlocks Vow', endWait.meta.clears === 1 && endWait.meta.story === 3 && endWait.meta.best > 1000 && endWait.meta.cinders > 100 && endWait.cinders.startsWith('+') && endWait.stored && endWait.stored.clears === 1 && endWait.stored.story === 3, JSON.stringify({ meta: endWait.meta, cinders: endWait.cinders, record: endWait.record }));
   await shot('20-victory');
 

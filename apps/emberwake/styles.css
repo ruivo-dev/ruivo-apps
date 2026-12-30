@@ -439,36 +439,99 @@ body.touch .abilities { display: none; }
 .ability-vow.ready .ab-key { color: #ffe2a8; }
 @keyframes vowReady { from { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 0 14px rgba(255, 150, 60, 0.4); } to { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 0 30px rgba(255, 170, 70, 0.8); } }
 
-/* Draft overlay */
-.draft-overlay { background: radial-gradient(ellipse at 50% 42%, rgba(26, 13, 14, 0.82) 0%, rgba(5, 4, 7, 0.92) 76%); }
-.draft-panel { width: min(1040px, 94vw); text-align: center; }
-.draft-panel .eyebrow { justify-content: center; margin-bottom: 10px; }
-.draft-panel .eyebrow::after { content: ""; width: 26px; height: 1px; background: linear-gradient(90deg, var(--gold), transparent); }
-.draft-title { margin: 0; font: 500 clamp(30px, 4vw, 46px)/1 var(--display); letter-spacing: 0.14em; text-transform: uppercase; color: #fff1d8; text-shadow: 0 4px 30px rgba(0, 0, 0, 0.8), 0 0 34px rgba(255, 122, 51, 0.25); }
-.draft-sub { margin: 12px 0 24px; font: italic 400 15px/1.4 var(--display); color: var(--muted); }
-.draft-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; text-align: left; }
-.boon-card {
-  --patron: var(--gold); --patron-glow: rgba(245, 193, 108, 0.35);
-  position: relative; display: flex; flex-direction: column; gap: 8px; min-height: 244px; padding: 20px 18px 16px;
-  border: 1px solid var(--line); border-radius: 3px; cursor: pointer; color: var(--ink); overflow: hidden;
-  background: linear-gradient(168deg, rgba(28, 18, 22, 0.96), rgba(9, 6, 10, 0.97));
-  box-shadow: 0 20px 55px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.025);
-  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+/* Draft overlay: three ornate patron cards over the softening court */
+.draft-overlay { overflow-y: auto; align-items: center; background: radial-gradient(ellipse 78% 68% at 50% 44%, rgba(26, 13, 14, 0.58) 0%, rgba(8, 5, 9, 0.86) 64%, rgba(4, 3, 6, 0.95) 100%); backdrop-filter: blur(6px) saturate(0.94); }
+.draft-embers { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.draft-embers i { position: absolute; left: var(--x); bottom: -14px; width: 4px; height: 4px; border-radius: 50%; background: radial-gradient(circle, #ffe9c4, #ff8a3c 55%, rgba(255, 122, 51, 0) 72%); box-shadow: 0 0 10px 2px rgba(255, 122, 51, 0.55); opacity: 0; animation: emberRise var(--t, 8s) linear var(--d, 0s) infinite; }
+@keyframes emberRise {
+  0% { transform: translate3d(0, 0, 0) scale(0.7); opacity: 0; }
+  12% { opacity: 0.85; }
+  55% { transform: translate3d(26px, -48vh, 0) scale(1); opacity: 0.6; }
+  100% { transform: translate3d(-20px, -96vh, 0) scale(0.55); opacity: 0; }
 }
-.boon-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: linear-gradient(90deg, transparent, var(--patron), transparent); opacity: 0.9; }
-.boon-card::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 0%, var(--patron-glow), transparent 58%); opacity: 0.4; pointer-events: none; }
-.boon-card:hover, .boon-card:focus-visible { transform: translateY(-6px); border-color: var(--patron); box-shadow: 0 26px 64px rgba(0, 0, 0, 0.65), 0 0 30px -6px var(--patron-glow); outline: none; }
+.draft-panel { position: relative; width: min(1120px, 95vw); margin: auto; padding: 6px 0 10px; text-align: center; }
+.draft-panel .eyebrow { justify-content: center; gap: 12px; margin-bottom: 12px; font-size: 10.5px; letter-spacing: 0.44em; color: var(--gold); animation: cardEnter 0.42s cubic-bezier(0.18, 0.8, 0.22, 1) 40ms backwards; }
+.draft-panel .eyebrow::before, .draft-panel .eyebrow::after { content: ""; width: 34px; height: 1px; background: linear-gradient(90deg, transparent, var(--gold)); }
+.draft-panel .eyebrow::after { background: linear-gradient(90deg, var(--gold), transparent); }
+.draft-title { margin: 0; font: 500 clamp(34px, 4.1vw, 52px)/1 var(--display); letter-spacing: 0.16em; padding-left: 0.16em; text-transform: uppercase; color: #fff3dd; background: linear-gradient(180deg, #fff8ea 18%, #ffe0ad 62%, #ffb36b 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; filter: drop-shadow(0 6px 22px rgba(0, 0, 0, 0.78)) drop-shadow(0 0 30px rgba(255, 122, 51, 0.28)); animation: cardEnter 0.46s cubic-bezier(0.18, 0.8, 0.22, 1) 70ms backwards; }
+.draft-sub { margin: 12px 0 8px; font: italic 400 16px/1.4 var(--display); color: #c4b39d; animation: cardEnter 0.46s cubic-bezier(0.18, 0.8, 0.22, 1) 100ms backwards; }
+.draft-owned { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 26px; margin: 0 0 18px; animation: cardEnter 0.46s cubic-bezier(0.18, 0.8, 0.22, 1) 120ms backwards; }
+.draft-owned-label { margin-right: 6px; font: 700 8.5px/1 var(--mono); letter-spacing: 0.3em; color: var(--dim); }
+.draft-owned .boon-chip { width: 23px; height: 23px; font-size: 10.5px; }
+.draft-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; text-align: left; align-items: stretch; }
+@keyframes cardEnter { from { opacity: 0; transform: translateY(26px); } }
+@keyframes medalSpin { to { transform: rotate(360deg); } }
+@keyframes duoShift { to { background-position: 200% 0; } }
+.boon-card {
+  --patron: var(--gold); --patron-glow: rgba(245, 193, 108, 0.35); --i: 0;
+  --corner: linear-gradient(var(--patron), var(--patron));
+  position: relative; display: flex; flex-direction: column; gap: 10px; min-height: 356px; padding: 22px 22px 16px;
+  border: 1px solid rgba(245, 193, 108, 0.22); border-radius: 5px; cursor: pointer; color: var(--ink); overflow: hidden; text-align: left;
+  background-image:
+    var(--corner), var(--corner), var(--corner), var(--corner), var(--corner), var(--corner), var(--corner), var(--corner),
+    radial-gradient(130% 70% at 50% -8%, var(--patron-glow), transparent 62%),
+    linear-gradient(168deg, #1f1619 0%, #100b0f 56%, #09060b 100%);
+  background-size: 15px 1px, 1px 15px, 15px 1px, 1px 15px, 15px 1px, 1px 15px, 15px 1px, 1px 15px, 100% 100%, 100% 100%;
+  background-position: left 7px top 7px, left 7px top 7px, right 7px top 7px, right 7px top 7px, left 7px bottom 7px, left 7px bottom 7px, right 7px bottom 7px, right 7px bottom 7px, 0 0, 0 0;
+  background-repeat: no-repeat;
+  box-shadow: 0 24px 58px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 240, 214, 0.06), inset 0 0 46px rgba(0, 0, 0, 0.38);
+  animation: cardEnter 0.56s cubic-bezier(0.18, 0.8, 0.22, 1) backwards;
+  animation-delay: calc(130ms + var(--i) * 90ms);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, opacity 0.18s ease, filter 0.18s ease;
+}
+.boon-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 2px; background: linear-gradient(90deg, transparent, var(--patron) 18%, #fff6e6 50%, var(--patron) 82%, transparent); opacity: 0.92; pointer-events: none; }
+.boon-card::after { content: ""; position: absolute; inset: -50% -70%; background: linear-gradient(105deg, transparent 43%, rgba(255, 246, 230, 0.13) 50%, transparent 57%); transform: translateX(-62%); opacity: 0; transition: transform 0.6s ease, opacity 0.3s ease; pointer-events: none; }
+.boon-card:hover, .boon-card:focus-visible { transform: translateY(-9px); border-color: var(--patron); box-shadow: 0 34px 74px rgba(0, 0, 0, 0.68), 0 0 0 1px var(--patron), 0 0 36px -8px var(--patron-glow), inset 0 0 46px rgba(0, 0, 0, 0.2); outline: none; z-index: 2; }
+.boon-card:hover::after, .boon-card:focus-visible::after { transform: translateX(62%); opacity: 1; }
+.boon-card:active { transform: translateY(-4px) scale(0.992); transition-duration: 0.06s; }
+.draft-cards:hover .boon-card:not(:hover) { opacity: 0.6; filter: saturate(0.72) brightness(0.88); }
 .boon-card > * { position: relative; z-index: 1; }
-.boon-card.duo { border-color: rgba(255, 226, 168, 0.45); background: linear-gradient(168deg, rgba(34, 24, 36, 0.97), rgba(13, 8, 14, 0.98)); }
-.boon-card.duo::before { background: linear-gradient(90deg, #ff8a3c, #ffe2a8, #8fe6ff, #a7b8ff, #ff8a3c); }
-.boon-head { display: flex; align-items: center; justify-content: space-between; }
-.boon-glyph { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--patron); color: var(--patron); font: 500 21px/1 var(--display); background: radial-gradient(circle at 45% 40%, rgba(255, 255, 255, 0.1), rgba(8, 6, 10, 0.7) 72%); text-shadow: 0 0 12px var(--patron); box-shadow: 0 0 18px -4px var(--patron-glow); }
-.boon-key { min-width: 24px; height: 24px; padding: 0 6px; display: inline-grid; place-items: center; border: 1px solid var(--line); border-radius: 3px; font: 700 10px/1 var(--mono); color: var(--muted); }
-.boon-patron { font: 700 8.5px/1 var(--mono); letter-spacing: 0.2em; text-transform: uppercase; color: var(--patron); }
-.boon-name { font: 500 24px/1.08 var(--display); letter-spacing: 0.02em; color: #fff2dc; }
-.boon-desc { font: 400 12.5px/1.6 var(--sans); color: var(--ink-soft); }
-.boon-tag { margin-top: auto; padding-top: 10px; border-top: 1px solid rgba(255, 240, 214, 0.09); font: 700 8px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--patron); }
-.draft-hint { margin: 20px 0 0; font: 500 9px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
+.boon-watermark { position: absolute; z-index: 0; right: -22px; bottom: 30px; font: 500 176px/1 var(--display); color: var(--patron); opacity: 0.085; pointer-events: none; transform: rotate(-10deg); transition: opacity 0.22s ease, transform 0.3s ease; }
+.boon-card:hover .boon-watermark, .boon-card:focus-visible .boon-watermark { opacity: 0.13; transform: rotate(-5deg) scale(1.04); }
+.boon-head { display: flex; align-items: flex-start; justify-content: space-between; }
+.boon-medal { position: relative; width: 62px; height: 62px; display: grid; place-items: center; margin: 2px 0 2px 2px; }
+.boon-medal::before { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: radial-gradient(circle at 38% 32%, var(--patron-glow), rgba(9, 6, 11, 0.92) 72%); border: 1px solid var(--patron); box-shadow: 0 0 22px -5px var(--patron-glow), inset 0 0 12px -3px var(--patron-glow); }
+.boon-medal-ring { position: absolute; inset: 0; border-radius: 50%; border: 1px dashed var(--patron); opacity: 0.42; animation: medalSpin 30s linear infinite; }
+.boon-glyph { position: relative; font: 500 26px/1 var(--display); color: var(--patron); text-shadow: 0 0 14px var(--patron-glow), 0 0 3px var(--patron); }
+.boon-key { min-width: 26px; height: 26px; padding: 0 6px; display: inline-grid; place-items: center; border: 1px solid rgba(255, 236, 210, 0.26); border-radius: 4px; background: rgba(255, 244, 224, 0.04); font: 700 11px/1 var(--mono); color: var(--ink-soft); }
+.boon-patron { margin-top: 2px; font: 700 10px/1 var(--mono); letter-spacing: 0.26em; text-transform: uppercase; color: var(--patron); }
+.boon-name-row { display: flex; align-items: baseline; gap: 10px; }
+.boon-name { font: 500 clamp(24px, 2.05vw, 31px)/1.05 var(--display); letter-spacing: 0.012em; color: #fff4e2; text-shadow: 0 2px 16px rgba(0, 0, 0, 0.7); }
+.boon-rare { padding: 3px 7px 2px; border: 1px solid var(--gold); border-radius: 2px; background: rgba(255, 226, 168, 0.12); font: 700 8px/1 var(--mono); letter-spacing: 0.2em; color: var(--gold-hi); }
+.boon-desc { font: 400 14px/1.62 var(--sans); color: #e4d7c4; }
+.boon-num { font-weight: 700; color: #ffe6bd; }
+.boon-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.boon-tag { display: inline-flex; align-items: center; padding: 5px 8px 4px; border: 1px solid rgba(255, 240, 214, 0.16); border-radius: 2px; background: rgba(255, 255, 255, 0.035); font: 700 8.5px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--patron); }
+.boon-flavor { margin-top: auto; padding-top: 12px; font: italic 400 13.5px/1.5 var(--display); color: #b7a794; }
+.boon-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; border-top: 1px solid rgba(255, 240, 214, 0.1); }
+.boon-foot-text { font: 700 8.5px/1 var(--mono); letter-spacing: 0.2em; text-transform: uppercase; color: var(--patron); }
+.boon-mark { font: 500 13px/1 var(--display); color: var(--patron); opacity: 0.85; }
+.boon-card.duo { border-color: rgba(255, 226, 168, 0.46); background-image:
+    var(--corner), var(--corner), var(--corner), var(--corner), var(--corner), var(--corner), var(--corner), var(--corner),
+    radial-gradient(130% 70% at 50% -8%, rgba(255, 226, 168, 0.32), transparent 62%),
+    linear-gradient(168deg, #261b29 0%, #130d16 56%, #0a070c 100%); }
+.boon-card.duo::before { height: 3px; background: linear-gradient(90deg, #ff8a3c, #ffe2a8, #8fe6ff, #a7b8ff, #ff8a3c, #ffe2a8, #ff8a3c); background-size: 200% 100%; animation: duoShift 5s linear infinite; }
+.boon-card.duo .boon-medal::before { border-color: #ffe2a8; background: radial-gradient(circle at 38% 32%, rgba(255, 226, 168, 0.5), rgba(16, 10, 18, 0.92) 72%); }
+.boon-card.duo .boon-medal-ring { border-color: #ffe2a8; opacity: 0.65; }
+.boon-card.duo .boon-glyph { color: #fff3d6; text-shadow: 0 0 16px rgba(255, 226, 168, 0.9); }
+.boon-card.duo .boon-watermark { opacity: 0.09; }
+.draft-hint { margin: 22px 0 0; font: 500 9.5px/1.4 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); animation: cardEnter 0.5s cubic-bezier(0.18, 0.8, 0.22, 1) 380ms backwards; }
+.draft-hint kbd { margin: 0 1px; }
+body.draft-open #hud { opacity: 0; visibility: hidden; }
+body.draft-open .touch-ui { display: none !important; }
+@media (max-height: 780px) and (min-width: 901px) {
+  .boon-card { min-height: 318px; padding: 16px 18px 12px; gap: 8px; }
+  .boon-medal { width: 48px; height: 48px; margin: 0; }
+  .boon-glyph { font-size: 21px; }
+  .boon-name { font-size: 25px; }
+  .boon-desc { font-size: 13px; line-height: 1.55; }
+  .boon-flavor { font-size: 12.5px; padding-top: 8px; }
+  .draft-title { font-size: clamp(28px, 3.4vw, 40px); }
+  .draft-sub { margin: 8px 0 6px; font-size: 14.5px; }
+  .draft-owned { margin-bottom: 12px; }
+  .draft-hint { margin-top: 14px; }
+  .boon-watermark { font-size: 130px; }
+}
 
 /* Story interlude */
 .story-overlay { background: radial-gradient(ellipse at 50% 45%, rgba(14, 8, 11, 0.96) 0%, rgba(3, 2, 5, 0.99) 76%); backdrop-filter: blur(10px); }
@@ -509,9 +572,48 @@ body.story-open .touch-ui { display: none !important; }
   .menu-lore { max-height: none; overflow: visible; flex: 0 0 auto; width: min(640px, 100%); }
   .sanctum { width: min(640px, 100%); max-height: none; }
 }
-@media (max-width: 900px) {
-  .draft-cards { grid-template-columns: 1fr; }
-  .boon-card { min-height: 0; }
+@media (max-height: 520px) {
+  /* landscape phones: keep the three cards side by side, compact */
+  .draft-overlay { align-items: center; }
+  .draft-panel { width: min(860px, 96vw); padding: 2px 0; }
+  .draft-panel .eyebrow { margin-bottom: 3px; font-size: 8.5px; }
+  .draft-title { font-size: 24px; letter-spacing: 0.12em; }
+  .draft-sub { display: none; }
+  .draft-owned { margin-bottom: 6px; min-height: 20px; }
+  .draft-cards { gap: 10px; }
+  .boon-card { min-height: 0; padding: 12px 12px 9px; gap: 5px; }
+  .boon-medal { width: 34px; height: 34px; margin: 0; }
+  .boon-glyph { font-size: 15px; }
+  .boon-head { align-items: center; }
+  .boon-key { min-width: 20px; height: 20px; font-size: 9px; }
+  .boon-patron { font-size: 8px; letter-spacing: 0.18em; }
+  .boon-name { font-size: 18px; }
+  .boon-rare { display: none; }
+  .boon-desc { font-size: 11px; line-height: 1.45; }
+  .boon-tags { gap: 4px; }
+  .boon-tag { font-size: 7px; padding: 3px 5px 2px; letter-spacing: 0.1em; }
+  .boon-flavor { display: none; }
+  .boon-foot { padding-top: 6px; }
+  .boon-foot-text { font-size: 7px; }
+  .boon-mark { font-size: 10px; }
+  .boon-watermark { font-size: 84px; right: -8px; bottom: 14px; }
+  .draft-hint { display: none; }
+}
+@media (max-width: 900px) and (min-height: 521px) {
+  .draft-overlay { align-items: flex-start; }
+  .draft-panel { width: min(560px, 94vw); padding-top: 12px; }
+  .draft-cards { grid-template-columns: 1fr; gap: 12px; }
+  .boon-card { min-height: 0; padding: 15px 16px 12px; gap: 7px; }
+  .boon-medal { width: 44px; height: 44px; margin: 0; }
+  .boon-glyph { font-size: 19px; }
+  .boon-name { font-size: 22px; }
+  .boon-desc { font-size: 13px; line-height: 1.5; }
+  .boon-flavor { display: none; }
+  .boon-watermark { font-size: 104px; right: -10px; bottom: 18px; }
+  .draft-title { font-size: 28px; letter-spacing: 0.12em; }
+  .draft-sub { margin: 8px 0 6px; font-size: 13.5px; }
+  .draft-owned { margin-bottom: 8px; }
+  .draft-hint { margin-top: 12px; }
   .story-card { grid-template-columns: 1fr; max-height: 92vh; overflow: auto; }
   .story-art { min-height: 190px; }
   .story-art-glyph { font-size: 64px; }

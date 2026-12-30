@@ -98,4 +98,6 @@ These were not re-judged.
 - Earlier before/after idle and run sheets, act dressing, boss framing and mobile HUD:
   `art-review/polish/` (untracked review material).
 - QA screenshots: `qa-shots/emberwake-*.png` (26, regenerated on the shipped commit).
-- Automated checks: `node scripts/emberwake-qa.mjs` (46/46).
+- Automated checks: `node scripts/emberwake-qa.mjs` (47/47).
+- Round-5 boon draft redesign before/after, hover, duo + carried, landscape phone:
+  `art-review/polish/round5/` (untracked review material).

@@ -38,26 +38,26 @@ const PATRONS = {
   duo: { name: 'Duo Boon', color: '#ffe2a8', glow: 'rgba(255,226,168,0.42)', glyph: '✶' },
 };
 const BOONS = [
-  { id: 0, name: 'Kindled Edge', patron: 'forge', desc: 'Your blade finisher ignites every foe it strikes: 5 burn damage every 0.5 s for 2.5 s.' },
-  { id: 1, name: 'Stoked Lance', patron: 'forge', desc: 'Ember Lance and all burn damage deal +25%.' },
-  { id: 2, name: 'Wide Blaze', patron: 'forge', desc: 'Ember Lance splash radius grows by +35%.' },
-  { id: 3, name: 'Cinder Heart', patron: 'forge', desc: 'Pyre gains +30% from every hit, kill and reaction.' },
-  { id: 4, name: 'Rimed Blade', patron: 'deep', desc: 'Your blade finisher chills every foe it strikes.' },
-  { id: 5, name: 'Deep Shard', patron: 'deep', desc: 'Frost Shard damage +30% and cooldown -15%.' },
-  { id: 6, name: 'Shatterpoint', patron: 'deep', desc: 'Blade hits deal +35% to chilled or frozen foes.' },
-  { id: 7, name: 'Glacial Vow', patron: 'deep', desc: 'Vowbreak freezes every foe it catches for 1.2 s instead of burning them.' },
-  { id: 8, name: 'Forked Oath', patron: 'storm', desc: 'Chain Lightning restrike deals double damage (60% instead of 30%).' },
-  { id: 9, name: 'High Voltage', patron: 'storm', desc: 'Chain Lightning and its restrike deal +25% damage.' },
-  { id: 10, name: 'Overcharge', patron: 'storm', desc: 'Overload blasts are 35% larger and deal +40% damage.' },
-  { id: 11, name: 'Rolling Thunder', patron: 'storm', desc: 'Chain Lightning cooldown -25%.' },
-  { id: 12, name: 'Whetted Edge', patron: 'blade', desc: 'Blade damage +25% and your finisher knocks foes 50% harder.' },
-  { id: 13, name: "Reaver's Tempo", patron: 'blade', desc: 'Every kill restores 6 vitality.' },
-  { id: 14, name: 'Second Wind', patron: 'blade', desc: '+1 dash charge.' },
-  { id: 15, name: 'Iron Skin', patron: 'blade', desc: '+25 max vitality, and heal 25 when claimed.' },
-  { id: 16, name: 'Cinderstorm', patron: 'duo', parents: 'Forge + Storm', desc: 'Overload blasts also ignite every survivor for 4 burn damage every 0.5 s for 2 s.' },
-  { id: 17, name: 'Steam Veil', patron: 'duo', parents: 'Forge + Deep', desc: 'Melt bursts also scald nearby foes for 10 damage and chill them for 2.4 s.' },
-  { id: 18, name: 'Frostfury', patron: 'duo', parents: 'Deep + Storm', desc: 'Superconduct freezes nearby foes for 0.8 s instead of only chilling them.' },
-  { id: 19, name: 'Tempest Edge', patron: 'duo', parents: 'Storm + Blade', desc: 'Blade hits against shocked foes deal +30% damage.' },
+  { id: 0, name: 'Kindled Edge', patron: 'forge', desc: 'Your blade finisher ignites every foe it strikes: 5 burn damage every 0.5 s for 2.5 s.', flavor: 'Let the blade remember the forge. What it cuts, it lights.', tags: ['Finisher', 'Burn', '2.5 s'] },
+  { id: 1, name: 'Stoked Lance', patron: 'forge', desc: 'Ember Lance and all burn damage deal +25%.', flavor: 'Feed the lance, and it answers with a hungrier roar.', tags: ['Ember Lance', 'Burn', '+25%'] },
+  { id: 2, name: 'Wide Blaze', patron: 'forge', desc: 'Ember Lance splash radius grows by +35%.', flavor: 'Stand back. The fire has grown generous.', tags: ['Ember Lance', 'Splash', '+35%'] },
+  { id: 3, name: 'Cinder Heart', patron: 'forge', desc: 'Pyre gains +30% from every hit, kill and reaction.', flavor: 'Every blow stokes the pyre a little higher.', tags: ['Pyre', '+30%'] },
+  { id: 4, name: 'Rimed Blade', patron: 'deep', desc: 'Your blade finisher chills every foe it strikes.', flavor: 'The edge remembers the cold it was quenched in.', tags: ['Finisher', 'Chill'] },
+  { id: 5, name: 'Deep Shard', patron: 'deep', desc: 'Frost Shard damage +30% and cooldown -15%.', flavor: 'A harder shard, flung sooner.', tags: ['Frost Shard', '+30%', '-15% cd'] },
+  { id: 6, name: 'Shatterpoint', patron: 'deep', desc: 'Blade hits deal +35% to chilled or frozen foes.', flavor: 'Strike where the ice has already bitten.', tags: ['Blade', 'vs Chilled', '+35%'] },
+  { id: 7, name: 'Glacial Vow', patron: 'deep', desc: 'Vowbreak freezes every foe it catches for 1.2 s instead of burning them.', flavor: 'When the pyre breaks, let it break as winter.', tags: ['Vowbreak', 'Freeze', '1.2 s'] },
+  { id: 8, name: 'Forked Oath', patron: 'storm', desc: 'Chain Lightning restrike deals double damage (60% instead of 30%).', flavor: 'The second bolt should never be the weaker oath.', tags: ['Chain Lightning', 'Restrike', '×2'] },
+  { id: 9, name: 'High Voltage', patron: 'storm', desc: 'Chain Lightning and its restrike deal +25% damage.', flavor: 'More current in every arc.', tags: ['Chain Lightning', '+25%'] },
+  { id: 10, name: 'Overcharge', patron: 'storm', desc: 'Overload blasts are 35% larger and deal +40% damage.', flavor: 'Push the overload past its breaking point.', tags: ['Overload', 'Size +35%', 'Dmg +40%'] },
+  { id: 11, name: 'Rolling Thunder', patron: 'storm', desc: 'Chain Lightning cooldown -25%.', flavor: 'Thunder comes round again, sooner each time.', tags: ['Chain Lightning', '-25% cd'] },
+  { id: 12, name: 'Whetted Edge', patron: 'blade', desc: 'Blade damage +25% and your finisher knocks foes 50% harder.', flavor: 'A keener edge and a heavier finish.', tags: ['Blade', 'Knockback', '+25%'] },
+  { id: 13, name: "Reaver's Tempo", patron: 'blade', desc: 'Every kill restores 6 vitality.', flavor: 'Every kill feeds the one who dealt it.', tags: ['Kills', 'Heal 6'] },
+  { id: 14, name: 'Second Wind', patron: 'blade', desc: '+1 dash charge.', flavor: 'One more step between you and the dark.', tags: ['Dash', '+1 charge'] },
+  { id: 15, name: 'Iron Skin', patron: 'blade', desc: '+25 max vitality, and heal 25 when claimed.', flavor: 'Hard lessons, worn where they show.', tags: ['Vitality', '+25 max', 'Heal 25'] },
+  { id: 16, name: 'Cinderstorm', patron: 'duo', parents: 'Forge + Storm', desc: 'Overload blasts also ignite every survivor for 4 burn damage every 0.5 s for 2 s.', flavor: 'Storm and flame share a single breath.', tags: ['Overload', 'Burn', '2 s'] },
+  { id: 17, name: 'Steam Veil', patron: 'duo', parents: 'Forge + Deep', desc: 'Melt bursts also scald nearby foes for 10 damage and chill them for 2.4 s.', flavor: 'Melt throws a scalding curtain around its burst.', tags: ['Melt', 'Scald 10', 'Chill'] },
+  { id: 18, name: 'Frostfury', patron: 'duo', parents: 'Deep + Storm', desc: 'Superconduct freezes nearby foes for 0.8 s instead of only chilling them.', flavor: 'Superconduct turns the air around it to glass.', tags: ['Superconduct', 'Freeze', '0.8 s'] },
+  { id: 19, name: 'Tempest Edge', patron: 'duo', parents: 'Storm + Blade', desc: 'Blade hits against shocked foes deal +30% damage.', flavor: 'Meet the storm with steel, and it strikes twice as true.', tags: ['Blade', 'vs Shocked', '+30%'] },
 ];
 const ASPECTS = [
   { id: 0, name: 'Emberwake', tag: 'Forge aspect', color: '#ff8a3c', glyph: '✦', desc: 'Fire damage +25% (Emberwake). Ember Lance burns 50% longer; Lance recharges 15% faster; blade trails burn orange.' },
@@ -407,7 +407,7 @@ function startMenuPresentation() {
   fx.clear(); telegraphs.hideAll(); floaters.length = 0;
   for (const rig of enemyRigs) rig.reset();
   playerRig.reset(0, 0);
-  document.body.classList.remove('in-run', 'story-open');
+  document.body.classList.remove('in-run', 'story-open', 'draft-open');
   octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, overlay.width, overlay.height);
   arena.resetCamera(); arena.setTheme(0);
   arena.setGrade({ flash: 0, hurt: 0, low: 0, aberration: 0.0014 });
@@ -431,7 +431,7 @@ function startRun() {
   fx.clear(); telegraphs.hideAll(); for (const rig of enemyRigs) rig.reset(); playerRig.reset(snap.player.x, snap.player.z);
   $('menu').classList.add('hidden-menu'); $('end').classList.add('is-hidden'); $('pause').classList.add('is-hidden'); $('draft').classList.add('is-hidden'); $('story').classList.add('is-hidden');
   $('hud').classList.remove('is-hidden'); $('boss-bar').classList.add('is-hidden');
-  $('combo').classList.remove('show', 'pop'); $('banner').classList.remove('show', 'clear'); document.body.classList.remove('banner-up', 'story-open'); clearTimeout(bannerTimeout);
+  $('combo').classList.remove('show', 'pop'); $('banner').classList.remove('show', 'clear'); document.body.classList.remove('banner-up', 'story-open', 'draft-open'); clearTimeout(bannerTimeout);
   if ($('btn-sound-pause')) $('btn-sound-pause').textContent = audio && audio.muted ? 'SOUND: OFF' : 'SOUND: ON';
   clearInputState(); resetAbilityFlashes(); updateHud(true);
   arena.resetCamera(); arena.setTheme(clamp(snap.act - 1, 0, 2));
@@ -480,26 +480,58 @@ function enterDraft() {
   if (uiState !== 'play') return;
   uiState = 'draft';
   clearInputState();
+  document.body.classList.add('draft-open');
   const wrap = $('draft-cards'); wrap.innerHTML = '';
   const offers = snap.draft;
   offers.forEach((id, idx) => {
     const b = boonInfo(id); const p = PATRONS[b.patron] || PATRONS.blade;
-    const btn = el('button', 'boon-card' + (b.patron === 'duo' ? ' duo' : ''));
+    const duo = b.patron === 'duo';
+    const btn = el('button', 'boon-card' + (duo ? ' duo' : ''));
     btn.type = 'button'; btn.dataset.pick = String(idx);
-    btn.style.setProperty('--patron', p.color); btn.style.setProperty('--patron-glow', p.glow);
+    btn.style.setProperty('--patron', p.color); btn.style.setProperty('--patron-glow', p.glow); btn.style.setProperty('--i', String(idx));
+    btn.setAttribute('aria-label', `${b.name}, ${duo ? 'duo boon' : p.name + ' boon'}: ${b.desc}`);
+    // oversized patron glyph bleeding off the lower corner, like a stamped seal
+    const wm = el('span', 'boon-watermark', p.glyph); wm.setAttribute('aria-hidden', 'true');
     const head = el('div', 'boon-head');
-    head.append(el('span', 'boon-glyph', p.glyph), el('span', 'boon-key', String(idx + 1)));
-    const patron = el('div', 'boon-patron', b.patron === 'duo' ? `Duo · ${b.parents || 'Two patrons'}` : p.name);
-    btn.append(head, patron, el('div', 'boon-name', b.name), el('div', 'boon-desc', b.desc), el('div', 'boon-tag', b.patron === 'duo' ? 'DUO BOON · RARE' : `${p.name.toUpperCase()} BOON`));
+    const medal = el('span', 'boon-medal');
+    const ring = el('span', 'boon-medal-ring'); ring.setAttribute('aria-hidden', 'true');
+    medal.append(ring, el('span', 'boon-glyph', p.glyph));
+    head.append(medal, el('span', 'boon-key', String(idx + 1)));
+    const patron = el('div', 'boon-patron', duo ? `Duo · ${b.parents || 'Two patrons'}` : p.name);
+    const nameRow = el('div', 'boon-name-row');
+    nameRow.append(el('div', 'boon-name', b.name));
+    if (duo) nameRow.append(el('span', 'boon-rare', 'RARE'));
+    const desc = el('div', 'boon-desc');
+    // bold the numbers in the effect line so "+25%" reads at a glance
+    desc.innerHTML = String(b.desc).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/([+\-]?\d+(?:\.\d+)?(?:\s?(?:%|s\b))?)/g, '<b class="boon-num">$1</b>');
+    const tags = el('div', 'boon-tags');
+    for (const t of (b.tags || [])) tags.append(el('span', 'boon-tag', t));
+    const flavor = el('div', 'boon-flavor', b.flavor ? `“${b.flavor}”` : '');
+    const foot = el('div', 'boon-foot');
+    foot.append(el('span', 'boon-foot-text', duo ? 'DUO BOON' : `${p.name.toUpperCase()} BOON`), el('span', 'boon-mark', duo ? '✶' : p.glyph));
+    btn.append(wm, head, patron, nameRow, desc, tags, flavor, foot);
     btn.addEventListener('click', () => chooseBoon(idx));
     wrap.appendChild(btn);
   });
+  // carried boons: what this run already holds, so the draft reads as a build in progress
+  const own = $('draft-owned'); if (own) {
+    own.innerHTML = '';
+    if (snap.boons && snap.boons.length) {
+      own.classList.remove('is-hidden');
+      own.append(el('span', 'draft-owned-label', 'CARRIED'));
+      for (const id of snap.boons) {
+        const b = boonInfo(id), p = PATRONS[b.patron] || PATRONS.blade;
+        const c = el('span', 'boon-chip' + (b.patron === 'duo' ? ' duo' : ''), p.glyph);
+        c.style.setProperty('--chip', p.color); c.title = b.name; own.append(c);
+      }
+    } else own.classList.add('is-hidden');
+  }
   $('draft-kicker').textContent = `ACT ${WAVE_ROMAN[clamp(snap.act, 1, 3) - 1]} · CHAMBER ${snap.chamber} CLEARED`;
   $('draft-title').textContent = 'CHOOSE A BOON';
   $('draft-sub').textContent = snap.chamber <= 1 ? 'The embers answer. Claim one boon before the second chamber.' : 'The court falls quiet. Claim one boon before the boss.';
-  $('draft').classList.remove('is-hidden');
+  const draftEl = $('draft'); draftEl.classList.remove('is-hidden'); draftEl.scrollTop = 0;
   audio?.play('draft');
-  const first = wrap.querySelector('.boon-card'); if (first) first.focus({ preventScroll: true });
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur?.();
 }
 function boonInfo(id) { return BOONS[id] || { id, name: 'Unknown Boon', patron: 'blade', desc: '' }; }
 function chooseBoon(i) {
@@ -511,6 +543,7 @@ function chooseBoon(i) {
   core.e.tick(core.statePtr, STATE_FLOATS, 0, 0, 0, 0, 0, 0, core.outPtr, OUT_FLOATS);
   parseSnapshot();
   $('draft').classList.add('is-hidden');
+  document.body.classList.remove('draft-open');
   uiState = 'play'; paused = false; runOver = false; introGrace = 0.25; acc = 0; lastNow = performance.now();
   clearInputState();
   const info = boonInfo(id);
@@ -1466,7 +1499,7 @@ function installDebug() {
       st[0] = 1; st[1] = 0; st[2] = a; st[3] = c; st[4] = 0; st[5] = 0.15; st[6] = 0; st[7] = 0;
       st[48] = 0; st[49] = 0; st[50] = 0; st[51] = -1;
       runOver = false; endShown = false; storyArchive = false; uiState = 'play'; paused = false; hitstop = 0; slowmoTimer = 0; introGrace = 0;
-      $('menu').classList.add('hidden-menu'); $('end').classList.add('is-hidden'); $('pause').classList.add('is-hidden'); $('draft').classList.add('is-hidden'); $('story').classList.add('is-hidden'); $('hud').classList.remove('is-hidden'); document.body.classList.remove('story-open');
+      $('menu').classList.add('hidden-menu'); $('end').classList.add('is-hidden'); $('pause').classList.add('is-hidden'); $('draft').classList.add('is-hidden'); $('story').classList.add('is-hidden'); $('hud').classList.remove('is-hidden'); document.body.classList.remove('story-open', 'draft-open');
       clearInputState(); fx.clear(); telegraphs.hideAll(); floaters.length = 0; for (const rig of enemyRigs) rig.reset(); playerRig.reset(0, 0);
       arena.setTheme(a - 1); arena.resetCamera(); resetAbilityFlashes();
       lastNow = performance.now(); acc = 0; perf.graceUntil = performance.now() + 2500; perf.downStreak = 0; perf.upStreak = 0;
@@ -1474,6 +1507,13 @@ function installDebug() {
       return { uiState, act: snap.act, chamber: snap.chamber };
     },
     chooseBoon(i) { const ok = chooseBoon(i); return { ok, uiState, mode: snap.mode, act: snap.act, chamber: snap.chamber, boonCount: snap.boonCount, boons: snap.boons.slice() }; },
+    // QA-only: render the draft overlay for arbitrary offers / carried boons without touching the Blood core
+    previewDraft(ids = [0, 1, 2], owned = [], act = 1, chamber = 2) {
+      snap.draft[0] = clamp(ids[0] | 0, 0, BOONS.length - 1); snap.draft[1] = clamp(ids[1] | 0, 0, BOONS.length - 1); snap.draft[2] = clamp(ids[2] | 0, 0, BOONS.length - 1);
+      snap.boons.length = 0; for (const b of owned) snap.boons.push(b | 0);
+      snap.act = clamp(act | 0, 1, 3); snap.chamber = clamp(chamber | 0, 1, 3); uiState = 'play'; enterDraft();
+      return { uiState, cards: document.querySelectorAll('#draft-cards .boon-card').length };
+    },
     continueStory() { continueStory(); return { uiState, mode: snap.mode, act: snap.act, chamber: snap.chamber, story: snap.story }; },
     openStory(id) { const ok = openStoryArchive(id | 0); return { ok, uiState, archive: storyArchive }; },
     closeStory() { closeStoryArchive(); return { uiState, archive: storyArchive }; },
