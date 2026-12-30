@@ -386,6 +386,39 @@ function refreshHub() {
   $('menu-cinders').textContent = meta.cinders.toLocaleString('en-US');
   $('hub-cinders').textContent = meta.cinders.toLocaleString('en-US');
   renderAspects(); renderVow(); renderUpgrades(); renderChronicle();
+  // sanctum badge and one quiet nudge line under the menu buttons
+  const badge = $('sanctum-badge');
+  if (badge) { badge.textContent = meta.cinders > 0 ? meta.cinders.toLocaleString('en-US') : ''; badge.classList.toggle('is-hidden', meta.cinders <= 0); }
+  const nudge = $('menu-nudge');
+  if (nudge) {
+    const open = UPGRADES.filter((u) => (meta.upgrades[u.key] | 0) < 3);
+    const cheapest = open.length ? Math.min(...open.map((u) => u.costs[meta.upgrades[u.key] | 0])) : Infinity;
+    if (meta.cinders >= cheapest) nudge.textContent = `You carry ${meta.cinders.toLocaleString('en-US')} Cinders — the Sanctum has offerings waiting.`;
+    else if (meta.best === 0 && meta.clears === 0 && meta.story === 0) nudge.textContent = 'First time in the court? HOW TO PLAY covers the controls and the three reactions.';
+    else nudge.textContent = '';
+  }
+}
+
+// ---------------------------------------------------------------- main menu drawers
+// The first screen stays calm: only the title, one CTA and two doors. Sanctum and How-to-play
+// slide in over the court one at a time; Esc, the scrim or the close button dismisses them.
+let menuDrawer = null; // 'sanctum' | 'help' | null
+function setMenuDrawer(which) {
+  const want = which === 'sanctum' || which === 'help' ? which : null;
+  menuDrawer = want;
+  const menu = $('menu');
+  if (menu) menu.classList.toggle('drawer-open', !!want);
+  for (const [id, name] of [['sanctum', 'sanctum'], ['help-panel', 'help']]) {
+    const el = $(id); if (!el) continue;
+    const open = want === name;
+    el.classList.toggle('open', open);
+    el.setAttribute('aria-hidden', String(!open));
+  }
+  const bs = $('btn-sanctum'), bh = $('btn-help');
+  if (bs) bs.setAttribute('aria-expanded', String(want === 'sanctum'));
+  if (bh) bh.setAttribute('aria-expanded', String(want === 'help'));
+  if (want) { const d = $(want === 'sanctum' ? 'sanctum' : 'help-panel'); if (d) d.scrollTop = 0; }
+  return menuDrawer;
 }
 
 function clearInputState() {
@@ -404,6 +437,7 @@ function startMenuPresentation() {
   $('menu').classList.remove('hidden-menu'); $('hud').classList.add('is-hidden'); $('pause').classList.add('is-hidden'); $('end').classList.add('is-hidden');
   $('draft').classList.add('is-hidden'); $('story').classList.add('is-hidden'); $('boss-bar').classList.add('is-hidden');
   $('banner').classList.remove('show', 'clear'); document.body.classList.remove('banner-up'); clearTimeout(bannerTimeout);
+  setMenuDrawer(null);
   fx.clear(); telegraphs.hideAll(); floaters.length = 0;
   for (const rig of enemyRigs) rig.reset();
   playerRig.reset(0, 0);
@@ -430,6 +464,7 @@ function startRun() {
   floaters.length = 0; prevEnemyState.fill(-1);
   fx.clear(); telegraphs.hideAll(); for (const rig of enemyRigs) rig.reset(); playerRig.reset(snap.player.x, snap.player.z);
   $('menu').classList.add('hidden-menu'); $('end').classList.add('is-hidden'); $('pause').classList.add('is-hidden'); $('draft').classList.add('is-hidden'); $('story').classList.add('is-hidden');
+  setMenuDrawer(null);
   $('hud').classList.remove('is-hidden'); $('boss-bar').classList.add('is-hidden');
   $('combo').classList.remove('show', 'pop'); $('banner').classList.remove('show', 'clear'); document.body.classList.remove('banner-up', 'story-open', 'draft-open'); clearTimeout(bannerTimeout);
   if ($('btn-sound-pause')) $('btn-sound-pause').textContent = audio && audio.muted ? 'SOUND: OFF' : 'SOUND: ON';
@@ -697,6 +732,7 @@ const aimHit = new THREE.Vector3();
 function isTypingTarget(t) { return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'); }
 function abortToMenuOrPause(e) {
   if (e.code === 'Escape') {
+    if (uiState === 'menu' && menuDrawer) { e.preventDefault(); setMenuDrawer(null); return true; }
     if (uiState === 'play') { e.preventDefault(); setPaused(true); return true; }
     if (uiState === 'pause') { e.preventDefault(); setPaused(false); return true; }
     return true;
@@ -720,7 +756,11 @@ window.addEventListener('keydown', (e) => {
   }
   if (abortToMenuOrPause(e)) return;
   if (uiState === 'menu') {
-    if (e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); startRun(); }
+    if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+      // while a drawer is open Enter dismisses it instead of launching a run from behind it
+      if (menuDrawer) { e.preventDefault(); setMenuDrawer(null); return; }
+      e.preventDefault(); startRun();
+    }
     return;
   }
   if (uiState === 'end') {
@@ -1453,6 +1493,11 @@ function bindUi() {
   document.querySelectorAll('.ability[data-act]').forEach((e) => { abilityEls[e.dataset.act] = e; });
   abVowEl = $('ab-vow');
   $('btn-start').addEventListener('click', () => startRun());
+  $('btn-sanctum')?.addEventListener('click', () => { audio?.play('ui'); setMenuDrawer(menuDrawer === 'sanctum' ? null : 'sanctum'); });
+  $('btn-help')?.addEventListener('click', () => { audio?.play('ui'); setMenuDrawer(menuDrawer === 'help' ? null : 'help'); });
+  $('btn-sanctum-close')?.addEventListener('click', () => setMenuDrawer(null));
+  $('btn-help-close')?.addEventListener('click', () => setMenuDrawer(null));
+  $('menu-scrim')?.addEventListener('click', () => setMenuDrawer(null));
   $('btn-again').addEventListener('click', () => startRun());
   $('btn-menu').addEventListener('click', () => quitToMenu());
   $('btn-resume').addEventListener('click', () => setPaused(false));
@@ -1499,7 +1544,7 @@ function installDebug() {
       st[0] = 1; st[1] = 0; st[2] = a; st[3] = c; st[4] = 0; st[5] = 0.15; st[6] = 0; st[7] = 0;
       st[48] = 0; st[49] = 0; st[50] = 0; st[51] = -1;
       runOver = false; endShown = false; storyArchive = false; uiState = 'play'; paused = false; hitstop = 0; slowmoTimer = 0; introGrace = 0;
-      $('menu').classList.add('hidden-menu'); $('end').classList.add('is-hidden'); $('pause').classList.add('is-hidden'); $('draft').classList.add('is-hidden'); $('story').classList.add('is-hidden'); $('hud').classList.remove('is-hidden'); document.body.classList.remove('story-open', 'draft-open');
+      $('menu').classList.add('hidden-menu'); $('end').classList.add('is-hidden'); $('pause').classList.add('is-hidden'); $('draft').classList.add('is-hidden'); $('story').classList.add('is-hidden'); $('hud').classList.remove('is-hidden'); document.body.classList.remove('story-open', 'draft-open'); setMenuDrawer(null);
       clearInputState(); fx.clear(); telegraphs.hideAll(); floaters.length = 0; for (const rig of enemyRigs) rig.reset(); playerRig.reset(0, 0);
       arena.setTheme(a - 1); arena.resetCamera(); resetAbilityFlashes();
       lastNow = performance.now(); acc = 0; perf.graceUntil = performance.now() + 2500; perf.downStreak = 0; perf.upStreak = 0;
@@ -1507,6 +1552,7 @@ function installDebug() {
       return { uiState, act: snap.act, chamber: snap.chamber };
     },
     chooseBoon(i) { const ok = chooseBoon(i); return { ok, uiState, mode: snap.mode, act: snap.act, chamber: snap.chamber, boonCount: snap.boonCount, boons: snap.boons.slice() }; },
+    menuDrawer(name) { return setMenuDrawer(name); },
     // QA-only: render the draft overlay for arbitrary offers / carried boons without touching the Blood core
     previewDraft(ids = [0, 1, 2], owned = [], act = 1, chamber = 2) {
       snap.draft[0] = clamp(ids[0] | 0, 0, BOONS.length - 1); snap.draft[1] = clamp(ids[1] | 0, 0, BOONS.length - 1); snap.draft[2] = clamp(ids[2] | 0, 0, BOONS.length - 1);

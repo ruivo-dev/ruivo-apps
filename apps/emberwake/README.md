@@ -4,6 +4,10 @@ A three-act isometric roguelite spellblade whose **entire combat and run simulat
 
 Three acts, nine chambers, three bosses. Draft a boon after every fight, bend fire, frost and storm into reactions, and spend Cinders on what outlives you.
 
+## The first screen (v0.6.1)
+
+The menu opens calm: the title, one line of intent, your three record numbers, and a single amber **ENTER THE COURT** button beside two quiet doors — **SANCTUM** (aspect, Vow, Cinder offerings, Chronicle) and **HOW TO PLAY** (controls, the three reactions, Pyre, tech line). Both slide in as a drawer over the live court one at a time; the scrim, the close button, `Esc` or `Enter` dismisses them. The arena stays fully visible behind the title instead of being covered by panels, and the Sanctum button carries a Cinder count badge with one nudge line when something is affordable.
+
 ## Play
 
 ```sh

@@ -144,15 +144,15 @@
   </div>
 
   <section id="menu" class="overlay overlay-menu" aria-labelledby="menu-title">
+    <div id="menu-scrim" class="menu-scrim" aria-hidden="true"></div>
     <div class="menu-lore">
-      <p class="eyebrow">A BLOOD-COMPILED ROGUELITE · THREE ACTS</p>
+      <p class="eyebrow">A BLOOD-COMPILED ROGUELITE</p>
       <h1 id="menu-title" class="logo" aria-label="Emberwake">
         <span class="logo-small">THE</span>
         <span class="logo-line">EMBER</span>
         <span class="logo-line logo-wake">WAKE</span>
       </h1>
       <p class="menu-tagline">Three acts. Nine chambers. One blade. <em>Feed the fire.</em></p>
-      <p class="menu-blurb">Break your vow across the Drowned Court, the Rime Vaults and the Storm Foundry. Draft boons after every fight, bend fire, frost and storm into reactions, and spend Cinders on what outlives you.</p>
 
       <div class="menu-stats">
         <div><span>BEST SCORE</span><b id="menu-best">0</b></div>
@@ -162,9 +162,22 @@
 
       <div class="menu-actions">
         <button id="btn-start" class="btn btn-primary" type="button"><span>ENTER THE COURT</span><kbd>ENTER</kbd></button>
+        <button id="btn-sanctum" class="btn btn-ghost" type="button" aria-expanded="false" aria-controls="sanctum">SANCTUM<span id="sanctum-badge" class="btn-badge is-hidden">0</span></button>
+        <button id="btn-help" class="btn btn-ghost" type="button" aria-expanded="false" aria-controls="help-panel">HOW TO PLAY</button>
         <button id="btn-sound" class="icon-btn" type="button" aria-label="Toggle sound" aria-pressed="true">♪</button>
       </div>
+      <p id="menu-nudge" class="menu-nudge" aria-live="polite"></p>
+    </div>
 
+    <aside id="help-panel" class="drawer help-panel" aria-label="How to play" aria-hidden="true">
+      <div class="sanctum-head">
+        <div>
+          <p class="eyebrow sanctum-eyebrow">HOW TO PLAY</p>
+          <h2 class="sanctum-title">THE VOW</h2>
+        </div>
+        <button id="btn-help-close" class="icon-btn drawer-close" type="button" aria-label="Close how to play">×</button>
+      </div>
+      <p class="help-lede">Break your vow across the Drowned Court, the Rime Vaults and the Storm Foundry. Draft a boon after every fight, bend fire, frost and storm into reactions, and spend Cinders on what outlives you.</p>
       <div class="controls-grid" aria-label="Controls">
         <div><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move</span></div>
         <div><span class="keys"><kbd>MOUSE</kbd></span><span>Aim</span></div>
@@ -177,7 +190,11 @@
         <div><span class="keys"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span><span>Pick a boon</span></div>
         <div><span class="keys"><kbd>ESC</kbd></span><span>Pause</span></div>
       </div>
-
+      <div class="help-tips">
+        <p><b>Reactions.</b> Melt fire onto chilled foes, Overload burning ones with lightning, Superconduct the frozen.</p>
+        <p><b>Vowguards.</b> Their shields stop steel and spellfire from the front — flank them or break their guard with lightning.</p>
+        <p><b>Pyre.</b> Hits, kills and reactions fill the pyre. At full, press <kbd>F</kbd> to break it.</p>
+      </div>
       <div class="tech-line">
         <span class="pulse-dot" aria-hidden="true"></span>
         <span>CORE <b>Blood 0.0.25 → WebAssembly</b></span>
@@ -186,16 +203,18 @@
         <span class="sep">·</span>
         <span>WebGL2 + Three.js r187</span>
       </div>
-      <p class="menu-footnote">Melt fire onto chilled foes, Overload burning ones with lightning, Superconduct the frozen. Vowguard shields stop steel and spellfire from the front — flank them or break their guard with lightning.</p>
-    </div>
+    </aside>
 
-    <aside id="sanctum" class="sanctum" aria-label="Loadout and sanctum">
+    <aside id="sanctum" class="drawer sanctum" aria-label="Loadout and sanctum" aria-hidden="true">
       <div class="sanctum-head">
         <div>
           <p class="eyebrow sanctum-eyebrow">THE SANCTUM</p>
           <h2 class="sanctum-title">VOW &amp; LOADOUT</h2>
         </div>
-        <div class="cinder-purse"><span>CINDERS</span><b id="hub-cinders">0</b></div>
+        <div class="sanctum-head-right">
+          <div class="cinder-purse"><span>CINDERS</span><b id="hub-cinders">0</b></div>
+          <button id="btn-sanctum-close" class="icon-btn drawer-close" type="button" aria-label="Close sanctum">×</button>
+        </div>
       </div>
 
       <section class="sanctum-block" aria-labelledby="aspect-head">

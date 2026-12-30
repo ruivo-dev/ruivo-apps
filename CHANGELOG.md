@@ -3,6 +3,13 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Emberwake 0.6.1 — Quiet Threshold (2026-12-30)
+
+- **Calm main menu**: the first screen is now just the title, tagline, three record numbers, **ENTER THE COURT**, and two quiet doors — **SANCTUM** and **HOW TO PLAY** — plus the sound toggle. The live court fills the right side of the screen again instead of sitting under panels.
+- **Drawers instead of a wall**: the Sanctum (aspect, Vow, Cinder offerings, Chronicle) and the How-to-play panel (controls, reactions, Vowguard and Pyre notes, tech line) slide in over the arena one at a time, dimming the menu with a scrim; the scrim, close button, `Esc` or `Enter` dismisses them. Opening the chronicle from the Sanctum returns you to the open Sanctum.
+- **Gentle nudges**: a Cinder badge on the Sanctum button and one quiet line under the buttons (affordable offerings, or a first-time pointer to HOW TO PLAY).
+- QA 49/49 with new checks for the closed-by-default drawers, How-to-play open/Escape close, and closing the Sanctum before entering the court.
+
 ## Emberwake 0.6.0 — Gifts of the Patrons (2026-12-30)
 
 - **Boon draft redesign**: the between-chamber draft is now a proper beat — three ornate patron cards with corner-bracket frames, a glowing medallion (spinning rune ring + patron glyph), an oversized patron watermark, a patron-coloured top rail and a hover sheen. Hover/focus lifts and lights the card while the other two dim.

@@ -535,13 +535,30 @@ try {
   }));
   assert('victory returns to a hub showing the saved clears, Cinders and unlocked chronicle', s.ui === 'menu' && s.mode === 0 && s.menuVisible && s.clears === '1×' && s.chronLocked === 0 && s.storyNote === '3 / 3' && !s.vowPlusDisabled && Number(s.cinders.replace(/,/g, '')) === s.meta.cinders, JSON.stringify({ ...s, meta: undefined }));
   await shot('21-hub-progress');
+  // the first screen stays calm: both drawers closed; How to play opens and closes with Escape
+  const calm = await page.evaluate(() => ({
+    sanctumOpen: document.getElementById('sanctum').classList.contains('open'),
+    helpOpen: document.getElementById('help-panel').classList.contains('open'),
+    sanctumHidden: document.getElementById('sanctum').getAttribute('aria-hidden'),
+    drawerOpen: document.getElementById('menu').classList.contains('drawer-open'),
+  }));
+  await page.click('#btn-help');
+  await page.waitForTimeout(420);
+  const helpShown = await page.evaluate(() => ({ open: document.getElementById('help-panel').classList.contains('open'), expanded: document.getElementById('btn-help').getAttribute('aria-expanded'), controls: document.querySelectorAll('#help-panel .controls-grid > div').length, tech: document.getElementById('tech-size').textContent }));
+  await shot('21b-hub-how-to-play');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(420);
+  const helpClosed = await page.evaluate(() => ({ open: document.getElementById('help-panel').classList.contains('open'), drawerOpen: document.getElementById('menu').classList.contains('drawer-open') }));
+  assert('hub opens Sanctum and How to play as drawers and closes them with Escape', !calm.sanctumOpen && !calm.helpOpen && calm.sanctumHidden === 'true' && !calm.drawerOpen && helpShown.open && helpShown.expanded === 'true' && helpShown.controls === 10 && /KB/.test(helpShown.tech) && !helpClosed.open && !helpClosed.drawerOpen, JSON.stringify({ calm, helpShown, helpClosed }));
+  await page.click('#btn-sanctum');
+  await page.waitForTimeout(420);
   await page.click('#chronicle-list .chron-card[data-story="1"]');
   await page.waitForTimeout(200);
   s = await page.evaluate(() => ({ ui: __emberwake.uiState, open: !document.getElementById('story').classList.contains('is-hidden'), title: document.getElementById('story-title').textContent, btn: document.getElementById('btn-story').textContent.trim(), menuHidden: document.getElementById('menu').classList.contains('hidden-menu') }));
   assert('the chronicle replays an unlocked story card from the hub', s.ui === 'story' && s.open && s.title === 'WHAT THE WATER KEEPS' && /CLOSE/.test(s.btn) && s.menuHidden, JSON.stringify(s));
   await shot('22-chronicle');
   await page.click('#btn-story');
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(420);
   s = await page.evaluate(() => ({ ui: __emberwake.uiState, open: !document.getElementById('story').classList.contains('is-hidden'), menuVisible: !document.getElementById('menu').classList.contains('hidden-menu') }));
   assert('closing the chronicle returns to the hub', s.ui === 'menu' && !s.open && s.menuVisible, JSON.stringify(s));
 
@@ -558,6 +575,11 @@ try {
   s = await page.evaluate(() => ({ meta: __emberwake.meta, aspectSel: document.querySelector('#aspect-list .aspect-card.selected')?.dataset.aspect, vowRank: document.getElementById('vow-rank').textContent }));
   assert('hub aspect and Vow controls update the saved loadout', s.meta.aspect === 2 && s.aspectSel === '2' && s.meta.vow === 1 && /RANK 1/.test(s.vowRank), JSON.stringify(s));
   await shot('23-hub-loadout');
+  // close the Sanctum drawer before entering the court
+  await page.click('#btn-sanctum-close');
+  await page.waitForTimeout(420);
+  s = await page.evaluate(() => ({ open: document.getElementById('sanctum').classList.contains('open'), drawerOpen: document.getElementById('menu').classList.contains('drawer-open'), hidden: document.getElementById('sanctum').getAttribute('aria-hidden') }));
+  assert('closing the Sanctum drawer returns to the calm menu', !s.open && !s.drawerOpen && s.hidden === 'true', JSON.stringify(s));
 
   // loadout flows into the next run through start_run
   await page.click('#btn-start');
