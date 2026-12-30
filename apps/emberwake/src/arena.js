@@ -143,9 +143,10 @@ void main() {
   float core = smoothstep(0.15, 0.75, shape) * (1.0 - smoothstep(0.0, 0.72, y));
   vec3 col = mix(vec3(0.95, 0.14, 0.02), vec3(1.0, 0.48, 0.08), smoothstep(-0.05, 0.45, shape));
   col = mix(col, vec3(1.0, 0.86, 0.46), core);
-  col = mix(col, vec3(1.0, 0.96, 0.82), core * core * (1.0 - y * 1.2));
+  col = mix(col, vec3(1.0, 0.88, 0.62), core * core * (1.0 - y * 1.2));
   if (body < 0.01) discard;
-  gl_FragColor = vec4(col * (1.1 + core) * uFade * uTint, body * uFade);
+  // clamped so overlapping brazier quads stay amber instead of clipping to white
+  gl_FragColor = vec4(col * (0.78 + 0.42 * core) * uFade * uTint, body * uFade);
 }`;
 
 function makeFlameMaterial() {
@@ -213,6 +214,11 @@ export class Arena {
     this.floaters = [];
     this.braziers = [];
     this.brazierLights = [];
+    this.structGroups = [];
+    this.bossDress = null;
+    this.bossDressMats = [];
+    this.bossRuneRing = null;
+    this._bossKind = -1;
     this._buildSky();
     this._buildLights();
     this._buildCourt();
@@ -407,9 +413,9 @@ void main(){
     // ---- central rune sigil
     const sigilMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
-      uniforms: { uTime: { value: 0 }, uSigA: { value: new THREE.Color() }, uSigB: { value: new THREE.Color() } },
+      uniforms: { uTime: { value: 0 }, uStyle: { value: 0 }, uSigA: { value: new THREE.Color() }, uSigB: { value: new THREE.Color() } },
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `precision highp float; varying vec2 vUv; uniform float uTime; uniform vec3 uSigA, uSigB;
+      fragmentShader: `precision highp float; varying vec2 vUv; uniform float uTime, uStyle; uniform vec3 uSigA, uSigB;
 float ring(float r, float a, float w){ return smoothstep(w, 0.0, abs(r - a)); }
 void main(){
   vec2 p = (vUv - 0.5) * 11.6; float r = length(p); float a = atan(p.y, p.x);
@@ -419,12 +425,33 @@ void main(){
   f += ticks * 0.75;
   float ticks2 = step(0.5, fract((a - uTime * 0.05) * 48.0 / 6.2831853)) * smoothstep(4.72, 4.8, r) * (1.0 - smoothstep(4.98, 5.06, r));
   f += ticks2 * 0.5;
-  float spokes = smoothstep(0.82, 1.0, abs(cos(a * 4.0 + 0.785398))) * smoothstep(2.47, 2.6, r) * (1.0 - smoothstep(3.55, 3.7, r)) * 0.65;
-  f += spokes;
-  // eight-point star in the centre
-  vec2 q = vec2(p.x + p.y, p.x - p.y) * 0.70710678;
-  float star = max(ring(abs(q.x) + abs(q.y), 0.72, 0.03), ring(abs(q.x) + abs(q.y), 1.12, 0.02) * 0.6);
-  f += star * (1.0 - smoothstep(1.18, 1.3, abs(q.x) + abs(q.y)));
+  if (uStyle < 0.5) {
+    // Act I: eight-spoke flame wheel around a diamond
+    float spokes = smoothstep(0.82, 1.0, abs(cos(a * 4.0 + 0.785398))) * smoothstep(2.47, 2.6, r) * (1.0 - smoothstep(3.55, 3.7, r)) * 0.65;
+    f += spokes;
+    vec2 q = vec2(p.x + p.y, p.x - p.y) * 0.70710678;
+    float star = max(ring(abs(q.x) + abs(q.y), 0.72, 0.03), ring(abs(q.x) + abs(q.y), 1.12, 0.02) * 0.6);
+    f += star * (1.0 - smoothstep(1.18, 1.3, abs(q.x) + abs(q.y)));
+  } else if (uStyle < 1.5) {
+    // Act II: six-fold snowflake with branching arms and a central hexagon
+    float arms = smoothstep(0.86, 0.985, abs(cos(a * 3.0 + uTime * 0.04)));
+    f += arms * smoothstep(0.55, 0.95, r) * (1.0 - smoothstep(3.5, 3.75, r)) * 0.7;
+    float branch = smoothstep(0.8, 0.97, abs(cos(a * 6.0 + 0.5236))) * smoothstep(1.9, 2.05, r) * (1.0 - smoothstep(2.95, 3.15, r)) * 0.42;
+    f += branch;
+    float hx = max(abs(p.x) * 0.8660254 + abs(p.y) * 0.5, abs(p.y));
+    f += ring(hx, 0.92, 0.04) + ring(hx, 1.32, 0.02) * 0.6;
+    float rime = step(0.62, fract((a - uTime * 0.02) * 36.0 / 6.2831853)) * smoothstep(3.6, 3.7, r) * (1.0 - smoothstep(3.95, 4.05, r)) * 0.55;
+    f += rime;
+  } else {
+    // Act III: eight-tooth storm gear around an eight-point compass star and a zigzag bolt ring
+    float gearBand = smoothstep(1.12, 1.26, r) * (1.0 - smoothstep(1.74, 1.88, r));
+    float teeth = 0.5 + 0.5 * smoothstep(0.25, 0.85, cos(a * 8.0 + uTime * 0.08));
+    f += gearBand * teeth * 0.8;
+    float rays = smoothstep(0.88, 0.99, abs(cos(a * 4.0 + 0.785398))) * smoothstep(0.4, 0.78, r) * (1.0 - smoothstep(2.2, 2.42, r)) * 0.56;
+    f += rays;
+    float zig = abs(fract((a / 6.2831853) * 24.0 + (r - 3.0) * 0.28 + uTime * 0.04) - 0.5);
+    f += (1.0 - smoothstep(0.03, 0.11, abs(zig - 0.25))) * smoothstep(2.62, 2.78, r) * (1.0 - smoothstep(3.28, 3.46, r)) * 0.36;
+  }
   float pulse = 0.78 + 0.22 * sin(uTime * 1.3 + r * 0.6);
   float edge = 1.0 - smoothstep(5.5, 5.8, r);
   vec3 col = mix(uSigA, uSigB, smoothstep(3.6, 5.4, r));
@@ -492,7 +519,7 @@ void main(){
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.68, 1.02, 8), this.stoneMat); base.position.y = 0.51; base.castShadow = base.receiveShadow = true; g.add(base);
       const collar = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.055, 6, 16), this.goldMat); collar.rotation.x = Math.PI / 2; collar.position.y = 1.02; g.add(collar);
       const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.46, 0.36, 12, 1, true), this.bronzeMat); bowl.position.y = 1.2; bowl.castShadow = true; g.add(bowl);
-      const bowlIn = new THREE.Mesh(new THREE.CircleGeometry(0.76, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.46, 0.08), toneMapped: false })); bowlIn.rotation.x = -Math.PI / 2; bowlIn.position.y = 1.33; g.add(bowlIn);
+      const bowlIn = new THREE.Mesh(new THREE.CircleGeometry(0.76, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.25, 0.4, 0.08), toneMapped: false })); bowlIn.rotation.x = -Math.PI / 2; bowlIn.position.y = 1.33; g.add(bowlIn);
       const rimT = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.05, 6, 20), this.bronzeMat); rimT.rotation.x = Math.PI / 2; rimT.position.y = 1.38; g.add(rimT);
       const flames = [];
       for (let k = 0; k < 2; k++) {
@@ -669,6 +696,149 @@ void main(){
 
     // ground shadow overlay near the camera-facing rim to seat the arena in darkness
     // (kept intentionally simple; fog + sky do the heavy lifting)
+    this._buildActStructures();
+    this._buildBossDress();
+  }
+
+  /** Per-act architecture at the rim: moat and ruin piers, hexagonal rime floor with ice ribs, iron gear ring with molten channels. */
+  _buildActStructures() {
+    const s = this.scene;
+    // angles sit midway between the eight braziers, on the far and side rim (camera side stays clear)
+    const ANGLES = [2.55, 3.34, 4.13, 4.91, 5.70];
+    const stoneA = this.stoneMat, stoneB = this.stoneDark;
+    // ---- Act I: Drowned Court
+    {
+      const g = new THREE.Group(); g.visible = false; s.add(g); this.structGroups.push(g);
+      const water = new THREE.Mesh(new THREE.RingGeometry(12.6, 13.5, 96, 1), new THREE.MeshStandardMaterial({ color: 0x06141c, roughness: 0.08, metalness: 0.72, emissive: 0x0a3340, emissiveIntensity: 0.55 }));
+      water.rotation.x = -Math.PI / 2; water.position.y = 0.04; g.add(water);
+      const kerbIn = new THREE.Mesh(new THREE.TorusGeometry(12.58, 0.06, 5, 110), stoneB); kerbIn.rotation.x = Math.PI / 2; kerbIn.position.y = 0.09; g.add(kerbIn);
+      const kerbOut = new THREE.Mesh(new THREE.TorusGeometry(13.52, 0.07, 5, 110), stoneB); kerbOut.rotation.x = Math.PI / 2; kerbOut.position.y = 0.1; g.add(kerbOut);
+      for (const a of ANGLES) {
+        const ca = Math.cos(a), sa = Math.sin(a), x = ca * 13.05, z = sa * 13.05;
+        const faceIn = Math.atan2(-ca, -sa);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.62, 2.5, 0.62), stoneA);
+        post.position.set(x, 1.25, z); post.rotation.set(0, faceIn, 0.05); post.castShadow = true; g.add(post);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.22, 0.8), stoneB);
+        cap.position.set(x, 2.56, z); cap.rotation.set(0, faceIn, 0.05); cap.castShadow = true; g.add(cap);
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.9, 0.34), stoneB);
+        slab.position.set(x + Math.cos(a + 1.9) * 0.74, 0.86, z + Math.sin(a + 1.9) * 0.74);
+        slab.rotation.set(0.3, a + 0.4, -0.24); slab.castShadow = true; g.add(slab);
+        const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 1.3), this.runeCool);
+        strip.position.set(x - ca * 0.34, 1.3, z - sa * 0.34); strip.rotation.y = faceIn; g.add(strip);
+        const block = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.42, 0.72), stoneB);
+        block.position.set(Math.cos(a - 0.36) * 13.1, 0.2, Math.sin(a - 0.36) * 13.1); block.rotation.set(0.1, a + 0.5, 0.2); block.castShadow = true; g.add(block);
+        const ripple = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.6, 18), this.runeCool);
+        ripple.rotation.x = -Math.PI / 2; ripple.position.set(x, 0.052, z); g.add(ripple);
+      }
+    }
+    // ---- Act II: Rime Vaults
+    {
+      const g = new THREE.Group(); g.visible = false; s.add(g); this.structGroups.push(g);
+      const iceGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.42, 0.92, 1.55), transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+      const iceSolid = new THREE.MeshStandardMaterial({ color: 0x9ed8ff, emissive: 0x1d76b8, emissiveIntensity: 0.85, roughness: 0.1, metalness: 0.15, flatShading: true });
+      // faint hex inlay rings at the rim (separate, dimmer material: they must not out-shine the ice arches or telegraphs)
+      const hexGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.16, 0.56, 1.02), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+      for (const [r0, r1] of [[12.6, 12.67], [13.16, 13.22], [13.86, 13.9]]) {
+        const hex = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 6, 1), hexGlow);
+        hex.rotation.x = -Math.PI / 2; hex.rotation.z = Math.PI / 6; hex.position.y = 0.045; g.add(hex);
+      }
+      const innerHex = new THREE.Mesh(new THREE.RingGeometry(11.5, 11.54, 6, 1), hexGlow);
+      innerHex.rotation.x = -Math.PI / 2; innerHex.rotation.z = Math.PI / 6; innerHex.position.y = 0.042; g.add(innerHex);
+      for (const a of ANGLES) {
+        const rib = new THREE.Group(); rib.position.set(Math.cos(a) * 13.55, 0.02, Math.sin(a) * 13.55); rib.rotation.y = -a + Math.PI / 2; rib.scale.set(1, 1.18, 1); g.add(rib);
+        const arch = new THREE.Mesh(new THREE.TorusGeometry(1.85, 0.16, 6, 18, Math.PI), iceSolid); arch.castShadow = true; rib.add(arch);
+        const arch2 = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.1, 5, 14, Math.PI), iceSolid); arch2.rotation.x = 0.3; arch2.position.z = 0.14; rib.add(arch2);
+        const vein = new THREE.Mesh(new THREE.TorusGeometry(1.85, 0.038, 4, 18, Math.PI), iceGlow); vein.position.z = 0.18; rib.add(vein);
+        for (const sx of [-1, 1]) {
+          const base = new THREE.Mesh(new THREE.ConeGeometry(0.34, 1.05, 5), iceSolid);
+          base.position.set(sx * 1.66, 0.52, 0.06); base.rotation.z = -sx * 0.16; base.castShadow = true; rib.add(base);
+        }
+      }
+    }
+    // ---- Act III: Storm Foundry
+    {
+      const g = new THREE.Group(); g.visible = false; s.add(g); this.structGroups.push(g);
+      const iron = new THREE.MeshStandardMaterial({ color: 0x2a2228, roughness: 0.46, metalness: 0.85, emissive: 0x160a05, emissiveIntensity: 0.5 });
+      const molten = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.7, 0.52, 0.12), toneMapped: false });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(13.55, 0.15, 6, 86), iron); ring.rotation.x = Math.PI / 2; ring.position.y = 0.12; g.add(ring);
+      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(12.7, 0.07, 5, 86), iron); ring2.rotation.x = Math.PI / 2; ring2.position.y = 0.09; g.add(ring2);
+      for (let k = 0; k < 24; k++) {
+        const a = k * Math.PI * 2 / 24;
+        let nearBrazier = false;
+        for (let b = 0; b < 8; b++) { const ba = (b + 0.5) * Math.PI / 4 + 0.2; if (Math.abs(Math.atan2(Math.sin(a - ba), Math.cos(a - ba))) < 0.16) { nearBrazier = true; break; } }
+        if (nearBrazier) continue;
+        const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.44), iron);
+        tooth.position.set(Math.cos(a) * 13.94, 0.12, Math.sin(a) * 13.94); tooth.rotation.y = Math.PI / 2 - a; g.add(tooth);
+      }
+      for (let k = 0; k < 8; k++) {
+        const a = k * Math.PI / 4 + 0.2 + 0.3927;
+        const cg = new THREE.Group(); cg.position.set(Math.cos(a) * 13.35, 0.042, Math.sin(a) * 13.35); cg.rotation.y = Math.PI / 2 - a; g.add(cg);
+        const casing = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.05, 2.0), iron); cg.add(casing);
+        const core = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 1.78), molten); core.rotation.x = -Math.PI / 2; core.position.y = 0.036; cg.add(core);
+      }
+      for (const a of ANGLES) {
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const py = new THREE.Group(); py.position.set(ca * 13.55, 0, sa * 13.55); py.rotation.y = Math.atan2(-ca, -sa); g.add(py);
+        const base = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.36, 0.95), iron); base.position.y = 0.34; base.castShadow = true; py.add(base);
+        const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.62, 2.3, 0.62), iron); shaft.position.y = 1.62; shaft.castShadow = true; py.add(shaft);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.2, 0.86), iron); cap.position.y = 2.84; py.add(cap);
+        for (let k = 0; k < 3; k++) {
+          const slot = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.34, 0.06), molten);
+          slot.position.set(0, 0.92 + k * 0.62, 0.32); py.add(slot);
+        }
+        for (const sx of [-0.28, 0.28]) {
+          const prong = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.8, 0.12), iron);
+          prong.position.set(sx, 3.3, 0); prong.rotation.z = -sx * 0.55; py.add(prong);
+        }
+        const collar = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 5, 4), this.goldMat);
+        collar.rotation.x = Math.PI / 2; collar.rotation.z = Math.PI / 4; collar.position.y = 2.42; py.add(collar);
+      }
+    }
+    // hidden until setTheme picks one
+    for (const g of this.structGroups) g.visible = false;
+  }
+
+  /** Boss chamber dressing: eight rune obelisks and twin glowing rings around the rim, tinted per boss. */
+  _buildBossDress() {
+    const s = this.scene;
+    const dress = new THREE.Group(); dress.visible = false; s.add(dress); this.bossDress = dress;
+    this.bossDressMats = [];
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    ringMat.userData.baseOpacity = 0.85; ringMat.userData.phase = 0;
+    const barMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    barMat.userData.baseOpacity = 0.7; barMat.userData.phase = 1.3;
+    const bandMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+    this.bossDressMats.push(ringMat, barMat, bandMat);
+    const ringGroup = new THREE.Group(); dress.add(ringGroup); this.bossRuneRing = ringGroup;
+    const outer = new THREE.Mesh(new THREE.TorusGeometry(12.25, 0.055, 6, 110), ringMat); outer.rotation.x = Math.PI / 2; outer.position.y = 0.075; ringGroup.add(outer);
+    const inner = new THREE.Mesh(new THREE.TorusGeometry(11.55, 0.03, 5, 96), ringMat); inner.rotation.x = Math.PI / 2; inner.position.y = 0.07; ringGroup.add(inner);
+    for (let k = 0; k < 24; k++) {
+      const a = k * Math.PI * 2 / 24;
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.02, 0.26), barMat);
+      bar.position.set(Math.cos(a) * 12.46, 0.075, Math.sin(a) * 12.46); bar.rotation.y = Math.PI / 2 - a; ringGroup.add(bar);
+    }
+    for (let k = 0; k < 4; k++) {
+      const a = k * Math.PI / 2 + Math.PI / 4;
+      const diamond = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.02, 0.3), barMat);
+      diamond.position.set(Math.cos(a) * 11.9, 0.075, Math.sin(a) * 11.9); diamond.rotation.y = Math.PI / 4 - a; ringGroup.add(diamond);
+    }
+    const obeliskMat = this.stoneDark.clone();
+    for (let k = 0; k < 8; k++) {
+      const a = 0.59 + Math.PI / 8 + k * Math.PI / 4;
+      // camera-side corner stays open
+      if (Math.abs(Math.atan2(Math.sin(a - Math.PI / 4), Math.cos(a - Math.PI / 4))) < 0.62) continue;
+      const h = 2.9 + (k % 3) * 0.5;
+      const ob = new THREE.Group(); ob.position.set(Math.cos(a) * 15.25, 0, Math.sin(a) * 15.25); ob.rotation.y = Math.atan2(-Math.cos(a), -Math.sin(a)); dress.add(ob);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.46, 0.82), obeliskMat); base.position.y = 0.4; base.castShadow = true; ob.add(base);
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.34, h, 4), obeliskMat); shaft.position.y = 0.63 + h / 2; shaft.rotation.y = Math.PI / 4; shaft.castShadow = true; ob.add(shaft);
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.56, 4), obeliskMat); tip.position.y = 0.63 + h + 0.28; tip.rotation.y = Math.PI / 4; ob.add(tip);
+      for (let j = 0; j < 3; j++) {
+        const band = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.07, 0.05), bandMat);
+        band.position.set(0, 1.15 + j * 0.7, 0.3 - j * 0.02); ob.add(band);
+      }
+      const glyph = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.8), bandMat);
+      glyph.position.set(-0.06, 2.0, 0.33); glyph.rotation.z = 0.5; ob.add(glyph);
+    }
   }
 
   /** Reskin the court for an act: 0 Drowned Court, 1 Rime Vaults, 2 Storm Foundry. */
@@ -686,6 +856,7 @@ void main(){
     this.warmKey.color.setHex(t.warm); this.warmKey.intensity = t.warmInt;
     this.heroLight.color.setHex(t.hero);
     setVec(this.sigilMat.uniforms.uSigA, t.sigA); setVec(this.sigilMat.uniforms.uSigB, t.sigB);
+    this.sigilMat.uniforms.uStyle.value = i;
     this.runeCoolBase = t.runeCool; this.runeWarmBase = t.runeWarm;
     const mu = this.mistMat.uniforms;
     setVec(mu.uMist, t.mist); setVec(mu.uMistA, t.mistA); setVec(mu.uMistB, t.mistB);
@@ -697,7 +868,22 @@ void main(){
     for (const l of this.brazierLights) { l.light.color.setHex(t.brazier); }
     this.bloom.strength = t.bloom;
     if (this.actProps) for (let k = 0; k < this.actProps.length; k++) this.actProps[k].visible = k === i;
+    // per-act architecture and pillar proportions
+    if (this.structGroups) for (let k = 0; k < this.structGroups.length; k++) this.structGroups[k].visible = k === i;
+    if (this.pillarGroup) { const ph = [0.86, 1.12, 0.94][i]; for (const g of this.pillarGroup.children) g.scale.y = ph; }
     if (this.post) this.post.compositeMat.uniforms.uExposure.value = t.exposure;
+  }
+
+  /** Show the boss chamber dressing (8 obelisks + rune rings) tinted for boss kind 5/6/7; kind 0 hides it. */
+  setBossPresent(kind) {
+    const k = (kind | 0) >= 5 ? (kind | 0) : 0;
+    if (this._bossKind === k) return;
+    this._bossKind = k;
+    if (!this.bossDress) return;
+    this.bossDress.visible = k > 0;
+    if (!k) return;
+    const c = k === 5 ? [0.32, 1.2, 1.32] : k === 6 ? [1.05, 0.58, 1.78] : [1.72, 0.56, 0.16];
+    for (const m of this.bossDressMats) m.color.setRGB(c[0], c[1], c[2]);
   }
 
   /** Compile and link every material up front (hidden FX, enemy rigs, shadows, post) under the boot overlay. */
@@ -793,6 +979,12 @@ void main(){
       f.mesh.position.y = f.y + Math.sin(t * 0.32 + f.phase) * f.amp;
       f.mesh.rotation.y += dt * 0.05;
     }
+    if (this.bossDress && this.bossDress.visible) {
+      if (this.bossRuneRing) this.bossRuneRing.rotation.y = t * 0.12;
+      for (const m of this.bossDressMats) {
+        if (m.transparent) m.opacity = (m.userData.baseOpacity ?? 0.8) * (0.74 + 0.26 * Math.sin(t * 2.4 + (m.userData.phase || 0)));
+      }
+    }
   }
 
   /**
@@ -803,17 +995,20 @@ void main(){
     const c = this.cam;
     const reduced = !!opts.reduced;
     c.t += dt;
-    let yaw = CAM_YAW, dist = 31.0 * c.zoom, targetY = 0.55, fovBase = 32;
+    // each act frames the court from a slightly different yaw and distance (all inside the camera-side wall gap)
+    const camAct = clampTheme(this.theme);
+    const camYaw = CAM_YAW + [0.06, -0.06, 0.03][camAct], camDist = [30.5, 31.0, 31.5][camAct];
+    let yaw = camYaw, dist = camDist * c.zoom, targetY = 0.55, fovBase = 32;
     let fx = px, fz = pz;
     if (mode === 'menu') {
       c.menuT += dt;
-      yaw = CAM_YAW + Math.sin(c.menuT * 0.13) * 0.075;
-      dist = 31.0 * 1.17;
+      yaw = camYaw + Math.sin(c.menuT * 0.13) * 0.075;
+      dist = camDist * 1.17;
       fx = Math.sin(c.menuT * 0.17) * 0.5; fz = Math.cos(c.menuT * 0.12) * 0.4;
       targetY = 0.9;
     } else {
       fx = px + ax * 0.3; fz = pz + az * 0.3;
-      dist = 31.0 * (c.zoom - Math.min(0.035, dashKick * 0.02));
+      dist = camDist * (c.zoom - Math.min(0.035, dashKick * 0.02));
       if (opts.boss) {
         // boss chamber: frame the player and the boss together, slightly tighter lens
         const bdx = opts.boss.x - fx, bdz = opts.boss.z - fz, bd = Math.hypot(bdx, bdz) || 1;

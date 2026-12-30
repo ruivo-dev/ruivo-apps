@@ -13,6 +13,7 @@ const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const easeOut = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
 const easeIn = (t) => { t = clamp(t, 0, 1); return t * t; };
 const angleLerp = (a, b, t) => { let d = ((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI; return a + d * t; };
+const angleDiff = (a, b) => ((a - b + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
 const yawOf = (x, z) => Math.atan2(x, z);
 
 function std(color, o = {}) {
@@ -440,7 +441,7 @@ export class PlayerRig {
     this.runPhase = 0; this.speed = 0; this.lastX = 0; this.lastZ = 0; this.moving = 0;
     this.castFollow = 0; this.castKind = 0; this.attackSmear = 0;
     this._prevAct = 0; this._prevActT = 0;
-    this.guard = 1; this.turnVel = 0; this.movingPeak = 0;
+    this.guard = 1; this.turnVel = 0; this.movingPeak = 0; this.moveYaw = null;
     this.dashGhostT = 0;
     // ghosts
     this.ghosts = [];
@@ -550,10 +551,12 @@ export class PlayerRig {
     };
     const moving = mode === 'menu' ? 0 : this.moving;
     const act = p.act | 0;
+    // hit flinch: full recoil on contact, easing out as hurtT drains (kept out of key-posed actions)
+    const hurt = act === 0 ? smooth(clamp((p.hurtT || 0) / 0.26, 0, 1)) * (1 - 0.35 * moving) : 0;
     // the combat guard stance fades out while a key-posed action plays so swings/casts stay clean
     const busy = act !== 0 || this.castFollow > 0.001;
     this.guard += ((busy ? 0 : 1) - this.guard) * (1 - Math.exp(-30 * Math.max(dt, 0.001)));
-    const gw = this.guard * (mode === 'menu' ? 0.8 : 1);
+    const gw = this.guard * (1 - 0.42 * hurt);
     const breathe = Math.sin(time * 1.9);
     const shift = Math.sin(time * 0.52);      // slow weight shift between the feet
     const scan = Math.sin(time * 0.37);       // even slower head scan
@@ -597,10 +600,20 @@ export class PlayerRig {
       add('head', 'y', s * 0.05 * mv);
       add('thigh.L', 'x', thL); add('thigh.R', 'x', thR);
       add('shin.L', 'x', shL); add('shin.R', 'x', shR);
-      add('foot.L', 'x', Math.max(0, s) * 0.25 * mv); add('foot.R', 'x', Math.max(0, -s) * 0.25 * mv);
+      // foot roll: keep the sole near level through swing, point the toe on push-off
+      const rollL = -(rootLean * 0.55 + thL + shL) * 0.82, rollR = -(rootLean * 0.55 + thR + shR) * 0.82;
+      add('foot.L', 'x', (rollL - Math.max(0, -s) * 0.22) * mv); add('foot.R', 'x', (rollR - Math.max(0, s) * 0.22) * mv);
       add('upper_arm.L', 'x', s * 0.50 * mv); add('forearm.L', 'x', (-0.30 - Math.max(0, -s) * 0.25) * mv);
       // tuck the blade close while running instead of carrying it out front
       add('upper_arm.R', 'x', (0.42 + c * 0.06) * mv); add('forearm.R', 'x', -0.62 * mv); add('hand.R', 'z', (-0.50 + c * 0.05) * mv);
+    }
+    // strafe aim: legs swing toward the travel direction while hips and shoulders stay on the cursor
+    const aimRel = (moving > 0.02 && act === 0 && mode !== 'menu' && this.moveYaw != null)
+      ? clamp(angleDiff(this.moveYaw, this.yaw), -0.75, 0.75) * moving * 0.9 : 0;
+    if (Math.abs(aimRel) > 0.001) {
+      add('hips', 'y', aimRel * 0.22);
+      add('thigh.L', 'y', aimRel * 0.60); add('thigh.R', 'y', aimRel * 0.60);
+      add('spine', 'y', -aimRel * 0.28); add('chest', 'y', -aimRel * 0.36);
     }
     // bank into turns
     const bank = clamp(-(this.turnVel || 0) * 0.045, -0.10, 0.10);
@@ -621,6 +634,18 @@ export class PlayerRig {
       add('thigh.L', 'x', -0.30 * settle); add('shin.L', 'x', 0.45 * settle);
       add('thigh.R', 'x', 0.15 * settle); add('shin.R', 'x', 0.25 * settle);
       add('upper_arm.L', 'x', -0.20 * settle);
+    }
+    // hit flinch: torso and head snap back, the guard drops and the lead foot braces
+    if (hurt > 0.001) {
+      rootLean -= 0.22 * hurt;
+      rootRoll += 0.05 * hurt;
+      bob -= 0.035 * hurt;
+      add('spine', 'x', -0.13 * hurt); add('chest', 'x', -0.09 * hurt); add('chest', 'y', 0.16 * hurt);
+      add('head', 'x', -0.17 * hurt); add('head', 'y', -0.12 * hurt); add('head', 'z', 0.06 * hurt);
+      add('upper_arm.L', 'x', -0.34 * hurt); add('upper_arm.L', 'z', -0.16 * hurt); add('forearm.L', 'x', -0.36 * hurt);
+      add('upper_arm.R', 'x', 0.16 * hurt); add('forearm.R', 'x', -0.22 * hurt);
+      add('thigh.L', 'x', -0.22 * hurt); add('shin.L', 'x', 0.30 * hurt); add('foot.L', 'x', -0.08 * hurt);
+      add('thigh.R', 'x', 0.12 * hurt); add('shin.R', 'x', 0.16 * hurt);
     }
     const wind = Math.sin(time * 1.6) * 0.05 + 0.03;
     let c1 = 0.03 + wind * 0.6 + moving * 0.10, c2 = wind + moving * 0.16, c3 = wind * 1.4 + moving * 0.20;
@@ -678,7 +703,7 @@ export class PlayerRig {
   }
   reset(x = 0, z = 0) {
     this.body.root.position.set(x, 0, z); this.lastX = x; this.lastZ = z; this.yaw = this.body.root.rotation.y;
-    this.cape.reset(); this.trail.clear(); this.castFollow = 0; this._prevAct = 0; this._prevActT = 0; this.guard = 1; this.turnVel = 0; this.movingPeak = 0;
+    this.cape.reset(); this.trail.clear(); this.castFollow = 0; this._prevAct = 0; this._prevActT = 0; this.guard = 1; this.turnVel = 0; this.movingPeak = 0; this.moveYaw = null;
     for (const g of this.ghosts) { g.life = 0; g.body.root.visible = false; }
     if (this.authored) for (const g of this.authored.pool) { g.life = 0; g.holder.visible = false; }
   }
@@ -706,6 +731,11 @@ export class PlayerRig {
     const dx = p.x - this.lastX, dz = p.z - this.lastZ;
     const moved = Math.hypot(dx, dz);
     this.lastX = p.x; this.lastZ = p.z;
+    // travel direction is tracked separately from facing so strafing can be posed
+    if (mode !== 'menu' && moved > 1e-4) {
+      const my = yawOf(dx, dz);
+      this.moveYaw = this.moveYaw == null ? my : angleLerp(this.moveYaw, my, 1 - Math.exp(-12 * Math.max(dt, 0.001)));
+    }
     if (mode === 'menu') root.position.set(0, 0, 0); else root.position.set(p.x, 0, p.z);
     const speedTarget = mode === 'menu' ? 0 : (dt > 0 ? moved / dt : 0);
     this.speed += (speedTarget - this.speed) * (1 - Math.exp(-10 * Math.max(dt, 0.001)));
@@ -2129,33 +2159,37 @@ export class EnemyRig {
 
 // ---------------------------------------------------------------- ground telegraphs
 const TELE_VERT = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-const TELE_FRAG = `precision highp float; varying vec2 vUv; uniform float uProg, uAlpha, uKind, uTime; uniform vec3 uColor;
+const TELE_FRAG = `precision highp float; varying vec2 vUv; uniform float uProg, uAlpha, uKind, uTime, uBody, uWide; uniform vec3 uColor;
 void main(){
   float alpha = 0.0, edge = 0.0, fill = 0.0, core = 0.0;
+  float wide = step(0.5, uWide);
   if (uKind < 0.5) { // cone: uv.x radius, uv.y across
     float r = vUv.x; float across = abs(vUv.y - 0.5) * 2.0; float lead = uProg;
     float rim = smoothstep(0.965, 0.985, r) * (1.0 - smoothstep(0.99, 1.0, r));
     float side = smoothstep(0.9, 0.99, across) * (1.0 - smoothstep(0.995, 1.0, across));
-    edge = rim + side * 0.8;
+    edge = rim + side * 1.05;
     float hatch = 0.5 + 0.5 * sin((r * 26.0 - uTime * 3.0) * 3.14159);
-    fill = (1.0 - smoothstep(lead - 0.08, lead, r)) * (0.10 + 0.10 * hatch);
+    fill = (1.0 - smoothstep(lead - 0.08, lead, r)) * (0.17 + 0.13 * hatch) * mix(1.0, 0.86, wide);
     core = smoothstep(lead - 0.11, lead - 0.03, r) * (1.0 - smoothstep(lead - 0.02, lead + 0.01, r));
     alpha = 0.05 + edge * 0.9 + fill + core * 1.1;
   } else if (uKind < 1.5) { // circle: radial uv
     float r = length(vUv - 0.5) * 2.0; float lead = uProg;
     float ang = atan(vUv.y - 0.5, vUv.x - 0.5);
-    edge = smoothstep(0.94, 0.985, r) * step(r, 1.0);
-    float spokes = smoothstep(0.55, 0.9, sin(ang * 16.0 + uTime * 1.5) * 0.5 + 0.5) * smoothstep(0.35, 0.9, r) * (1.0 - smoothstep(0.9, 0.99, r));
+    float edgeW = mix(0.065, 0.036, wide); // the ring keeps a readable weight as the circle grows
+    edge = smoothstep(1.0 - edgeW, 0.992, r) * step(r, 1.0);
+    float sectors = mix(16.0, 8.0, wide);
+    float spokes = smoothstep(0.55, 0.9, sin(ang * sectors + uTime * 1.5) * 0.5 + 0.5) * smoothstep(0.35, 0.9, r) * (1.0 - smoothstep(0.9, 0.99, r));
     fill = (1.0 - smoothstep(lead - 0.08, lead, r)) * 0.16;
     core = smoothstep(lead - 0.12, lead - 0.04, r) * (1.0 - smoothstep(lead - 0.02, lead + 0.03, r));
     alpha = step(r, 1.0) * (0.05 + edge * 0.95 + fill + spokes * 0.18 + core * 1.0);
   } else if (uKind < 2.5) { // line: uv.x across, uv.y along
     float across = abs(vUv.x - 0.5) * 2.0; float r = vUv.y; float lead = uProg;
     float taper = smoothstep(0.0, 0.16, r) * (1.0 - smoothstep(0.86, 1.0, r));
-    edge = smoothstep(0.78, 0.97, across);
-    float spine = (1.0 - smoothstep(0.0, 0.22, across)) * 0.55;
+    float rails = smoothstep(0.5, 0.64, across) * (1.0 - smoothstep(0.84, 0.96, across));
+    edge = mix(smoothstep(0.78, 0.97, across), rails + smoothstep(0.93, 0.995, across) * 0.45, wide);
+    float spine = (1.0 - smoothstep(0.0, 0.22, across)) * 0.55 * (1.0 - wide * 0.75);
     float chev = pow(max(0.0, sin((r * 13.0 - uTime * 5.5) * 3.14159265)), 6.0);
-    fill = (1.0 - smoothstep(lead - 0.07, lead, r)) * (0.10 + chev * 0.32);
+    fill = (1.0 - smoothstep(lead - 0.07, lead, r)) * (0.10 + chev * 0.32) * (1.0 - across * across * 0.72 * wide);
     core = smoothstep(lead - 0.07, lead - 0.02, r) * (1.0 - smoothstep(lead - 0.005, lead + 0.02, r));
     alpha = (0.045 + edge * 0.55 + spine + fill + core * 0.95) * taper;
   } else { // spawn ring
@@ -2166,7 +2200,7 @@ void main(){
     alpha = ring * (0.3 + 0.7 * dashes) * (0.55 + 0.45 * sin(uTime * 8.0)) * 0.9 + smoothstep(0.2, 0.55, r) * 0.07;
   }
   float pulse = 0.88 + 0.12 * sin(uTime * 15.0);
-  alpha *= uAlpha * pulse;
+  alpha *= uAlpha * uBody * pulse;
   if (alpha < 0.004) discard;
   vec3 col = uColor * (0.9 + 0.5 * edge + 0.6 * core);
   gl_FragColor = vec4(col * alpha, alpha);
@@ -2197,7 +2231,7 @@ export class TelegraphPool {
     this.geo = { sector, sectorWide, circle, line, spawn, spawnOuter };
     for (let i = 0; i < 16; i++) {
       const mat = new THREE.ShaderMaterial({
-        uniforms: { uProg: { value: 0 }, uAlpha: { value: 0 }, uKind: { value: 0 }, uTime: { value: 0 }, uColor: { value: new THREE.Color(1.5, 0.28, 0.08) } },
+        uniforms: { uProg: { value: 0 }, uAlpha: { value: 0 }, uKind: { value: 0 }, uTime: { value: 0 }, uBody: { value: 1 }, uWide: { value: 0 }, uColor: { value: new THREE.Color(1.5, 0.28, 0.08) } },
         vertexShader: TELE_VERT, fragmentShader: TELE_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
       });
       const mesh = new THREE.Mesh(sector, mat); mesh.visible = false; mesh.renderOrder = 2; mesh.frustumCulled = false; scene.add(mesh);
@@ -2210,21 +2244,26 @@ export class TelegraphPool {
       const en = snap.enemies[i], it = this.items[i]; if (!en) continue;
       const mesh = it.mesh, u = it.mat.uniforms; u.uTime.value = time;
       let on = false;
-      const place = (geom, kind, prog, r, g, b, alpha) => {
+      const place = (geom, kind, prog, r, g, b, alpha, body = 1, wide = 0) => {
         mesh.geometry = geom; u.uKind.value = kind; u.uProg.value = clamp(prog, 0, 1);
-        u.uColor.value.setRGB(r, g, b); u.uAlpha.value = alpha;
+        u.uColor.value.setRGB(r, g, b); u.uAlpha.value = alpha; u.uBody.value = body; u.uWide.value = wide;
       };
       const lineAt = (x, z, fx, fz, len, width, prog, r, g, b, alpha) => {
-        place(this.geo.line, 2, prog, r, g, b, alpha);
+        // wide lanes read as two rails around a dark channel; brightness falls with size so big boss lanes do not white out
+        const body = clamp(1.15 / Math.sqrt(width), 0.5, 1), wide = width >= 1.5 ? 1 : 0;
+        place(this.geo.line, 2, prog, r, g, b, alpha, body, wide);
         mesh.position.set(x + fx * len * 0.5, 0.055, z + fz * len * 0.5);
         mesh.rotation.set(0, Math.atan2(fx, fz), 0); mesh.scale.set(width, 1, len);
       };
       const circleAt = (x, z, radius, prog, r, g, b, alpha) => {
-        place(this.geo.circle, 1, prog, r, g, b, alpha);
+        const body = clamp(1.4 / Math.sqrt(radius), 0.5, 1), wide = radius >= 3.6 ? 1 : 0;
+        place(this.geo.circle, 1, prog, r, g, b, alpha, body, wide);
         mesh.position.set(x, 0.05, z); mesh.rotation.set(0, 0, 0); const s = radius * 2; mesh.scale.set(s, 1, s);
       };
       const sectorAt = (x, z, yaw, radius, prog, r, g, b, alpha, wide = false) => {
-        place(wide ? this.geo.sectorWide : this.geo.sector, 0, prog, r, g, b, alpha);
+        // sectors keep at least 0.62 brightness so a 5 m boss cone stays legible across the whole court
+        const body = clamp(1.7 / Math.sqrt(radius), 0.62, 1);
+        place(wide ? this.geo.sectorWide : this.geo.sector, 0, prog, r, g, b, alpha, body, wide ? 1 : 0);
         mesh.position.set(x, 0.05, z); mesh.rotation.set(0, yaw, 0); mesh.scale.set(radius, 1, radius);
       };
       if (en.state === 1) { // spawn

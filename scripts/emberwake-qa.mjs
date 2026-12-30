@@ -275,9 +275,14 @@ const BOT = () => {
 
 let browser; const bootLog = [];
 try {
+  // Hardware GL when the machine has it (macOS Metal): the live FPS badge then reports real
+  // frame timing in the review screenshots instead of a software-rasteriser number.
+  const gpuArgs = process.platform === 'darwin' && !process.env.EMBER_QA_SOFTWARE
+    ? ['--headless=new', '--use-angle=metal', '--enable-gpu']
+    : ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'];
   browser = await chromium.launch({
     executablePath: findChrome(), headless: true,
-    args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--mute-audio'],
+    args: [...gpuArgs, '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--mute-audio'],
   });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   page = await context.newPage();
@@ -287,7 +292,9 @@ try {
 
   await page.goto(`http://127.0.0.1:${PORT}/index.html?qa=1`, { waitUntil: 'load' });
   await page.waitForFunction(() => window.__emberwake && window.__emberwake.ready, null, { timeout: 150000, polling: 100 });
-  await page.waitForTimeout(700);
+  // wait for the live FPS meter's first window (software GL can need a few seconds to warm up)
+  await page.waitForFunction(() => /^[0-9]+$/.test(document.getElementById('fps')?.textContent || ''), null, { timeout: 20000, polling: 100 }).catch(() => {});
+  await page.waitForTimeout(350);
   await page.evaluate(BOT);
 
   // ---------------- hub / menu
@@ -318,7 +325,7 @@ try {
   assert('Vow ranks are locked until the first clear', s.vowPlusDisabled && /unlock/i.test(s.vowDesc), JSON.stringify({ disabled: s.vowPlusDisabled, desc: s.vowDesc }));
   assert('menu lore and sanctum fit a 1440x900 desktop viewport without scrolling', s.loreOverflow <= 2 && s.sanctumOverflow <= 2, JSON.stringify({ lore: s.loreOverflow, sanctum: s.sanctumOverflow }));
   assert('stage canvas matches the 1440x900 viewport', s.canvas[0] === 1440 && s.canvas[1] === 900, s.canvas.join('x'));
-  assert('FPS badge sits in the top-right HUD telemetry', s.fpsBadge && s.fps === '—', JSON.stringify({ fps: s.fps, badge: s.fpsBadge }));
+  assert('FPS badge sits in the top-right HUD telemetry and reports live frames', s.fpsBadge && /^[0-9]+$/.test(String(s.fps || '')), JSON.stringify({ fps: s.fps, badge: s.fpsBadge }));
   await shot('01-menu-hub');
 
   // ---------------- start via the real button
@@ -437,7 +444,7 @@ try {
       paras: [...document.querySelectorAll('#story-text p')].length, btn: document.getElementById('btn-story').textContent.trim(),
       hidden: document.getElementById('story').classList.contains('is-hidden'),
     }));
-    if (shotName) await shot(shotName);
+    if (shotName) { await page.waitForTimeout(650); await shot(shotName); }
     await page.click('#btn-story');
     await page.waitForTimeout(180);
     return info;
@@ -460,7 +467,7 @@ try {
   const s1 = await advanceTo('boss', 5, 5000);
   const boss1Info = await page.evaluate(() => ({ bossKind: __emberwake.snap.bossKind, bossHp: Math.round(__emberwake.snap.bossHp), bossMax: Math.round(__emberwake.snap.bossMax), barHidden: document.getElementById('boss-bar').classList.contains('is-hidden'), bossName: document.getElementById('boss-name').textContent, enemies: __bot.enemySummary() }));
   assert('the Vowless Warden enters with its boss health bar', s1.hit && boss1Info.bossKind === 5 && !boss1Info.barHidden && boss1Info.bossName === 'THE VOWLESS WARDEN', JSON.stringify({ s1, boss1Info }));
-  if (s1.hit) { await page.waitForTimeout(2750); await shot('11-boss-warden'); }
+  if (s1.hit) { await page.waitForTimeout(3300); await shot('11-boss-warden'); }
   const s1b = await advanceTo('story', 0, 6000);
   const story1 = s1b.hit ? await clickStory('12-story-drowned-court') : null;
   assert('defeating the Warden opens the first dialogue-free story interlude', s1b.hit && story1 && story1.story === 1 && story1.title === 'WHAT THE WATER KEEPS' && story1.art === '1' && story1.paras >= 3 && !story1.hidden, JSON.stringify({ s1b, story1 }));
@@ -474,7 +481,7 @@ try {
   const s2 = await advanceTo('boss', 6, 6500);
   const boss2Info = await page.evaluate(() => ({ bossKind: __emberwake.snap.bossKind, bossName: document.getElementById('boss-name').textContent, barHidden: document.getElementById('boss-bar').classList.contains('is-hidden'), enemies: __bot.enemySummary() }));
   assert('the Pale Chorister enters as the Act II boss', s2.hit && boss2Info.bossKind === 6 && boss2Info.bossName === 'THE PALE CHORISTER' && !boss2Info.barHidden, JSON.stringify({ s2, boss2Info }));
-  if (s2.hit) { await page.waitForTimeout(2750); await shot('14-boss-chorister'); }
+  if (s2.hit) { await page.waitForTimeout(3300); await shot('14-boss-chorister'); }
   const s2b = await advanceTo('story', 0, 8000);
   const story2 = s2b.hit ? await clickStory('15-story-rime-vaults') : null;
   assert('defeating the Chorister opens the second story interlude', s2b.hit && story2 && story2.story === 2 && story2.title === 'THE HYMN UNDER ICE' && story2.art === '2' && story2.paras >= 3, JSON.stringify({ s2b, story2 }));
@@ -488,11 +495,11 @@ try {
   const s3 = await advanceTo('boss', 7, 8000);
   const boss3Info = await page.evaluate(() => ({ bossKind: __emberwake.snap.bossKind, bossName: document.getElementById('boss-name').textContent, barHidden: document.getElementById('boss-bar').classList.contains('is-hidden'), phase: __emberwake.snap.bossPhase, enemies: __bot.enemySummary() }));
   assert('the Ember Regent enters as the Act III boss', s3.hit && boss3Info.bossKind === 7 && boss3Info.bossName === 'THE EMBER REGENT' && !boss3Info.barHidden, JSON.stringify({ s3, boss3Info }));
-  if (s3.hit) { await page.waitForTimeout(2750); await shot('17-boss-regent'); }
+  if (s3.hit) { await page.waitForTimeout(3300); await shot('17-boss-regent'); }
   // let the Regent reach phase two so the boss phase mechanic is exercised
   const p2r = await advanceTo('phase2', 7, 9000);
   const phaseState = await page.evaluate(() => ({ kos: JSON.parse(JSON.stringify(__bot.kos)), bossKind: __emberwake.snap.bossKind, bossPhase: __emberwake.snap.bossPhase, ui: __emberwake.uiState }));
-  if (p2r.hit) { await page.waitForTimeout(2750); await shot('18-boss-phase2'); }
+  if (p2r.hit) { await page.waitForTimeout(3300); await shot('18-boss-phase2'); }
   assert('the Ember Regent enters Phase II and summons adds', p2r.hit && phaseState.kos.bossPhase.includes(7), JSON.stringify({ p2r, phaseState }));
   const s3b = await advanceTo('story', 0, 9000);
   const story3 = s3b.hit ? await clickStory('19-story-emberwake') : null;

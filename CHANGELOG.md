@@ -3,6 +3,18 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Emberwake 0.5.0 — Living Court (2026-12-30)
+
+- **Hero reactions and footwork**: procedural hit-flinch on the authored hero (root recoil, spine/chest/head snap, braced arms, planted lead leg, guard drop), strafe aim (hips and chest turn toward the aim while the legs keep the run direction) and heel-to-toe foot roll on the planted gait.
+- **Combat text**: reaction callouts (`MELT`, `OVERLOAD`, `SUPERCONDUCT`) are bordered pills drawn above plain numbers, merge repeated reactions on the same target, and clear nearby numbers; plain numbers sit beyond the target away from the hero, merge within 0.32 s, are capped per screen and shrink on touch; player damage pins to the hero's left shoulder; kill score floats above the pack.
+- **Spell identity**: Frost = cyan shard ring with radial spikes and blue mist; Ember = tall pillar with dark smoke puffs; Chain Lightning = vertical sky-strike ribbons (violet corona, blue mid, white core) with longer restrike decals.
+- **Telegraphs**: wide boss lanes read as two rails around a dimmed channel, large circles keep a thin ring with fewer spokes, wide cones fill less, and brightness falls with size so boss zones no longer white out the court.
+- **Per-act arenas**: Act I water moat with kerbs, broken piers, slabs and rune strips; Act II hexagonal rime inlay rings and nested ice arches; Act III iron gear ring with teeth, molten radial channels and slotted pylons; per-act floor sigils (flame wheel, snowflake, storm gear), pillar heights and camera yaw/distance. Braziers are clamped to amber.
+- **Boss chambers**: eight rune obelisks and twin pulsing rune rings (tinted teal, violet or amber per boss) frame every boss fight.
+- **Adaptive score**: lookahead-scheduled WebAudio music with calm bell, combat pulse and boss brass/choir layers crossfaded by fight state, plus a low-health tremolo.
+- **Story and touch**: the story interlude hides the HUD and touch controls behind a darker blurred backdrop with an opaque card; the touch stick shows directional arrows and an active glow.
+- QA 46/46, now running on hardware GL on macOS so the screenshots show the real live FPS badge; boss and story shots wait out the banner/card transitions. Isolated render cost 3.2 ms median at 1920×1200 with all round-4 geometry.
+
 ## Emberwake 0.4.2 — Readable Steel (2026-12-29)
 
 - **Foot planting**: the run root height is compensated analytically from the leg pose (shortest leg's 2-bone shortening), so the stance foot stays on the floor; measured stance-foot variation 11.4 cm → 2.2 cm, matching the idle. Stride frequency now follows ground speed to stop skating.

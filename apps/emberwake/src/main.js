@@ -235,6 +235,17 @@ async function boot() {
     if (QA_MODE) { document.body.classList.add('qa'); }
     startMenuPresentation();
     if (!QA_MODE) requestAnimationFrame(frame);
+    // QA drives the sim manually, but the HUD's live FPS badge should still report real frame timing.
+    if (QA_MODE) {
+      const fpsTick = (now) => {
+        requestAnimationFrame(fpsTick);
+        if (!ready) { lastNow = now; return; }
+        const rawDt = (now - lastNow) / 1000; lastNow = now;
+        tickFps(rawDt);
+      };
+      lastNow = performance.now();
+      requestAnimationFrame(fpsTick);
+    }
     ready = true;
     $('boot').classList.add('done');
     present(STEP, STEP, true);
@@ -254,7 +265,7 @@ let hitstop = 0, slowmoTimer = 0, slowmoScale = 1;
 let acc = 0, lastNow = 0, runStartedAt = 0;
 // Live FPS meter shown in the HUD's top-right telemetry stack.
 let fpsWindowTime = 0, fpsWindowFrames = 0, fpsValue = 0;
-function resetFpsMeter() { fpsWindowTime = 0; fpsWindowFrames = 0; fpsValue = 0; updateFpsBadge(); }
+function resetFpsMeter() { fpsWindowTime = 0; fpsWindowFrames = 0; }
 function updateFpsBadge() {
   const el = $('fps'), wrap = $('perf-stat'); if (!el || !wrap) return;
   const shown = fpsValue > 0;
@@ -296,7 +307,7 @@ function adaptResolution(fps) {
 function tickFps(rawDt) {
   if (rawDt > 1.0) { fpsWindowTime = 0; fpsWindowFrames = 0; return; }
   fpsWindowTime += rawDt; fpsWindowFrames++;
-  if (fpsWindowTime >= 0.35) {
+  if (fpsWindowTime >= 0.25) {
     const measured = fpsWindowFrames / fpsWindowTime;
     fpsValue = fpsValue > 0 ? fpsValue * 0.35 + measured * 0.65 : measured;
     fpsWindowTime = 0; fpsWindowFrames = 0; updateFpsBadge();
@@ -396,7 +407,7 @@ function startMenuPresentation() {
   fx.clear(); telegraphs.hideAll(); floaters.length = 0;
   for (const rig of enemyRigs) rig.reset();
   playerRig.reset(0, 0);
-  document.body.classList.remove('in-run');
+  document.body.classList.remove('in-run', 'story-open');
   octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, overlay.width, overlay.height);
   arena.resetCamera(); arena.setTheme(0);
   arena.setGrade({ flash: 0, hurt: 0, low: 0, aberration: 0.0014 });
@@ -420,7 +431,7 @@ function startRun() {
   fx.clear(); telegraphs.hideAll(); for (const rig of enemyRigs) rig.reset(); playerRig.reset(snap.player.x, snap.player.z);
   $('menu').classList.add('hidden-menu'); $('end').classList.add('is-hidden'); $('pause').classList.add('is-hidden'); $('draft').classList.add('is-hidden'); $('story').classList.add('is-hidden');
   $('hud').classList.remove('is-hidden'); $('boss-bar').classList.add('is-hidden');
-  $('combo').classList.remove('show', 'pop'); $('banner').classList.remove('show', 'clear'); document.body.classList.remove('banner-up'); clearTimeout(bannerTimeout);
+  $('combo').classList.remove('show', 'pop'); $('banner').classList.remove('show', 'clear'); document.body.classList.remove('banner-up', 'story-open'); clearTimeout(bannerTimeout);
   if ($('btn-sound-pause')) $('btn-sound-pause').textContent = audio && audio.muted ? 'SOUND: OFF' : 'SOUND: ON';
   clearInputState(); resetAbilityFlashes(); updateHud(true);
   arena.resetCamera(); arena.setTheme(clamp(snap.act - 1, 0, 2));
@@ -529,6 +540,7 @@ function enterStory(id, archive) {
   storyArchive = !!archive;
   fillStory(id);
   $('story').classList.remove('is-hidden');
+  document.body.classList.add('story-open');
   if (!archive) {
     uiState = 'story';
     clearInputState();
@@ -552,6 +564,7 @@ function closeStoryArchive() {
   if (!storyArchive) return;
   storyArchive = false;
   $('story').classList.add('is-hidden');
+  document.body.classList.remove('story-open');
   if (uiState === 'story') {
     uiState = 'menu';
     $('menu').classList.remove('hidden-menu');
@@ -566,6 +579,7 @@ function continueStory() {
   core.e.tick(core.statePtr, STATE_FLOATS, 0, 0, 0, 0, 0, 0, core.outPtr, OUT_FLOATS);
   parseSnapshot();
   $('story').classList.add('is-hidden');
+  document.body.classList.remove('story-open');
   if (snap.mode === 2) {
     uiState = 'play'; paused = false; runOver = true; acc = 0; lastNow = performance.now();
     slowmoTimer = 1.2; slowmoScale = 0.35; audio?.play('victory'); flashGrade(1.0, 0.78, 0.42, 0.3);
@@ -714,7 +728,7 @@ function setupTouch() {
   $('touch-ui').setAttribute('aria-hidden', 'false');
   const zone = $('stick-zone'), knob = $('stick-knob');
   const setKnob = () => { knob.style.transform = `translate(${touch.stickX * 36}px, ${-touch.stickY * 36}px)`; };
-  zone.addEventListener('pointerdown', (e) => { e.preventDefault(); audio?.init(); touch.stickId = e.pointerId; zone.setPointerCapture?.(e.pointerId); updateStick(e); });
+  zone.addEventListener('pointerdown', (e) => { e.preventDefault(); audio?.init(); touch.stickId = e.pointerId; zone.classList.add('active'); zone.setPointerCapture?.(e.pointerId); updateStick(e); });
   const updateStick = (e) => {
     if (touch.stickId !== e.pointerId) return;
     const r = zone.getBoundingClientRect();
@@ -723,7 +737,7 @@ function setupTouch() {
     touch.stickX = dx; touch.stickY = -dy; setKnob();
   };
   zone.addEventListener('pointermove', updateStick);
-  const endStick = (e) => { if (touch.stickId === e.pointerId) { touch.stickId = null; touch.stickX = 0; touch.stickY = 0; setKnob(); } };
+  const endStick = (e) => { if (touch.stickId === e.pointerId) { touch.stickId = null; touch.stickX = 0; touch.stickY = 0; zone.classList.remove('active'); setKnob(); } };
   zone.addEventListener('pointerup', endStick); zone.addEventListener('pointercancel', endStick);
   document.querySelectorAll('[data-touch]').forEach((btn) => {
     const act = btn.dataset.touch;
@@ -819,12 +833,13 @@ function updateFloaters(dt) {
 }
 function addFloater(x, y, z, text, color, opt = {}) {
   const key = opt.key || null;
+  const react = !!opt.react;
   const numeric = /^[+\-]?[0-9]+$/.test(text);
-  if (key && !opt.noMerge && numeric) {
+  if (key && !opt.noMerge && !react && numeric) {
     // merge rapid hits on the same target into one readable number
-    for (let i = floaters.length - 1; i >= Math.max(0, floaters.length - 8); i--) {
+    for (let i = floaters.length - 1; i >= Math.max(0, floaters.length - 10); i--) {
       const f = floaters[i];
-      if (f.key === key && f.color === color && (f.max - f.life) < 0.2 && /^[+\-]?[0-9]+$/.test(f.text)) {
+      if (f.key === key && !f.react && f.color === color && (f.max - f.life) < 0.36 && /^[+\-]?[0-9]+$/.test(f.text)) {
         const merged = (parseFloat(f.text) || 0) + (parseFloat(text) || 0);
         f.text = (f.text.startsWith('+') || text.startsWith('+')) && merged >= 0 ? '+' + Math.round(merged) : String(Math.round(merged));
         f.max = Math.max(f.max, opt.life ?? 0.85); f.life = Math.max(f.life, f.max * 0.92);
@@ -833,10 +848,36 @@ function addFloater(x, y, z, text, color, opt = {}) {
       }
     }
   }
+  // merge repeated reaction callouts on the same target ("OVERLOAD +14" -> "OVERLOAD +28")
+  if (key && react) {
+    for (let i = floaters.length - 1; i >= 0; i--) {
+      const f = floaters[i];
+      if (f.key !== key || !f.react || (f.max - f.life) >= 0.42) continue;
+      const m = /^(.*?)([+\-]?[0-9]+)$/.exec(f.text), n = /^(.*?)([+\-]?[0-9]+)$/.exec(text);
+      if (!m || !n || m[1] !== n[1]) continue;
+      const merged = (parseFloat(m[2]) || 0) + (parseFloat(n[2]) || 0);
+      f.text = m[1] + (merged >= 0 && (m[2].startsWith('+') || n[2].startsWith('+')) ? '+' + Math.round(merged) : String(Math.round(merged)));
+      f.max = Math.max(f.max, opt.life ?? 1.25); f.life = Math.max(f.life, f.max * 0.95);
+      f.pop = 0.22; f.y = Math.max(f.y, y);
+      return;
+    }
+  }
+  // keep the screen readable: retire the oldest plain number before piling on
+  if (!react) {
+    const cap = touch.active ? 9 : 12;
+    let count = 0;
+    for (const f of floaters) if (!f.react && f.life > 0 && /^[+\-]?[0-9]+$/.test(f.text)) count++;
+    if (count >= cap) {
+      for (let i = 0; i < floaters.length; i++) {
+        const f = floaters[i];
+        if (!f.react && f.life > 0 && !String(f.text).startsWith('-') && /^[+\-]?[0-9]+$/.test(f.text)) { floaters.splice(i, 1); break; }
+      }
+    }
+  }
   let lane = 0;
   if (key) { let n = 0; for (const f of floaters) if (f.key === key && f.life > 0) n++; lane = n % 5; }
   if (floaters.length > 44) floaters.splice(0, 4);
-  floaters.push({ key, react: !!opt.react, x: x + (opt.jitter ?? 0.18) * (Math.random() - 0.5), y: y + lane * (opt.laneGap ?? 0.6), z: z + (opt.jitter ?? 0.18) * (Math.random() - 0.5), vx: opt.vx ?? (Math.random() - 0.5) * 0.5, vy: opt.vy ?? 2.3, life: opt.life ?? 0.85, max: opt.life ?? 0.85, text, color, size: opt.size ?? 20, weight: opt.weight ?? 700, pop: 0.24 });
+  floaters.push({ key, react, x: x + (opt.jitter ?? 0.18) * (Math.random() - 0.5), y: y + lane * (opt.laneGap ?? 0.6), z: z + (opt.jitter ?? 0.18) * (Math.random() - 0.5), vx: opt.vx ?? (Math.random() - 0.5) * 0.5, vy: opt.vy ?? 2.3, life: opt.life ?? 0.85, max: opt.life ?? 0.85, text, color, size: opt.size ?? 20, weight: opt.weight ?? 700, pop: 0.24, sx: opt.sx || 0, sy: opt.sy || 0 });
 }
 const enemyHeight = (kind) => kind === 5 ? 6.1 : kind === 7 ? 6.2 : kind === 6 ? 5.5 : kind === 2 ? 3.1 : kind === 3 ? 2.5 : kind === 4 ? 1.8 : kind === 1 ? 2.7 : 2.1;
 const enemyName = (kind) => ENEMY_NAMES[kind] || BOSS_NAMES[kind] || 'Vowless';
@@ -855,7 +896,10 @@ function handleEvents(s) {
         const style = Math.round(ev.b), idx = Math.round(ev.c), e = s.enemies[clamp(idx, 0, 15)];
         const heavy = style === 2 || style === 3 || style === 10;
         const h = enemyHeight(e.kind) + 0.45;
-        addFloater(ev.x, h, ev.z, String(Math.round(ev.a)), STYLE_COLORS[clamp(style, 0, 10)], { key: (style === 7 ? 'burn' : 'hit') + idx, size: heavy ? 27 : style === 7 ? 16 : style === 4 ? 18 : style === 9 ? 22 : 21, weight: heavy ? 800 : 700, life: style === 7 ? 0.62 : 0.85, vy: style === 7 ? 1.7 : 2.3, jitter: 0.28 });
+        // floaters sit beyond the target, away from the hero, so text never hides the blade or the body
+        const hdx = ev.x - s.player.x, hdz = ev.z - s.player.z, hl = Math.hypot(hdx, hdz) || 1;
+        const off = style === 7 ? 0.55 : e.kind >= 5 ? 1.15 : 0.88;
+        addFloater(ev.x + (hdx / hl) * off, h, ev.z + (hdz / hl) * off, String(Math.round(ev.a)), STYLE_COLORS[clamp(style, 0, 10)], { key: (style === 7 ? 'burn' : 'hit') + idx, size: heavy ? 27 : style === 7 ? 16 : style === 4 ? 18 : style === 9 ? 22 : 21, weight: heavy ? 800 : 700, life: style === 7 ? 0.62 : 0.85, vy: style === 7 ? 1.7 : 2.3, jitter: 0.22 });
         comboPop();
         if (style <= 2) { fx.slashHit(ev.x, ev.z, ev.nx, ev.nz, style, heavy); audio?.play(heavy ? 'heavyhit' : 'hit'); addShake(heavy ? 0.52 : 0.22); if (heavy) flashGrade(1, 0.62, 0.3, 0.09); }
         else if (style === 3 || style === 4) { fx.slashHit(ev.x, ev.z, ev.nx, ev.nz, 1, false); addShake(0.2); }
@@ -866,10 +910,10 @@ function handleEvents(s) {
         break;
       }
       case 2: { // EV_DEATH
-        const kind = Math.round(ev.a), boss = kind >= 5, h = enemyHeight(kind) + 0.95;
+        const kind = Math.round(ev.a), boss = kind >= 5, h = enemyHeight(kind) + (boss ? 1.6 : 1.75);
         fx.enemyDeath(ev.x, ev.z, kind);
         audio?.play(boss ? 'bossDie' : 'die');
-        addFloater(ev.x, h, ev.z, `+${Math.round(ev.b)}`, '#ffd77a', { size: boss ? 34 : kind === 2 ? 25 : 19, life: boss ? 1.4 : 1.0, vy: 1.8, weight: 700 });
+        addFloater(ev.x, h, ev.z, `+${Math.round(ev.b)}`, '#ffd77a', { key: 'score', noMerge: true, size: boss ? 34 : kind === 2 ? 25 : 19, life: boss ? 1.4 : 1.0, vy: 2.1, weight: 700, jitter: 0.05, laneGap: 0.62 });
         addShake(boss ? 0.95 : kind === 2 ? 0.65 : 0.28);
         if (boss) { slowmoTimer = Math.max(slowmoTimer, 0.55); slowmoScale = 0.38; flashGrade(1, 0.85, 0.6, 0.18); }
         break;
@@ -877,7 +921,8 @@ function handleEvents(s) {
       case 3: { // EV_HURT
         feedback.hurt = 0.55; addShake(0.82); flashGrade(1, 0.22, 0.16, 0.04);
         fx.hurt(ev.x, ev.z); audio?.play('hurt');
-        addFloater(s.player.x - 0.4, 2.15, s.player.z, `-${Math.round(ev.a)}`, '#ff6b5f', { key: 'player', noMerge: true, size: 28, weight: 800, life: 0.95, vy: 2.6, jitter: 0.05, laneGap: 0.5 });
+        // player damage is pinned to the hero's left shoulder in screen space, clear of enemy numbers
+        addFloater(s.player.x, 2.15, s.player.z, `-${Math.round(ev.a)}`, '#ff6b5f', { key: 'player', noMerge: true, size: 28, weight: 800, life: 0.95, vy: 1.5, jitter: 0.03, laneGap: 0.5, sx: touch.active ? -52 : -96, sy: 0 });
         break;
       }
       case 4: { // EV_FIRE_HIT
@@ -974,9 +1019,9 @@ function handleEvents(s) {
         for (let i = floaters.length - 1; i >= 0; i--) {
           const f = floaters[i];
           if (f.react) continue;
-          if ((f.max - f.life) < 0.55 && Math.hypot(f.x - ev.x, f.z - ev.z) < 2.4 && !String(f.text).startsWith('-')) floaters.splice(i, 1);
+          if ((f.max - f.life) < 0.9 && Math.hypot(f.x - ev.x, f.z - ev.z) < 3.4 && !String(f.text).startsWith('-')) floaters.splice(i, 1);
         }
-        addFloater(ev.x, enemyHeight(s.enemies[clamp(Math.round(ev.c), 0, 15)].kind) + 1.0, ev.z, `${name} +${Math.round(ev.b)}`, REACT_COLORS[type] || '#ffe2a8', { key: 'react' + Math.round(ev.c), noMerge: true, react: true, size: 29, weight: 800, life: 1.25, vy: 2.0, jitter: 0.1, laneGap: 0.75 });
+        addFloater(ev.x, enemyHeight(s.enemies[clamp(Math.round(ev.c), 0, 15)].kind) + 2.05, ev.z, `${name} +${Math.round(ev.b)}`, REACT_COLORS[type] || '#ffe2a8', { key: 'react' + Math.round(ev.c), react: true, size: 29, weight: 800, life: 1.25, vy: 1.8, jitter: 0.08, laneGap: 0.85 });
         if (type === 1) { flashGrade(1.0, 0.72, 0.36, 0.2); addShake(0.42); }
         else if (type === 2) { flashGrade(0.78, 0.6, 1.0, 0.24); addShake(0.6); }
         else { flashGrade(0.45, 0.82, 1.0, 0.22); addShake(0.48); }
@@ -1131,6 +1176,10 @@ function present(dt, dtVisual, render = true) {
   if (uiState === 'menu') arena.updateCamera(dt, 0, 0, 0, 0, 'menu', 0, 0, { reduced: reducedMotion });
   else arena.updateCamera(dt, s.player.x, s.player.z, aimX, aimZ, 'play', feedback.shake, feedback.dashKick, { reduced: reducedMotion, boss: bossPos });
   arena.updateBossPillars(bossPos);
+  arena.setBossPresent(bossPos ? s.bossKind : 0);
+  // adaptive score: calm below, combat pulse during waves, boss theme + low-health tension on top
+  const inFight = uiState === 'play' && !paused && !runOver && snap.hp > 0;
+  audio?.setIntensity(inFight ? (bossPos ? 2 : s.alive > 0 ? 1 : 0) : 0, { low: uiState === 'play' && snap.hp / Math.max(1, snap.maxHp) < 0.34 });
   arena.heroLight.position.set(s.player.x + 0.6, 3.4, s.player.z + 1.5);
   arena.heroLight.intensity = uiState === 'menu' ? 4 : 5;
   fx.setPixelHeight(arena.renderer.domElement.height);
@@ -1201,20 +1250,36 @@ function drawOverlay() {
     if (e.freeze > 0.02) { octx.fillStyle = '#bdefff'; octx.fillText('❄', sx, pr.y - bh - 9); sx += 12; }
     else if (e.chill > 0.02) { octx.fillStyle = '#9ad8f5'; octx.fillText('❅', sx, pr.y - bh - 9); }
   }
-  // floating combat text
+  // floating combat text: plain numbers first, reaction callouts on top as bordered pills
   octx.textAlign = 'center'; octx.textBaseline = 'middle';
+  const textScale = touch.active ? 0.8 : 1;
   for (let pass = 0; pass < 2; pass++) {
     for (const f of floaters) {
       if ((pass === 1) !== !!f.react) continue;
       const pr = projectToScreen(f.x, f.y, f.z); if (!pr.vis) continue;
       const k = clamp(f.life / f.max, 0, 1);
       const age = f.max - f.life; const pop = clamp(age / f.pop, 0, 1);
-      const scale = (0.65 + 0.55 * pop + 0.1 * (1 - k)) * (f.react ? 1.12 : 1);
+      const scale = (0.65 + 0.55 * pop + 0.1 * (1 - k)) * (f.react ? 1.0 : 1) * textScale;
       const alpha = k < 0.25 ? k / 0.25 : 1;
-      octx.save(); octx.globalAlpha = alpha; octx.translate(pr.x, pr.y); octx.scale(scale, scale);
+      const px = pr.x + (f.sx || 0), py = pr.y + (f.sy || 0) - (1 - pop) * 5;
+      octx.save(); octx.globalAlpha = alpha; octx.translate(px, py); octx.scale(scale, scale);
       octx.font = `${f.weight} ${f.size}px "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif`;
-      octx.lineWidth = f.react ? 5 : 4; octx.strokeStyle = 'rgba(8, 5, 9, 0.9)'; octx.strokeText(f.text, 0, 0);
-      octx.fillStyle = f.color; octx.fillText(f.text, 0, 0);
+      if (f.react) {
+        const tw = octx.measureText(f.text).width;
+        const pw = tw + 30, ph = f.size + 14, rad = ph / 2;
+        octx.beginPath();
+        if (octx.roundRect) octx.roundRect(-pw / 2, -ph / 2, pw, ph, rad); else octx.rect(-pw / 2, -ph / 2, pw, ph);
+        octx.fillStyle = 'rgba(9, 6, 12, 0.86)'; octx.fill();
+        octx.lineWidth = 1.6; octx.strokeStyle = f.color; octx.globalAlpha = alpha * 0.75; octx.stroke();
+        octx.globalAlpha = alpha;
+        octx.beginPath(); octx.moveTo(-7, ph / 2 - 0.5); octx.lineTo(0, ph / 2 + 8); octx.lineTo(7, ph / 2 - 0.5); octx.closePath();
+        octx.fillStyle = 'rgba(9, 6, 12, 0.86)'; octx.fill();
+        octx.lineWidth = 3.5; octx.strokeStyle = 'rgba(8, 5, 9, 0.95)'; octx.strokeText(f.text, 0, 0.5);
+        octx.fillStyle = f.color; octx.fillText(f.text, 0, 0.5);
+      } else {
+        octx.lineWidth = 4; octx.strokeStyle = 'rgba(8, 5, 9, 0.9)'; octx.strokeText(f.text, 0, 0);
+        octx.fillStyle = f.color; octx.fillText(f.text, 0, 0);
+      }
       octx.restore();
     }
   }
@@ -1401,10 +1466,10 @@ function installDebug() {
       st[0] = 1; st[1] = 0; st[2] = a; st[3] = c; st[4] = 0; st[5] = 0.15; st[6] = 0; st[7] = 0;
       st[48] = 0; st[49] = 0; st[50] = 0; st[51] = -1;
       runOver = false; endShown = false; storyArchive = false; uiState = 'play'; paused = false; hitstop = 0; slowmoTimer = 0; introGrace = 0;
-      $('menu').classList.add('hidden-menu'); $('end').classList.add('is-hidden'); $('pause').classList.add('is-hidden'); $('draft').classList.add('is-hidden'); $('story').classList.add('is-hidden'); $('hud').classList.remove('is-hidden');
+      $('menu').classList.add('hidden-menu'); $('end').classList.add('is-hidden'); $('pause').classList.add('is-hidden'); $('draft').classList.add('is-hidden'); $('story').classList.add('is-hidden'); $('hud').classList.remove('is-hidden'); document.body.classList.remove('story-open');
       clearInputState(); fx.clear(); telegraphs.hideAll(); floaters.length = 0; for (const rig of enemyRigs) rig.reset(); playerRig.reset(0, 0);
       arena.setTheme(a - 1); arena.resetCamera(); resetAbilityFlashes();
-      lastNow = performance.now(); acc = 0; perf.graceUntil = performance.now() + 2500; perf.downStreak = 0; perf.upStreak = 0; resetFpsMeter();
+      lastNow = performance.now(); acc = 0; perf.graceUntil = performance.now() + 2500; perf.downStreak = 0; perf.upStreak = 0;
       core.e.tick(core.statePtr, STATE_FLOATS, 0, 0, 0, 0, 0, 0, core.outPtr, OUT_FLOATS); parseSnapshot(); updateHud(true);
       return { uiState, act: snap.act, chamber: snap.chamber };
     },
