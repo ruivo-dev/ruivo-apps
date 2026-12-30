@@ -248,3 +248,84 @@ export function photoTextureSource(source, { srgb = true, repeat = 1 } = {}) {
   tex.needsUpdate = true;
   return tex;
 }
+
+// --------------------------------------------------- CC0 snow + glacier ice
+//
+// Normalised CC0 surface maps (Poly Haven snow_02, ambientCG Ice003): neutral
+// wind-snow detail + sastrugi normal, and blue glacier ice + fracture normal.
+// Like the scanned rock above they load in the background and swap into the
+// live procedural textures once available, so the procedural maps stay as a
+// synchronous fallback when the files are missing. Loading starts at module
+// evaluation so both pairs are normally ready before the first World builds.
+export const SNOW_DIFF_URL = new URL("./assets/tex/cc0/snow_diff.jpg", import.meta.url).href;
+export const SNOW_NOR_URL = new URL("./assets/tex/cc0/snow_nor.jpg", import.meta.url).href;
+export const ICE_DIFF_URL = new URL("./assets/tex/cc0/ice_diff.jpg", import.meta.url).href;
+export const ICE_NOR_URL = new URL("./assets/tex/cc0/ice_nor.jpg", import.meta.url).href;
+
+let _snowPhoto = null;
+let _icePhoto = null;
+let _snowPromise = null;
+let _icePromise = null;
+
+/** Loaded CC0 snow pair `{ map, normal }` (THREE textures), or null. */
+export function snowPhoto() {
+  return _snowPhoto;
+}
+
+/** Loaded CC0 ice pair `{ map, normal }` (THREE textures), or null. */
+export function icePhoto() {
+  return _icePhoto;
+}
+
+function canvasTextureFromImage(img, size, srgb, anisotropy) {
+  const canvas = makeCanvas(size);
+  canvas.getContext("2d").drawImage(img, 0, 0, size, size);
+  const tex = finish(canvas, { srgb, repeat: 1 });
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+
+async function loadSurfacePair(diffUrl, norUrl, size = 512) {
+  const [diff, nor] = await Promise.all([loadImage(diffUrl), loadImage(norUrl)]);
+  return {
+    map: canvasTextureFromImage(diff, size, true, 8),
+    normal: canvasTextureFromImage(nor, size, false, 8),
+  };
+}
+
+/** Load the CC0 snow diffuse + micro-normal pair (idempotent). */
+export function loadSnowPhoto() {
+  if (_snowPhoto) return Promise.resolve(_snowPhoto);
+  if (!_snowPromise) {
+    _snowPromise = (async () => {
+      try {
+        _snowPhoto = await loadSurfacePair(SNOW_DIFF_URL, SNOW_NOR_URL);
+      } catch {
+        _snowPhoto = null;
+      }
+      return _snowPhoto;
+    })();
+  }
+  return _snowPromise;
+}
+
+/** Load the CC0 glacier ice diffuse + normal pair (idempotent). */
+export function loadIcePhoto() {
+  if (_icePhoto) return Promise.resolve(_icePhoto);
+  if (!_icePromise) {
+    _icePromise = (async () => {
+      try {
+        _icePhoto = await loadSurfacePair(ICE_DIFF_URL, ICE_NOR_URL);
+      } catch {
+        _icePhoto = null;
+      }
+      return _icePhoto;
+    })();
+  }
+  return _icePromise;
+}
+
+if (typeof Image !== "undefined" && typeof document !== "undefined") {
+  loadSnowPhoto();
+  loadIcePhoto();
+}
