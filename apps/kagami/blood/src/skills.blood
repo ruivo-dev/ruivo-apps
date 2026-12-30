@@ -66,6 +66,7 @@ priv fn cast_skill(mut w: World, slot: u32) -> bool {
         fx_ring(mut w, FX_SHOCK_RING, px, py, rr, 0.0, 0.35)
         fx_flash(mut w, 245.0, 176.0, 195.0, 0.15)
         area_hit_targets(mut w, px, py, rr, 26.0 * mul, 2.0, 200.0, DF_SKILL, 5.0)
+        apply_mark_radius(mut w, px, py, rr, 4.0)
         if skill_has(w, SK_TEMPEST_BLOOM) {
             let _ = heal_player(mut w, 1.0)
         }
@@ -135,6 +136,7 @@ priv fn cast_skill(mut w: World, slot: u32) -> bool {
         }
     } else if id == SK_GLASS_BELL {
         let rr = 110.0
+        apply_mark_radius(mut w, px, py, rr, 4.5)
         spawn_fx(mut w, FX_BELL_TOLL, px, py, 0.0, 0.0, 0.45, rr, 0.0, 2.0, 0.0)
         fx_ring(mut w, FX_SHOCK_RING, px, py, rr, 2.0, 0.35)
         fx_flash(mut w, 246.0, 196.0, 83.0, 0.16)
@@ -359,6 +361,7 @@ priv fn update_delayed(mut w: World, dt: f32) {
             if nt >= dd.dur {
                 w.delayed[i].active = 0
                 area_hit_targets(mut w, dd.x, dd.y, dd.r, dd.dmg, dd.poise, 60.0, DF_SKILL, 4.0)
+                apply_mark_radius(mut w, dd.x, dd.y, dd.r, 4.0)
                 spawn_fx(mut w, FX_PETAL_NOVA, dd.x, dd.y, 0.0, 0.0, 0.38, dd.r, 0.0, 0.0, 0.0)
                 fx_ring(mut w, FX_SHOCK_RING, dd.x, dd.y, dd.r, 0.0, 0.28)
             }

@@ -126,7 +126,12 @@ if (sawGates) {
     ex.k_action(handle, 1, 0);
     for (let i = 0; i < 4; i++) tick(0, 0, 0, 0);
     f = mem();
-    check('draft pick advances to boss stage', f[0] === 2 && f[1] === 1 && f[192] > 0.5 && f[192 + 4] === 3000, `scene=${f[0]} stage=${f[1]} bossHp=${f[192 + 4]}`);
+    check('draft pick advances to stage 1 arena', f[0] === 1 && f[1] === 1 && f[42] >= 0 && f[42] <= 2, `scene=${f[0]} stage=${f[1]} variant=${f[42]}`);
+    // Round 18: 9-stage structure — stage 2 is the biome-1 boss.
+    ex.k_debug(handle, 10, 0, 0);
+    for (let i = 0; i < 6; i++) tick(0, 0, 0, 0);
+    f = mem();
+    check('debug advance reaches stage 2 boss', f[0] === 2 && f[1] === 2 && f[192] > 0.5 && f[192 + 4] === 3000, `scene=${f[0]} stage=${f[1]} bossHp=${f[192 + 4]}`);
   }
 }
 // pause / wait for boss intro then damage to phase
@@ -154,13 +159,13 @@ if (bossGates) {
   ex.k_action(handle, 1, 0);
   for (let i = 0; i < 4; i++) tick(0, 0, 0, 0);
   f = mem();
-  check('advances to stage 2 arena', f[0] === 1 && f[1] === 2, `scene=${f[0]} stage=${f[1]}`);
+  check('advances to stage 3 arena', f[0] === 1 && f[1] === 3, `scene=${f[0]} stage=${f[1]}`);
 }
-// jump to stage 5 and check ending path
-ex.k_resume_run(handle, 7, 0, 5, 8, 8, 0, 1, 0, 0, 0, 0);
+// jump to stage 8 (final boss) and check ending path
+ex.k_resume_run(handle, 7, 0, 8, 8, 8, 0, 1, 0, 0, 0, 0);
 for (let i = 0; i < 10; i++) tick(0, 0, 0, 0);
 f = mem();
-check('resume stage 5 boss', f[0] === 2 && f[1] === 5 && f[192 + 4] === 3900, `scene=${f[0]} stage=${f[1]} boss=${f[192 + 4]}`);
+check('resume stage 8 final boss', f[0] === 2 && f[1] === 8 && f[192 + 4] === 3900, `scene=${f[0]} stage=${f[1]} boss=${f[192 + 4]}`);
 for (let i = 0; i < 120; i++) tick(0, 0, 0, 0);
 ex.k_debug(handle, 3, 9999, 0);
 let ending = false;

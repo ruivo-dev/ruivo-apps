@@ -699,6 +699,9 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
                     q.atk_act0 = def.act0
                     q.atk_act1 = def.act1
                     w.player = q
+                    if w.weapon == 2 {
+                        add_projectile(mut w, 0, PK_WAVE, q.x + q.atk_aim_x * 28.0, q.y + q.atk_aim_y * 28.0, q.atk_aim_x * 380.0, q.atk_aim_y * 380.0, 16.0, 14.0, 99, 0.5, 1.5, 120.0, 0.0, 1, 1, 0.0)
+                    }
                     fx_ring(mut w, FX_SHOCK_RING, q.x, q.y, 46.0, 3.0, 0.28)
                     w.zoom = maxf(w.zoom, 0.07)
                 }
@@ -749,6 +752,10 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
             def = atk_def_w(w, AK_CLEAVE)
             q.atk_act0 = def.act0
             q.atk_act1 = def.act1
+            if w.weapon == 2 {
+                add_projectile(mut w, 0, PK_WAVE, q.x + q.atk_aim_x * 28.0, q.y + q.atk_aim_y * 28.0, q.atk_aim_x * 380.0, q.atk_aim_y * 380.0, 16.0, 14.0, 99, 0.5, 1.5, 120.0, 0.0, 1, 1, 0.0)
+            }
+            w.player = q
         }
 
         // Snap lunge: the step happens inside the active window as an
