@@ -1,0 +1,253 @@
+namespace abyssfall_blood
+
+const WALL_BOUNCE: f64 = 0.56
+const TOP_BOUNCE: f64 = 0.35
+const MAX_SPEED: f64 = 30.0
+const UPDRAFT_VEL: f64 = 7.5
+const BALL_RESTITUTION: f64 = 0.88
+const BALL_FRICTION: f64 = 0.996
+const BALL_KICK: f64 = 1.15
+const STUCK_WINDOW: f64 = 0.65
+
+pub struct Mods {
+    pull: f64 = 1.2
+    magnet: f64 = 0.0
+    bounce: f64 = 1.0
+    radius: f64 = 1.0
+    crit: f64 = 0.0
+    score_mult: f64 = 1.0
+    ward_damage: i64 = 0
+    slow_drain: bool = false
+    prism_time: f64 = 0.0
+    echo: f64 = 0.0
+    chain: i64 = 0
+    bomb_drop: f64 = 0.0
+    ward_chain: i64 = 0
+    triple_shot: bool = false
+    multiball: f64 = 0.0
+}
+
+@derive(Copy)
+pub struct Ball {
+    x: f64
+    y: f64
+    vx: f64
+    vy: f64
+    r: f64
+    alive: bool
+    age: f64
+    stuck: f64
+    near_drain: bool
+}
+
+@derive(Copy)
+pub struct DropStats {
+    hits: u64
+    wards: u64
+    crystals: u64
+    pegs: u64
+    pops: u64
+    time: f64
+    score: f64
+    combo: u64
+    max_combo: f64
+}
+
+pub fn DropStats.new() -> DropStats {
+    DropStats { hits: 0, wards: 0, crystals: 0, pegs: 0, pops: 0, time: 0.0, score: 0.0, combo: 0, max_combo: 0.0 }
+}
+
+pub fn DropStats.max_mult(stats: DropStats) -> f64 {
+    1.0 + std.f64.floor(stats.max_combo / 4.0) * 0.5
+}
+
+pub fn create_ball(x: f64, y: f64, vx: f64, vy: f64, r: f64) -> Ball {
+    Ball { x, y, vx, vy, r, alive: true, age: 0.0, stuck: 0.0, near_drain: false }
+}
+
+pub fn updraft(mut ball: Ball, aim_x: f64) {
+    let dx = aim_x - ball.x
+    ball.vy = std.f64.max(ball.vy, UPDRAFT_VEL)
+    let steer = std.f64.clamp(dx * 2.4, -3.4, 3.4)
+    let sign = if dx > 0.0 { 1.0 } else if dx < 0.0 { -1.0 } else { 0.0 }
+    ball.vx += steer + sign * 0.5
+}
+
+fn clamp_speed(mut ball: Ball) {
+    let speed = std.f64.sqrt(ball.vx * ball.vx + ball.vy * ball.vy)
+    if speed > MAX_SPEED {
+        let scale = MAX_SPEED / speed
+        ball.vx *= scale
+        ball.vy *= scale
+    }
+}
+
+fn base_score(kind: PegType) -> f64 {
+    match kind {
+        .Peg => 20.0,
+        .Ward => 90.0,
+        .Warden => 160.0,
+        .Guard => 30.0,
+        .Crystal => 110.0,
+        .Bomb => 80.0,
+        .Prism => 65.0,
+        .Heart => 55.0,
+        .Lucky => 20.0,
+    }
+}
+
+/// Apply one hit to a peg and update drop stats; mirrors cometfall-balance's emit handler.
+fn hit_event(mut pegs: Vec<Peg>, peg_idx: u64, mut stats: DropStats) {
+    let peg = pegs[peg_idx]
+    if !peg.alive { return }
+    stats.hits += 1
+    stats.combo += 1
+    let combo_f = stats.combo.to_f64()
+    if combo_f > stats.max_combo { stats.max_combo = combo_f }
+    let mult = 1.0 + std.f64.floor(combo_f / 4.0) * 0.5
+    if peg.kind is .Ward | .Warden {
+        stats.wards += 1
+    } else if peg.kind is .Crystal {
+        stats.crystals += 1
+    } else {
+        stats.pegs += 1
+    }
+    stats.score += base_score(peg.kind) * mult
+
+    // Decrement hp through the mutable vector element.
+    let new_hp = pegs[peg_idx].hp - 1
+    pegs[peg_idx].hp = new_hp
+    if new_hp <= 0 {
+        pegs[peg_idx].alive = false
+        stats.pops += 1
+        if peg.kind is .Guard {
+            for j in 0..pegs.len() {
+                let eye = pegs[j]
+                if eye.kind is .Warden && eye.alive {
+                    let eye_hp = eye.hp - 2
+                    pegs[j].hp = eye_hp
+                    if eye_hp <= 0 {
+                        pegs[j].alive = false
+                    }
+                    break
+                }
+            }
+        }
+    }
+}
+
+/// One fixed-step simulation tick, matching apps/cometfall/sim.js stepBall plus
+/// the balance harness's peg event handler (applied immediately on collision).
+pub fn step_ball(mut ball: Ball, mut pegs: Vec<Peg>, dt: f64, mods: Mods, mut stats: DropStats) {
+    if !ball.alive { return }
+    ball.age += dt
+
+    // Magnetism toward nearby pegs (wards pull harder).
+    for i in 0..pegs.len() {
+        let peg = pegs[i]
+        if !peg.alive { continue }
+        let dx = peg.x - ball.x
+        let dy = peg.y - ball.y
+        let d2 = dx * dx + dy * dy
+        if d2 < 0.0001 { continue }
+        let wardish = peg.kind is .Ward | .Warden
+        let range: f64 = if wardish { 2.8 } else { 1.9 }
+        if d2 >= range * range { continue }
+        let d = std.f64.sqrt(d2)
+        let base_pull: f64 = if wardish { 10.0 } else { mods.pull + mods.magnet * 3.0 }
+        let strength = base_pull * (1.0 - d / range)
+        if strength <= 0.0 { continue }
+        ball.vx += (dx / d) * strength * dt
+        ball.vy += (dy / d) * strength * dt
+    }
+
+    ball.vy += GRAVITY * dt
+    ball.x += ball.vx * dt
+    ball.y += ball.vy * dt
+
+    // Peg collisions.
+    for i in 0..pegs.len() {
+        if !pegs[i].alive { continue }
+        let peg = pegs[i]
+        let dx = ball.x - peg.x
+        let dy = ball.y - peg.y
+        let rr = ball.r + peg.r
+        let d2 = dx * dx + dy * dy
+        if d2 >= rr * rr { continue }
+
+        let d0 = std.f64.sqrt(d2)
+        let d = if d0 == 0.0 { 0.0001 } else { d0 }
+        let nx = dx / d
+        let ny = dy / d
+        ball.x += nx * (rr - d)
+        ball.y += ny * (rr - d)
+
+        let vn = ball.vx * nx + ball.vy * ny
+        if vn < 0.0 {
+            let e = std.f64.min(0.96, BALL_RESTITUTION * mods.bounce)
+            ball.vx -= (1.0 + e) * vn * nx
+            ball.vy -= (1.0 + e) * vn * ny
+            let kick = BALL_KICK * std.f64.min(1.2, mods.bounce)
+            ball.vx += nx * kick
+            ball.vy += ny * kick
+            ball.vx *= BALL_FRICTION
+            ball.vy *= BALL_FRICTION
+        }
+
+        if pegs[i].cool <= 0.0 {
+            pegs[i].cool = 0.085
+            hit_event(mut pegs, i, mut stats)
+        }
+    }
+
+    // Walls.
+    let left = BOARD_MIN_X + ball.r
+    let right = BOARD_MAX_X - ball.r
+    if ball.x < left {
+        ball.x = left
+        if ball.vx < 0.0 { ball.vx *= -WALL_BOUNCE }
+    } else if ball.x > right {
+        ball.x = right
+        if ball.vx > 0.0 { ball.vx *= -WALL_BOUNCE }
+    }
+
+    let top = BOARD_MAX_Y - ball.r
+    if ball.y > top {
+        ball.y = top
+        if ball.vy > 0.0 { ball.vy *= -TOP_BOUNCE }
+        ball.vy -= 0.5
+    }
+
+    // Anti-stuck kick.
+    let speed = std.f64.sqrt(ball.vx * ball.vx + ball.vy * ball.vy)
+    if speed < 0.55 && ball.y < BOARD_MAX_Y - 1.0 {
+        ball.stuck += dt
+        if ball.stuck > STUCK_WINDOW {
+            ball.stuck = 0.0
+            let seed = std.f64.sin(ball.age * 12.9898 + ball.x * 78.233 + ball.y * 37.719) * 43758.5453
+            let jitter = seed - std.f64.floor(seed)
+            ball.vx += (jitter - 0.5) * 7.0
+            ball.vy += 2.4
+        }
+    } else {
+        ball.stuck = 0.0
+    }
+
+    ball.near_drain = ball.y < BOARD_MIN_Y + 1.6
+
+    if ball.age > 12.0 { ball.vy -= 9.0 * dt }
+    if ball.age > 22.0 {
+        ball.alive = false
+        return
+    }
+
+    clamp_speed(mut ball)
+
+    if ball.y < BOARD_DRAIN_Y - ball.r {
+        ball.alive = false
+    }
+}
+
+pub fn DropStats.set_max_mult(mut stats: DropStats) -> f64 {
+    1.0 + std.f64.floor(stats.max_combo / 4.0) * 0.5
+}
