@@ -16,7 +16,13 @@
 //   * Decorative props avoid the Blood flight corridor instead of pretending
 //     to collide.
 import * as THREE from "../vendor/three.module.js";
-import { makeRockTexture, makeSnowTexture, normalFromTexture, photoTextureSource, rockPhoto } from "./textures.js";
+import {
+  makeRockTexture, makeSnowTexture, normalFromTexture, photoTextureSource, rockPhoto,
+  snowPhoto, icePhoto, loadSnowPhoto, loadIcePhoto,
+} from "./textures.js";
+import {
+  createCC0Geometry, createCC0Material, cc0ModelInfo,
+} from "./assets/models/cc0/index.js";
 import { TERRAIN_CFG, TERRAIN_DEFAULTS } from "./maps.js";
 import {
   makeFanDiscMaterial, makePylonGeometry,
@@ -194,7 +200,16 @@ function cloudTexture() {
 // tree (trunk + canopy layers) renders as a single instanced draw call.
 // Detail textures are baked once and shared across every mountain rebuild.
 let _rockTex = null;
+let _rockNormal = null;
 let _snowTex = null;
+let _snowNormal = null;
+let _iceTex = null;
+let _iceNormal = null;
+// Shared uniform flags so the terrain shader can switch between the CC0
+// scanned maps and the procedural fallback without rebuilding the material.
+const SNOW_NORMAL_ON = { value: 0 };
+const ICE_MAP_ON = { value: 0 };
+
 function rockTexture() {
   if (!_rockTex) {
     const p = rockPhoto();
@@ -203,17 +218,114 @@ function rockTexture() {
   return _rockTex;
 }
 function snowTexture() {
-  return (_snowTex ??= makeSnowTexture());
+  if (!_snowTex) {
+    const p = snowPhoto();
+    _snowTex = p?.map ? photoTextureSource(p.map, { repeat: 1 }) : makeSnowTexture();
+  }
+  return _snowTex;
 }
 // Surface relief for the stone: the scan's real normal map once it has
 // loaded, otherwise derived from the procedural texture.
-let _rockNormal = null;
 function rockNormalTexture() {
   if (!_rockNormal) {
     const p = rockPhoto();
     _rockNormal = p?.normal ? photoTextureSource(p.normal, { srgb: false }) : normalFromTexture(rockTexture(), 2.2);
   }
   return _rockNormal;
+}
+function snowNormalTexture() {
+  if (!_snowNormal) {
+    const p = snowPhoto();
+    _snowNormal = p?.normal
+      ? photoTextureSource(p.normal, { srgb: false, repeat: 1 })
+      : normalFromTexture(snowTexture(), 1.8);
+  }
+  return _snowNormal;
+}
+function flatCanvas(r, g, b) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 2;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = `rgb(${r},${g},${b})`;
+  ctx.fillRect(0, 0, 2, 2);
+  return c;
+}
+function iceTexture() {
+  if (!_iceTex) {
+    const p = icePhoto();
+    if (p?.map) {
+      _iceTex = photoTextureSource(p.map, { repeat: 1 });
+    } else {
+      _iceTex = new THREE.CanvasTexture(flatCanvas(150, 195, 225));
+      _iceTex.wrapS = _iceTex.wrapT = THREE.RepeatWrapping;
+      _iceTex.colorSpace = THREE.SRGBColorSpace;
+    }
+  }
+  return _iceTex;
+}
+function iceNormalTexture() {
+  if (!_iceNormal) {
+    const p = icePhoto();
+    if (p?.normal) {
+      _iceNormal = photoTextureSource(p.normal, { srgb: false, repeat: 1 });
+    } else {
+      _iceNormal = new THREE.CanvasTexture(flatCanvas(128, 128, 255));
+      _iceNormal.wrapS = _iceNormal.wrapT = THREE.RepeatWrapping;
+      _iceNormal.colorSpace = THREE.NoColorSpace;
+    }
+  }
+  return _iceNormal;
+}
+
+// Swap the scanned snow pair into the live scene once it loads. Shared texture
+// objects are mutated in place so every terrain material (uniforms + maps)
+// sees the CC0 data without a rebuild; if the files are missing the procedural
+// snow texture and analytic sastrugi normal stay active.
+export function applySnowPhoto(p = snowPhoto()) {
+  if (!p?.map || !p?.normal) return false;
+  if (_snowTex) {
+    _snowTex.image = p.map.image;
+    _snowTex.anisotropy = 8;
+    _snowTex.needsUpdate = true;
+  } else {
+    _snowTex = photoTextureSource(p.map, { repeat: 1 });
+  }
+  if (_snowNormal) {
+    _snowNormal.image = p.normal.image;
+    _snowNormal.anisotropy = 8;
+    _snowNormal.needsUpdate = true;
+  } else {
+    _snowNormal = photoTextureSource(p.normal, { srgb: false, repeat: 1 });
+  }
+  SNOW_NORMAL_ON.value = 1;
+  return true;
+}
+
+export function applyIcePhoto(p = icePhoto()) {
+  if (!p?.map || !p?.normal) return false;
+  if (_iceTex) {
+    _iceTex.image = p.map.image;
+    _iceTex.anisotropy = 8;
+    _iceTex.needsUpdate = true;
+  } else {
+    _iceTex = photoTextureSource(p.map, { repeat: 1 });
+  }
+  if (_iceNormal) {
+    _iceNormal.image = p.normal.image;
+    _iceNormal.anisotropy = 8;
+    _iceNormal.needsUpdate = true;
+  } else {
+    _iceNormal = photoTextureSource(p.normal, { srgb: false, repeat: 1 });
+  }
+  ICE_MAP_ON.value = 1;
+  return true;
+}
+
+// Start the CC0 surface loads alongside the existing rock scan; tests / scene
+// do not need to await these because apply*Photo swaps live references.
+if (typeof window !== "undefined") {
+  loadSnowPhoto().then((p) => { if (p) applySnowPhoto(p); });
+  loadIcePhoto().then((p) => { if (p) applyIcePhoto(p); });
 }
 
 // Swap the scanned rock into the live scene once the background download
@@ -299,6 +411,11 @@ function makeTerrainMaterial(opts = {}) {
     uRock: { value: rockTexture() },
     uRockN: { value: rockNormalTexture() },
     uSnow: { value: snowTexture() },
+    uSnowN: { value: snowNormalTexture() },
+    uSnowNOn: SNOW_NORMAL_ON,
+    uIce: { value: iceTexture() },
+    uIceN: { value: iceNormalTexture() },
+    uIceOn: ICE_MAP_ON,
     uSnowColor: { value: col(palette.snow, 0xf4f8ff) },
     uRockColor: { value: col(palette.rock, 0x6d6357) },
     uDarkRockColor: { value: col(palette.darkRock, 0x4b443c) },
@@ -359,6 +476,11 @@ varying float vSnow;
 uniform sampler2D uRock;
 uniform sampler2D uRockN;
 uniform sampler2D uSnow;
+uniform sampler2D uSnowN;
+uniform float uSnowNOn;
+uniform sampler2D uIce;
+uniform sampler2D uIceN;
+uniform float uIceOn;
 uniform vec3 uSnowColor;
 uniform vec3 uRockColor;
 uniform vec3 uDarkRockColor;
@@ -418,7 +540,10 @@ float gSnowAmt;
 float gRockFace;
 float gRockProj;
 float gStrata;
-vec3 gRockN;`,
+float gIceAmt;
+float gIceProj;
+vec3 gRockN;
+vec3 gIceN;`,
       )
       .replace(
         "#include <color_fragment>",
@@ -429,6 +554,9 @@ vec3 tBake = diffuseColor.rgb;
   vec3 wn = normalize(vWorldNormal);
   float dist = length(wp - cameraPosition);
   float fade = 1.0 - smoothstep(2600.0, 6200.0, dist);
+  gIceAmt = 0.0;
+  gIceProj = 0.0;
+  gIceN = vec3(0.0, 0.0, 1.0);
   if (fade > 0.002) {
     float noiseLo = tfbm(wp.xz * 0.006 + vec2(wp.y * 0.005, wp.y * 0.007) + vec2(1.3, 4.1));
     float noiseMid = tfbm(wp.xz * 0.022 + vec2(wp.y * 0.019, wp.y * 0.017) + vec2(7.3, 2.1));
@@ -475,7 +603,32 @@ vec3 tBake = diffuseColor.rgb;
         float cnA = tfbm(wuv * vec2(0.014, 0.05) + vec2(3.1, 7.7));
         float vein = pow(1.0 - abs(cnA - 0.5) * 6.0, 3.0);
         float poolN = smoothstep(0.58, 0.85, tfbm(wp.xz * 0.011 + vec2(8.3, 1.9)));
-        snowCol = mix(snowCol, mix(uIceColor, uSnowColor, 0.25), clamp(vein * 0.5 + poolN * 0.35, 0.0, 0.62));
+        float iceMix = clamp(vein * 0.5 + poolN * 0.35, 0.0, 0.62);
+        vec3 iceTarget = mix(uIceColor, uSnowColor, 0.25);
+        if (uIceOn > 0.5) {
+          // CC0 glacier ice (ambientCG Ice003): triplanar diffuse + normal.
+          vec3 ian = abs(wn);
+          vec2 iuv;
+          float ipj;
+          if (ian.y > ian.x && ian.y > ian.z) {
+            iuv = wp.xz; ipj = 0.0;
+          } else if (ian.x > ian.z) {
+            iuv = vec2(wp.z, wp.y); ipj = 1.0;
+          } else {
+            iuv = vec2(wp.x, wp.y); ipj = 2.0;
+          }
+          vec3 iceS = texture2D(uIce, iuv * 0.042).rgb;
+          vec3 iceN = texture2D(uIceN, iuv * 0.075 + vec2(0.13, 0.41)).xyz * 2.0 - 1.0;
+          // White-balance the blue scan around its mean so the palette's ice
+          // colour still owns the hue while fractures/facets add detail.
+          vec3 iceDet = clamp(iceS * vec3(5.6, 2.55, 2.1), vec3(0.35), vec3(1.65));
+          iceTarget = uIceColor * iceDet * 0.94;
+          iceMix = clamp(iceMix * 1.25 + 0.07, 0.0, 0.82);
+          gIceAmt = iceMix;
+          gIceProj = ipj;
+          gIceN = iceN;
+        }
+        snowCol = mix(snowCol, iceTarget, iceMix);
       }
     }
 
@@ -508,7 +661,16 @@ vec3 tBake = diffuseColor.rgb;
       rockCol *= 0.98 + (1.0 - strata) * 0.04;
       if (uTheme > 1.5) {
         float crack = pow(1.0 - abs(tfbm(wp.xz * 0.011 + wp.y * 0.02) - 0.5) * 5.0, 3.0);
-        rockCol = mix(rockCol, uIceColor, clamp(crack * 0.55 + 0.08, 0.0, 0.7));
+        float iceCrack = clamp(crack * 0.55 + 0.08, 0.0, 0.7);
+        vec3 frostTarget = uIceColor;
+        if (uIceOn > 0.5) {
+          vec3 iceS = texture2D(uIce, ruv * 0.07 + vec2(0.21, 0.37)).rgb;
+          frostTarget = uIceColor * clamp(iceS * vec3(5.6, 2.55, 2.1), vec3(0.35), vec3(1.65)) * 0.94;
+          gIceN = texture2D(uIceN, ruv * 0.06 + vec2(0.29, 0.17)).xyz * 2.0 - 1.0;
+          gIceProj = gRockProj;
+          gIceAmt = max(gIceAmt, iceCrack * 0.6);
+        }
+        rockCol = mix(rockCol, frostTarget, iceCrack);
       }
       float layer = 0.5 + 0.5 * sin(wp.y * uStrataFreq * 6.2831 + strataWarp * 7.5 + noiseMid * 2.6 + 1.7);
       rockCol *= 0.99 + smoothstep(0.55, 0.85, layer) * 0.02;
@@ -523,13 +685,14 @@ vec3 tBake = diffuseColor.rgb;
   } else {
     gSnowAmt = 0.0;
     gRockFace = 0.0;
+    gIceAmt = 0.0;
     diffuseColor.rgb *= vec3(1.03, 1.05, 1.08);
   }
 }`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
-        `float roughnessFactor = mix(0.95, 0.6, gSnowAmt);`,
+        `float roughnessFactor = mix(mix(0.95, 0.6, gSnowAmt), 0.28, clamp(gIceAmt, 0.0, 1.0));`,
       )
       .replace(
         "#include <normal_fragment_maps>",
@@ -542,12 +705,18 @@ vec3 tBake = diffuseColor.rgb;
     vec2 wind = normalize(uWindDir.xy);
     vec3 wn2 = wn;
     if (gSnowAmt > 0.02) {
-      // wind-drift sastrugi micro-normal (2 noise evals, analytic gradient)
       vec2 suv = vec2(dot(wp.xz, wind), dot(wp.xz, vec2(-wind.y, wind.x)));
-      vec3 g1 = tnoiseGrad(suv * vec2(0.06, 0.19));
-      vec3 g2 = tnoiseGrad(suv * vec2(0.15, 0.42) + vec2(5.3, 1.9));
-      vec2 sg = g1.yz * 0.65 + g2.yz * 0.35 * 2.2;
-      wn2 += (vec3(wind.x, 0.0, wind.y) * sg.x * 0.0015 + vec3(-wind.y, 0.0, wind.x) * sg.y * 0.002) * gSnowAmt * fade;
+      if (uSnowNOn > 0.5) {
+        // CC0 snow grain / sastrugi normal, sampled in the wind-aligned frame.
+        vec3 sn = texture2D(uSnowN, suv * 0.11).xyz * 2.0 - 1.0;
+        wn2 += (vec3(wind.x, 0.0, wind.y) * sn.x + vec3(-wind.y, 0.0, wind.x) * sn.y) * 0.16 * gSnowAmt * fade;
+      } else {
+        // wind-drift sastrugi micro-normal (2 noise evals, analytic gradient)
+        vec3 g1 = tnoiseGrad(suv * vec2(0.06, 0.19));
+        vec3 g2 = tnoiseGrad(suv * vec2(0.15, 0.42) + vec2(5.3, 1.9));
+        vec2 sg = g1.yz * 0.65 + g2.yz * 0.35 * 2.2;
+        wn2 += (vec3(wind.x, 0.0, wind.y) * sg.x * 0.0015 + vec3(-wind.y, 0.0, wind.x) * sg.y * 0.002) * gSnowAmt * fade;
+      }
     }
     if (gRockFace > 0.02) {
       vec3 rn = gRockN;
@@ -558,6 +727,17 @@ vec3 tBake = diffuseColor.rgb;
         wn2 += vec3(0.0, rn.y, rn.x) * rs;
       } else {
         wn2 += vec3(rn.x, rn.y, 0.0) * rs;
+      }
+    }
+    if (uIceOn > 0.5 && gIceAmt > 0.02) {
+      vec3 inrm = gIceN;
+      float is = 0.16 * gIceAmt * fade;
+      if (gIceProj < 0.5) {
+        wn2 += vec3(inrm.x, 0.0, -inrm.y) * is;
+      } else if (gIceProj < 1.5) {
+        wn2 += vec3(0.0, inrm.y, inrm.x) * is;
+      } else {
+        wn2 += vec3(inrm.x, inrm.y, 0.0) * is;
       }
     }
     vec3 nView = normalize((viewMatrix * vec4(normalize(wn2), 0.0)).xyz);
@@ -587,7 +767,7 @@ vec3 tBake = diffuseColor.rgb;
 }`,
       );
   };
-  mat.customProgramCacheKey = () => "terrain-surface-v5";
+  mat.customProgramCacheKey = () => "terrain-surface-v6";
   mat.userData.terrainUniforms = uniforms;
   return mat;
 }
@@ -1056,6 +1236,215 @@ function makeArchRibGeometry(radius, tube, palette, seed = 0) {
   return geo;
 }
 
+// ------------------------------------------------ CC0 scanned detail pack
+// Per-map material overrides + placement tables for the normalised CC0
+// scanned props (Poly Haven / ambientCG, see qa-shots/blender/cc0/REPORT.md).
+// Every model is instanced per material slot; layouts use their own RNG stream
+// so the rest of a seed's world is unchanged.
+const CC0_MAP_STYLE = {
+  0: {
+    rock: { tint: 0xf2e8dc },
+    rockFace: { tint: 0xf0e2d0 },
+    stone: { tint: 0xe0d6c8 },
+    bark: { tint: 0xdccab6 },
+    snowRoof: { tint: 0xf6faff },
+    metal: { tint: 0xe4d8c4 },
+    dark: { tint: 0xd8ccba },
+    lantern: { tint: 0xffd6a0, emissive: 0xffb347, emissiveIntensity: 1.35 },
+    warning: { tint: 0xffc8a0, emissive: 0xffa040, emissiveIntensity: 0.5 },
+  },
+  1: {
+    rock: { tint: 0xc3d0e0 },
+    rockFace: { tint: 0xc3d0e0 },
+    stone: { tint: 0xc3d0e0 },
+    bark: { tint: 0xc6d0da },
+    snowRoof: { tint: 0xe9f3ff },
+    metal: { tint: 0xc8d8ea, roughness: 0.34, metalness: 0.6 },
+    dark: { tint: 0xc8d4e0 },
+    lantern: { tint: 0xcfe9ff, color: 0xbfe6ff, emissive: 0x7cc8ff, emissiveIntensity: 1.25 },
+    warning: { tint: 0xcfeaff, emissive: 0x59b8ff, emissiveIntensity: 0.45 },
+  },
+  2: {
+    rock: { tint: 0xe4e0d4 },
+    rockFace: { tint: 0xe2ddcf },
+    stone: { tint: 0xd8d2c4 },
+    bark: { tint: 0xd4c8b2 },
+    snowRoof: { tint: 0xf6faff },
+    metal: { tint: 0xdcd0bc },
+    dark: { tint: 0xd0c4b0 },
+    lantern: { tint: 0xffe0b0, emissive: 0xffbf70, emissiveIntensity: 1.25 },
+    warning: { tint: 0xffd0a0, emissive: 0xff9a50, emissiveIntensity: 0.5 },
+  },
+  3: {
+    rock: { tint: 0xf2b08a },
+    rockFace: { tint: 0xd98a66 },
+    stone: { tint: 0xe0b098 },
+    bark: { tint: 0xc8a48c },
+    snowRoof: { tint: 0xfff0e4 },
+    metal: { tint: 0xe0c8b4, roughness: 0.42, metalness: 0.55 },
+    dark: { tint: 0xcdb4a0 },
+    lantern: { tint: 0xffc6a0, emissive: 0xff6a2a, emissiveIntensity: 1.65 },
+    warning: { tint: 0xffc6a0, emissive: 0xff5a26, emissiveIntensity: 0.62 },
+  },
+  4: {
+    rock: { tint: 0xc8d4e2 },
+    rockFace: { tint: 0xc8d4e2 },
+    stone: { tint: 0xc8d4e2 },
+    bark: { tint: 0xbcc8d2 },
+    snowRoof: { tint: 0xf0f8ff },
+    metal: { tint: 0xdcecfb, roughness: 0.3, metalness: 0.62 },
+    dark: { tint: 0xc8d4e0 },
+    lantern: { tint: 0xcfe9ff, color: 0xbfe6ff, emissive: 0x7cc8ff, emissiveIntensity: 1.25 },
+    warning: { tint: 0xcfeaff, color: 0xa9dcff, emissive: 0x59b8ff, emissiveIntensity: 0.5 },
+  },
+  5: {
+    rock: { tint: 0xd0c4ec },
+    rockFace: { tint: 0xb8a8d8 },
+    stone: { tint: 0xc0b0e0 },
+    bark: { tint: 0xb0a4c4 },
+    snowRoof: { tint: 0xece4fa },
+    metal: { tint: 0xd6c4ee, roughness: 0.3, metalness: 0.66 },
+    dark: { tint: 0xc4b8d8 },
+    lantern: { tint: 0xffa8e8, emissive: 0xff4fd0, emissiveIntensity: 1.8 },
+    warning: { tint: 0xffb0ec, emissive: 0xff4fd0, emissiveIntensity: 0.6 },
+  },
+  6: {
+    rock: { tint: 0xb0cfe6 },
+    rockFace: { tint: 0xb0cfe6 },
+    stone: { tint: 0xb0cfe6 },
+    bark: { tint: 0xa8c4d4 },
+    snowRoof: { tint: 0xf2f9ff },
+    metal: { tint: 0xcfe6f6, roughness: 0.32, metalness: 0.58 },
+    dark: { tint: 0xbccfe0 },
+    lantern: { tint: 0xcfe9ff, color: 0xbfe6ff, emissive: 0x7fe3ff, emissiveIntensity: 1.3 },
+    warning: { tint: 0xcfeaff, emissive: 0x66d4ff, emissiveIntensity: 0.5 },
+  },
+};
+
+const CC0_ROCK_FACES = {
+  0: [[-300, 1, 150, 1.25, 0], [-760, -1, 190, 1.42, 1], [-1380, 1, 170, 1.16, 0], [-2150, -1, 230, 1.34, 1]],
+  1: [[-260, 1, 112, 1.34, 0], [-820, -1, 150, 1.58, 1], [-1480, 1, 126, 1.26, 1], [-2500, -1, 168, 1.5, 0]],
+  2: [[-1250, 1, 240, 1.5, 0], [-1750, -1, 290, 1.72, 1], [-2350, 1, 258, 1.44, 0], [-2700, -1, 320, 1.64, 1]],
+  3: [[-300, 1, 150, 1.26, 1], [-900, -1, 190, 1.48, 0], [-1700, 1, 160, 1.2, 1], [-3000, -1, 230, 1.4, 0]],
+  4: [[-280, 1, 150, 1.3, 0], [-760, -1, 200, 1.54, 1], [-1520, 1, 172, 1.2, 0], [-2450, -1, 250, 1.44, 1]],
+  5: [[-360, 1, 280, 1.24, 0], [-920, -1, 330, 1.44, 1], [-1680, 1, 296, 1.16, 1], [-2700, -1, 360, 1.34, 0]],
+  6: [[-300, 1, 170, 1.34, 0], [-850, -1, 210, 1.54, 1], [-1600, 1, 180, 1.26, 0], [-2750, -1, 240, 1.44, 1]],
+};
+
+const CC0_BOULDER_PLAN = {
+  0: { rock_07: 12, rock_09: 10, moon_rock_02: 4, moon_rock_04: 4 },
+  1: { rock_07: 10, rock_09: 8, moon_rock_02: 8, moon_rock_04: 8 },
+  2: { rock_07: 12, rock_09: 8, moon_rock_02: 8, moon_rock_04: 8 },
+  3: { rock_07: 12, rock_09: 8, moon_rock_02: 8, moon_rock_04: 8 },
+  4: { rock_07: 10, rock_09: 8, moon_rock_02: 8, moon_rock_04: 8 },
+  5: { rock_07: 8, rock_09: 6, moon_rock_02: 8, moon_rock_04: 8 },
+  6: { rock_07: 10, rock_09: 8, moon_rock_02: 8, moon_rock_04: 8 },
+};
+
+const CC0_FOREST_PLAN = {
+  0: { stumps: 2, branches: 4, cluster: true },
+  1: { stumps: 2, branches: 4, cluster: false },
+  2: { stumps: 3, branches: 5, cluster: true },
+  3: { stumps: 2, branches: 4, cluster: false },
+  4: { stumps: 2, branches: 4, cluster: false },
+  5: { stumps: 2, branches: 4, cluster: false },
+  6: { stumps: 2, branches: 4, cluster: false },
+};
+
+// Lamps and fire pits: lane props are positioned relative to centerX(z) at
+// offset; Glassfall road lamps use { roadSide } relative to the riverside road.
+const CC0_PROP_PLAN = {
+  0: {
+    lamps: [
+      { z: -1460, off: -22, scale: 1.12 },
+      { z: -1460, off: 22, scale: 1.12 },
+      { z: -380, off: 21, scale: 1.08, yawOff: 0.3 },
+      { z: -1000, off: -21, scale: 1.08, yawOff: -0.3 },
+    ],
+    firepits: [
+      { z: -1360, off: 27, scale: 1.45 },
+      { z: -660, off: -28, scale: 1.3 },
+    ],
+  },
+  1: {
+    lamps: [
+      { z: -90, off: -22, scale: 1.12 },
+      { z: -90, off: 22, scale: 1.12 },
+    ],
+    firepits: [{ z: -1390, off: 27, scale: 1.35 }],
+  },
+  2: {
+    lamps: [
+      { z: -1500, off: -22, scale: 1.1 },
+      { z: -2220, off: 22, scale: 1.1 },
+    ],
+    firepits: [
+      { z: -1480, off: 27, scale: 1.5 },
+      { z: -2300, off: -27, scale: 1.4 },
+    ],
+  },
+  3: {
+    lamps: [
+      { z: -1490, off: -22, scale: 1.12 },
+      { z: -4740, off: 22, scale: 1.12 },
+    ],
+    firepits: [
+      { z: -1500, off: 27, scale: 1.45 },
+      { z: -4740, off: -27, scale: 1.4 },
+    ],
+  },
+  4: {
+    lamps: [
+      { z: -360, off: -21, scale: 1.1 },
+      { z: -360, off: 21, scale: 1.1 },
+      { z: -1180, off: -21, scale: 1.1 },
+      { z: -1180, off: 21, scale: 1.1 },
+    ],
+    firepits: [{ z: -2360, off: 28, scale: 1.35 }],
+  },
+  5: {
+    lamps: [
+      { z: -160, roadSide: -1, scale: 1.12 },
+      { z: -480, roadSide: 1, scale: 1.12 },
+      { z: -860, roadSide: -1, scale: 1.12 },
+      { z: -1300, roadSide: 1, scale: 1.1 },
+      { z: -1850, roadSide: -1, scale: 1.1 },
+      { z: -2500, roadSide: 1, scale: 1.1 },
+    ],
+    firepits: [],
+  },
+  6: {
+    lamps: [
+      { z: -1340, off: -22, scale: 1.1 },
+      { z: -3980, off: 22, scale: 1.1 },
+    ],
+    firepits: [
+      { z: -1340, off: 27, scale: 1.4 },
+      { z: -3980, off: -27, scale: 1.4 },
+    ],
+  },
+};
+
+const CC0_BOULDER_PARAMS = {
+  rock_07: { minS: 1.6, spanS: 2.2, tilt: 0.45, sy: [0.82, 1.12], sxz: [0.85, 1.2], minSlope: 0.14, maxSlope: 1.05, embed: 0.15 },
+  rock_09: { minS: 2.0, spanS: 2.6, tilt: 0.3, sy: [0.8, 1.1], sxz: [0.85, 1.2], minSlope: 0.16, maxSlope: 1.0, embed: 0.14 },
+  moon_rock_02: { minS: 1.8, spanS: 2.4, tilt: 0.5, sy: [0.82, 1.12], sxz: [0.85, 1.2], minSlope: 0.14, maxSlope: 1.08, embed: 0.15 },
+  moon_rock_04: { minS: 2.2, spanS: 2.8, tilt: 0.24, sy: [0.82, 1.12], sxz: [0.85, 1.2], minSlope: 0.14, maxSlope: 0.95, embed: 0.14 },
+};
+
+const CC0_CATEGORY = {
+  rock_face_01: "rock-faces",
+  rock_face_02: "rock-faces",
+  rock_07: "rocks",
+  rock_09: "rocks",
+  moon_rock_02: "rocks",
+  moon_rock_04: "rocks",
+  tree_stump_01: "forest-detail",
+  dry_branches_medium_01: "forest-detail",
+  street_lamp_01: "props",
+  stone_fire_pit: "props",
+};
+
 export class World {
   constructor(scene, options = {}) {
     const data = options.data;
@@ -1191,6 +1580,7 @@ export class World {
     this.spindrift = null;
     this._wakeTex = null;
     this._biome = null;
+    this._cc0 = null;
 
     // Animation state.
     this.time = 0;
@@ -1241,6 +1631,7 @@ export class World {
       this.#buildUpdrafts();
       this.#buildBridges();
     }
+    this.#buildCC0Detail();
     this.#buildHazardZones();
     this.#buildObstacles();
     this.#buildRings();
@@ -1289,6 +1680,17 @@ export class World {
     this.blender = null;
     this._biome?.dispose();
     this._biome = null;
+    if (this._cc0) {
+      for (const mat of this._cc0.materials) {
+        try { mat.dispose(); } catch {}
+      }
+      for (const geo of this._cc0.geometries) {
+        try { geo.dispose(); } catch {}
+      }
+      this._cc0.pulses.length = 0;
+      this._cc0.meshes.length = 0;
+      this._cc0 = null;
+    }
     this.colliders = [];
     this.colliderBuckets.clear();
     this._ringBatch = null;
@@ -2263,6 +2665,484 @@ export class World {
     }
     mesh.count = placed;
     this.root.add(mesh);
+  }
+
+  // ------------------------------------------- CC0 scanned detail layer
+  // Scanned rock faces, boulders/scree, forest-floor props and expedition
+  // lamps/fire pits from the CC0 pack, all instanced per material slot and
+  // seated against the terrain with a footprint-min test (never floating).
+  #buildCC0Detail() {
+    const mapId = CC0_MAP_STYLE[this.mapId] ? this.mapId : 0;
+    const style = CC0_MAP_STYLE[mapId];
+    const rand = mulberry32((this.seed ^ 0x0cc0d37a) >>> 0);
+    const infoCache = new Map();
+    const infoOf = (name) => {
+      if (!infoCache.has(name)) infoCache.set(name, cc0ModelInfo(name));
+      return infoCache.get(name);
+    };
+    const dimsOf = (name) => {
+      const info = infoOf(name);
+      if (!info) return { hx: 0.5, hz: 0.5, height: 1 };
+      const { min, max } = info.bounds;
+      return {
+        hx: (max[0] - min[0]) * 0.5,
+        hz: (max[2] - min[2]) * 0.5,
+        height: max[1] - min[1],
+        maxY: max[1],
+      };
+    };
+
+    // ---- per-map groups + material map ----------------------------------
+    const groups = {
+      "rock-faces": new THREE.Group(),
+      rocks: new THREE.Group(),
+      "forest-detail": new THREE.Group(),
+      props: new THREE.Group(),
+    };
+    for (const [key, group] of Object.entries(groups)) {
+      group.name = `cc0-${
+        key === "rock-faces" ? "rock-faces" : key === "forest-detail" ? "forest-detail" : key
+      }`;
+      group.userData.asset = "cc0";
+      group.userData.category = key;
+      this.root.add(group);
+    }
+    const materials = Object.create(null);
+    const makeMat = (cacheKey, baseSlot) => {
+      if (materials[cacheKey]) return materials[cacheKey];
+      const raw = style[cacheKey] || style[baseSlot] || style.rock || {};
+      const { color, ...overrides } = raw;
+      const mat = createCC0Material(baseSlot, overrides);
+      if (color !== undefined) mat.color.setHex(color);
+      mat.name = `cc0:${mapId}:${cacheKey}`;
+      materials[cacheKey] = mat;
+      return mat;
+    };
+    const materialFor = (slot, model) => {
+      // Rock faces get their own tinted slot when the map defines one so
+      // cliff bands can sit deeper in the palette than loose boulders.
+      const key = slot === "rock" && CC0_CATEGORY[model] === "rock-faces" && style.rockFace ? "rockFace" : slot;
+      return makeMat(key, slot);
+    };
+
+    // ---- collections / shared scratch -----------------------------------
+    const byModel = new Map();
+    const spots = []; // { x, z, r } footprint reservations
+    const geometries = new Set();
+    const meshes = [];
+    const pulses = [];
+    const TANGENT = (z) => Math.atan2(centerX(z - 20) - centerX(z + 20), 40);
+    const ringList = (this.blood.rings || []).filter(
+      (r) => r && Number.isFinite(r.x) && Number.isFinite(r.z) && r.r > 0.01 && r.z >= this.finishZ - 8,
+    );
+    const obstacleList = (this.blood.obstacles || []).filter(
+      (o) => o && Number.isFinite(o.x) && Number.isFinite(o.z) && (o.r > 0 || o.top > 0),
+    );
+    const lm = this.blood.landmark;
+    const lake = this._lake;
+    const rockTop = Math.min(this.climate.rockTop ?? 1900, 2000);
+    const zoneMinZ = this.finishZ - 900;
+    const zoneMaxZ = 420;
+    const zoneSpan = zoneMaxZ - zoneMinZ;
+
+    const addItem = (model, x, y, z, q, sx, sy, sz, bright = 1) => {
+      const category = CC0_CATEGORY[model] || "props";
+      if (!byModel.has(model)) byModel.set(model, { category, items: [] });
+      byModel.get(model).items.push({
+        p: new THREE.Vector3(x, y, z),
+        q: q.clone(),
+        s: new THREE.Vector3(sx, sy, sz),
+        br: bright,
+        wr: 0.96 + rand() * 0.08,
+        cb: 0.95 + rand() * 0.1,
+      });
+    };
+    const spotFree = (x, z, r) => {
+      for (let i = 0; i < spots.length; i++) {
+        const o = spots[i];
+        const dx = o.x - x;
+        const dz = o.z - z;
+        const min = (o.r + r) * 0.82;
+        if (dx * dx + dz * dz < min * min) return false;
+      }
+      return true;
+    };
+    const clearOfCorridor = (x, z, radius, minCenter = 22) => {
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+      if (Math.abs(x - centerX(z)) < radius + minCenter) return false;
+      if (lake) {
+        const dx = x - lake.x, dz = z - lake.z;
+        if (dx * dx + dz * dz < (lake.radius + radius + 6) ** 2) return false;
+      }
+      if (lm && (lm.r > 0 || lm.x !== 0 || lm.z !== 0)) {
+        const dx = x - lm.x, dz = z - lm.z;
+        const lr = Math.max(30, (lm.r || 0) + 8) + radius;
+        if (dx * dx + dz * dz < lr * lr) return false;
+      }
+      for (let i = 0; i < ringList.length; i++) {
+        const r = ringList[i];
+        const dx = x - r.x, dz = z - r.z;
+        const rr = (r.r || 13) + radius + 10;
+        if (dx * dx + dz * dz < rr * rr) return false;
+      }
+      for (let i = 0; i < obstacleList.length; i++) {
+        const o = obstacleList[i];
+        const dx = x - o.x, dz = z - o.z;
+        const rr = (o.r || 0) + radius + 8;
+        if (dx * dx + dz * dz < rr * rr) return false;
+      }
+      return true;
+    };
+
+    const up = new THREE.Vector3(0, 1, 0);
+    const nrm = new THREE.Vector3();
+    const qTmp = new THREE.Quaternion();
+    const qYaw = new THREE.Quaternion();
+    const localToWorld = (x, z, yaw, lx, lz) => {
+      const cs = Math.cos(yaw), sn = Math.sin(yaw);
+      return [x + lx * cs + lz * sn, z - lx * sn + lz * cs];
+    };
+    const footMin = (x, z, yaw, hx, hz, scale, steps = 2) => {
+      let lo = Infinity;
+      for (let iz = -steps; iz <= steps; iz++) {
+        for (let ix = -steps; ix <= steps; ix++) {
+          const ax = (ix / steps) * 0.82 * hx * scale;
+          const az = (iz / steps) * 0.82 * hz * scale;
+          const [wx, wz] = localToWorld(x, z, yaw, ax, az);
+          const h = heightAt(wx, wz);
+          if (h < lo) lo = h;
+        }
+      }
+      return lo;
+    };
+    const slopeQuat = (x, z, yaw, tiltLerp = 0.5) => {
+      const e = 6;
+      const hx = heightAt(x + e, z) - heightAt(x - e, z);
+      const hz = heightAt(x, z + e) - heightAt(x, z - e);
+      nrm.set(-hx, 2 * e, -hz).normalize();
+      nrm.lerp(up, tiltLerp).normalize();
+      qTmp.setFromUnitVectors(up, nrm);
+      qYaw.setFromAxisAngle(up, yaw);
+      qTmp.multiply(qYaw);
+      return qTmp;
+    };
+
+    // ---- 1. scanned cliff bands pressed into steep valley walls ---------
+    // The sheet relief rises at ~42.6° local slope; pitch it about local X to
+    // match the terrain gradient along the uphill (+Z) so the single-sided
+    // face lies against steep walls instead of burying its top or floating.
+    const faceSpecs = CC0_ROCK_FACES[mapId] || CC0_ROCK_FACES[0];
+    const X_AXIS = new THREE.Vector3(1, 0, 0);
+    const SHEET_SLOPE = 0.92;
+    const sheetPitch = new THREE.Quaternion();
+    const tmpV = new THREE.Vector3();
+    const faceGroundMin = (x, z, q, hx, hz, scale) => {
+      let lo = Infinity;
+      for (let iz = 0; iz <= 4; iz++) {
+        for (let ix = -2; ix <= 2; ix++) {
+          const lx = (ix / 2) * 0.96 * hx * scale;
+          const lz = (-1 + (iz / 4) * 2) * 1.02 * hz * scale;
+          tmpV.set(lx, 0, lz).applyQuaternion(q);
+          const h = heightAt(x + tmpV.x, z + tmpV.z);
+          if (h < lo) lo = h;
+        }
+      }
+      return lo;
+    };
+    let facesPlaced = 0;
+    for (const spec of faceSpecs) {
+      const [zBase, sideBase, offBase, scale, modelIdx] = spec;
+      const model = modelIdx === 0 ? "rock_face_01" : "rock_face_02";
+      const dims = dimsOf(model);
+      const footR = Math.max(dims.hx, dims.hz) * scale;
+      let placed = null;
+      const zShifts = [0, -24, 24, -52, 52];
+      const offShifts = [0, -6, 6, -13, 13, -21, 21, -30, 30];
+      const sides = [sideBase, -sideBase];
+      for (const side of sides) {
+        for (const zs of zShifts) {
+          if (placed) break;
+          const z = zBase + zs;
+          for (const os of offShifts) {
+            const off = offBase + os;
+            if (off < 20) continue;
+            const x = centerX(z) + side * off;
+            const e = 7;
+            const gx = (heightAt(x + e, z) - heightAt(x - e, z)) / (2 * e);
+            const gz = (heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e);
+            const slope = Math.hypot(gx, gz);
+            if (slope < 0.22 || slope > 2.3) continue;
+            // Detailed relief is local -Z: aim it at the corridor and slightly
+            // upstream so the face reads from the chase camera; +Z beds into hill.
+            const dirx = -side;
+            const dirz = 0.18 + (rand() - 0.5) * 0.12;
+            const dl = Math.hypot(dirx, dirz);
+            const yaw = Math.atan2(-dirx / dl, -dirz / dl) + (rand() - 0.5) * 0.14;
+            const upx = Math.sin(yaw), upz = Math.cos(yaw);
+            const uphill = gx * upx + gz * upz; // terrain rise per metre along local +Z
+            if (uphill < 0.22 || uphill > 2.4) continue;
+            if (!clearOfCorridor(x, z, footR, 18)) continue;
+            if (!spotFree(x, z, footR * 0.7)) continue;
+            const pitch = THREE.MathUtils.clamp(
+              -(Math.atan(uphill) - Math.atan(SHEET_SLOPE)),
+              -0.56,
+              0.3,
+            );
+            sheetPitch.setFromAxisAngle(X_AXIS, pitch);
+            const q = new THREE.Quaternion().setFromAxisAngle(up, yaw).multiply(sheetPitch);
+            const minH = faceGroundMin(x, z, q, dims.hx, dims.hz, scale);
+            // Front-bottom local corner (local -Z) is the sheet's lowest edge;
+            // anchor it just under the lowest ground across the rotated footprint.
+            const bottomLocalY = -0.1 * Math.cos(pitch) + dims.hz * Math.sin(pitch);
+            const baseY = minH - bottomLocalY * scale - 0.16 * scale;
+            // Reject if the uphill ground still swallows most of the sheet top.
+            tmpV.set(0, dims.maxY, dims.hz * 0.82).applyQuaternion(q);
+            const backH = heightAt(x + tmpV.x, z + tmpV.z);
+            const topWorldY = baseY + tmpV.y * scale;
+            if (backH > topWorldY + 0.35 * scale) continue;
+            addItem(model, x, baseY, z, q, scale, scale, scale, 0.95 + rand() * 0.1);
+            spots.push({ x, z, r: footR });
+            this.#addContactShadow(x, z, footR * 1.15, minH);
+            placed = { x, z };
+            facesPlaced++;
+            break;
+          }
+        }
+        if (placed) break;
+      }
+    }
+
+    // ---- 2. lamps + fire pits at road / camp clearings ------------------
+    const placeUpright = (model, x0, z0, opts = {}) => {
+      const dims = dimsOf(model);
+      const scale = opts.scale ?? 1.1;
+      const footR = Math.max(dims.hx, dims.hz) * scale + 0.35;
+      const cx = centerX(z0);
+      const sideDir = Math.sign(x0 - cx) || 1;
+      const yaw = (opts.yaw !== undefined ? opts.yaw : TANGENT(z0)) + (opts.yawOff || 0);
+      for (let k = 0; k < 7; k++) {
+        const x = x0 + sideDir * k * 3.2;
+        if (!clearOfCorridor(x, z0, footR, opts.minCenter ?? 22)) continue;
+        if (!spotFree(x, z0, footR * 1.2)) continue;
+        const minH = footMin(x, z0, yaw, dims.hx, dims.hz, scale, 1);
+        const y = minH - (opts.embed ?? 0.11) * scale;
+        const q = new THREE.Quaternion().setFromAxisAngle(up, yaw);
+        // Upright props keep their exact uniform scale; slight brightness variance.
+        addItem(model, x, y, z0, q, scale, scale, scale, 0.97 + rand() * 0.06);
+        spots.push({ x, z: z0, r: footR });
+        this.#addContactShadow(x, z0, Math.max(1.4, footR * 1.9), minH);
+        return { x, z: z0 };
+      }
+      return null;
+    };
+
+    const propPlan = CC0_PROP_PLAN[mapId] || CC0_PROP_PLAN[0];
+    const placedFirepits = [];
+    const propX = (lp, z) => {
+      if (lp.roadSide !== undefined) {
+        const riverX = this.#cityRiverX(z);
+        const shift = riverX - centerX(z);
+        // Prefer the outer riverside kerb so the lamp line stays outside the
+        // ring corridor even when the river bends across the centreline.
+        const outer = shift >= 0 ? 1 : -1;
+        const side = lp.roadSide === outer ? lp.roadSide : outer;
+        return riverX + side * 49.5;
+      }
+      return centerX(z) + (lp.off || 0);
+    };
+    const placePropRobust = (model, lp, opts) => {
+      let p = placeUpright(model, propX(lp, lp.z), lp.z, opts);
+      if (!p) {
+        for (const dz of [26, -26, 52, -52, 84, -84]) {
+          const z = lp.z + dz;
+          p = placeUpright(model, propX(lp, z), z, opts);
+          if (p) break;
+        }
+      }
+      return p;
+    };
+    for (const fp of propPlan.firepits || []) {
+      const p = placePropRobust("stone_fire_pit", fp, { scale: fp.scale || 1.4, yawOff: fp.yawOff || 0 });
+      if (p) placedFirepits.push(p);
+    }
+    for (const lp of propPlan.lamps || []) {
+      placePropRobust("street_lamp_01", lp, { scale: lp.scale || 1.1, yawOff: lp.yawOff || 0 });
+    }
+
+    // ---- 3. boulders / scree along flanks + forest floor ----------------
+    const boulderPlan = CC0_BOULDER_PLAN[mapId] || CC0_BOULDER_PLAN[0];
+    for (const [model, target] of Object.entries(boulderPlan)) {
+      if (!target) continue;
+      const params = CC0_BOULDER_PARAMS[model];
+      const dims = dimsOf(model);
+      let placed = 0;
+      let guard = 0;
+      const maxGuard = target * 90;
+      while (placed < target && guard < maxGuard) {
+        guard++;
+        let z;
+        if (rand() < 0.32) z = 160 - rand() * 1200;
+        else z = zoneMaxZ - rand() * zoneSpan;
+        const side = rand() < 0.5 ? -1 : 1;
+        const off = 30 + rand() * 150;
+        const x = centerX(z) + side * off;
+        const h = heightAt(x, z);
+        if (!(h < rockTop && h > -60)) continue;
+        const slope = slopeAt(x, z);
+        if (slope < params.minSlope || slope > params.maxSlope) continue;
+        const scale = params.minS + rand() * params.spanS;
+        const footR = Math.max(dims.hx, dims.hz) * scale * 1.08;
+        if (!clearOfCorridor(x, z, footR, 24)) continue;
+        if (!spotFree(x, z, footR * 0.9)) continue;
+        const yaw = rand() * Math.PI * 2;
+        const q = slopeQuat(x, z, yaw, params.tilt).clone();
+        const minH = footMin(x, z, yaw, dims.hx, dims.hz, scale, 2);
+        const y = minH - params.embed * scale;
+        const sv = scale * (params.sy[0] + rand() * (params.sy[1] - params.sy[0]));
+        const sh = scale * (params.sxz[0] + rand() * (params.sxz[1] - params.sxz[0]));
+        addItem(model, x, y, z, q, sh, sv, sh, 0.88 + rand() * 0.22);
+        spots.push({ x, z, r: footR * 0.9 });
+        this.#addContactShadow(x, z, Math.max(2.4, footR * 1.25), minH);
+        placed++;
+      }
+    }
+
+    // ---- 4. stumps + fallen branches near the treeline / outer fringes --
+    const forestPlan = CC0_FOREST_PLAN[mapId] || CC0_FOREST_PLAN[0];
+    let stumpsLeft = forestPlan.stumps;
+    let branchesLeft = forestPlan.branches;
+    const placeForestPiece = (model, x, z, opts = {}) => {
+      const dims = dimsOf(model);
+      const scale = opts.scale ?? 1.1 + rand() * 0.7;
+      const footR = Math.max(dims.hx, dims.hz) * scale * 1.05;
+      if (!clearOfCorridor(x, z, footR, 24)) return null;
+      if (!spotFree(x, z, footR * 0.95)) return null;
+      const yaw = rand() * Math.PI * 2;
+      // Gentle tilt so branch piles follow the ground instead of one end lifting.
+      const q = opts.upright
+        ? new THREE.Quaternion().setFromAxisAngle(up, yaw)
+        : slopeQuat(x, z, yaw, 0.45).clone();
+      const minH = footMin(x, z, yaw, dims.hx, dims.hz, scale, 2);
+      const y = minH - (opts.embed ?? 0.14) * scale;
+      addItem(model, x, y, z, q, scale, scale, scale, 0.9 + rand() * 0.16);
+      spots.push({ x, z, r: footR * 0.95 });
+      if (opts.shadow !== false) this.#addContactShadow(x, z, Math.max(1.6, footR * 1.35), minH);
+      return { x, z };
+    };
+    if (forestPlan.cluster && placedFirepits.length) {
+      const camp = placedFirepits[0];
+      const tries = [
+        ["tree_stump_01", 4.2, 1.4, { upright: true, scale: 1.35 }],
+        ["dry_branches_medium_01", 1.8, 5.2, { scale: 1.35 }],
+        ["dry_branches_medium_01", 6.4, -2.2, { scale: 1.2 }],
+      ];
+      for (const [model, dx, dz, opts] of tries) {
+        const isStump = model === "tree_stump_01";
+        if (isStump && stumpsLeft <= 0) continue;
+        if (!isStump && branchesLeft <= 0) continue;
+        const p = placeForestPiece(model, camp.x + dx, camp.z + dz, opts);
+        if (p) {
+          if (isStump) stumpsLeft--;
+          else branchesLeft--;
+        }
+      }
+    }
+    const treeline = this.treeline;
+    const scatterForest = (model, target, isStump) => {
+      const dims = dimsOf(model);
+      let placed = 0;
+      let guard = 0;
+      const maxGuard = Math.max(40, target * 160);
+      while (placed < target && guard < maxGuard) {
+        guard++;
+        const z = zoneMaxZ - rand() * zoneSpan;
+        const side = rand() < 0.5 ? -1 : 1;
+        const off = mapId === 5 ? 130 + rand() * 130 : 128 + rand() * 330;
+        const x = centerX(z) + side * off;
+        const h = heightAt(x, z);
+        // Forest-floor detail sits around the treeline band (or low outer
+        // fringes on Glassfall, whose treeline is the valley floor).
+        if (mapId === 5) {
+          if (!(h > -80 && h < this.snowline - 60)) continue;
+        } else {
+          const strict = guard < maxGuard * 0.65;
+          if (h < -80) continue;
+          if (strict) {
+            if (h < treeline - 480 || h > treeline + 70) continue;
+          } else if (h > treeline + 90) continue;
+        }
+        const slope = slopeAt(x, z);
+        if (slope < 0.04 || slope > 0.85) continue;
+        const scale = isStump ? 1.05 + rand() * 0.75 : 1.05 + rand() * 0.7;
+        const footR = Math.max(dims.hx, dims.hz) * scale * 1.05;
+        if (!clearOfCorridor(x, z, footR, 24)) continue;
+        if (!spotFree(x, z, footR * 0.95)) continue;
+        if (placeForestPiece(model, x, z, { scale, upright: isStump, embed: isStump ? 0.12 : 0.17 })) placed++;
+      }
+    };
+    if (stumpsLeft > 0) scatterForest("tree_stump_01", stumpsLeft, true);
+    if (branchesLeft > 0) scatterForest("dry_branches_medium_01", branchesLeft, false);
+
+    // ---- 5. build one InstancedMesh per (model, material slot) ----------
+    const m4 = new THREE.Matrix4();
+    const color = new THREE.Color();
+    for (const [model, entry] of byModel) {
+      const items = entry.items;
+      if (!items.length) continue;
+      const geo = createCC0Geometry(model);
+      const group = groups[entry.category] || groups.props;
+      for (const part of geo.parts) {
+        geometries.add(part.geometry);
+        const mat = materialFor(part.material, model);
+        const mesh = new THREE.InstancedMesh(part.geometry, mat, items.length);
+        mesh.name = `cc0-${entry.category}:${model}:${part.material}`;
+        mesh.userData = {
+          asset: "cc0",
+          modelName: model,
+          slot: part.material,
+          category: entry.category,
+          tris: part.tris,
+        };
+        mesh.frustumCulled = false;
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          m4.compose(it.p, it.q, it.s);
+          mesh.setMatrixAt(i, m4);
+          color.setRGB(it.br * it.wr, it.br, it.br * it.cb);
+          mesh.setColorAt(i, color);
+        }
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        group.add(mesh);
+        meshes.push(mesh);
+      }
+    }
+
+    // ---- 6. emissive pulses for lantern + ember slots -------------------
+    for (const slot of ["lantern", "warning"]) {
+      const mat = materials[slot];
+      if (!mat || !mat.emissive) continue;
+      const isLantern = slot === "lantern";
+      pulses.push({
+        mat,
+        base: mat.emissiveIntensity,
+        amp: isLantern ? 0.35 : 0.2,
+        speed: isLantern ? 1.8 : 2.4,
+        phase: (isLantern ? 0.4 : 1.1) + mapId * 0.27,
+      });
+    }
+
+    this._cc0 = {
+      mapId,
+      groups,
+      materials: Object.values(materials),
+      geometries: [...geometries],
+      meshes,
+      pulses,
+      counts: { rockFaces: facesPlaced, models: byModel.size },
+    };
   }
 
   #buildRocks() {
@@ -6403,6 +7283,13 @@ export class World {
       this.finishGate.gem.position.y = this.finishGate.y + 22 + Math.sin(t * 1.6) * 2.4;
     }
     if (this._biome) this._biome.update(t);
+    if (this._cc0?.pulses?.length) {
+      const pulses = this._cc0.pulses;
+      for (let i = 0; i < pulses.length; i++) {
+        const p = pulses[i];
+        p.mat.emissiveIntensity = p.base + p.amp * (0.5 + 0.5 * Math.sin(t * p.speed + p.phase));
+      }
+    }
   }
 
   // Sync every Blood entity from the live snapshot. Called once per rendered
