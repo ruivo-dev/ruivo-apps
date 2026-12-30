@@ -264,24 +264,32 @@ export class EmberAudio {
     switch (name) {
       case 'ui': this._tone('triangle', 660, 880, 0.07, 0.08); break;
       case 'slash1':
-        this._noise(0.15, 0.2, 'bandpass', 2200 + r * 400, 900, 1.4);
-        this._tone('sine', 190, 90, 0.1, 0.1); break;
+        // whoosh swells into the contact at 0.16 s, not at button-down
+        this._noise(0.18, 0.24, 'bandpass', 2400 + r * 400, 700, 1.3, 0.085, 0.06);
+        this._tone('sine', 165, 72, 0.13, 0.12, 0.1, 0.02); break;
       case 'slash2':
-        this._noise(0.17, 0.22, 'bandpass', 1500 + r * 400, 2600, 1.3);
-        this._tone('triangle', 240, 130, 0.1, 0.08); break;
+        this._noise(0.19, 0.25, 'bandpass', 1400 + r * 400, 2600, 1.2, 0.095, 0.06);
+        this._tone('triangle', 220, 110, 0.13, 0.1, 0.11, 0.02); break;
       case 'cleave':
-        this._noise(0.32, 0.34, 'lowpass', 900, 2400, 1.2);
-        this._noise(0.2, 0.18, 'bandpass', 3200, 1000, 1.6, 0.04);
-        this._tone('sawtooth', 120, 48, 0.3, 0.16);
-        this._tone('sine', 620, 380, 0.2, 0.05, 0.02); break;
+        // heavy lift, then a deep sweeping whoosh that lands on the slam at 0.34 s
+        this._noise(0.26, 0.09, 'lowpass', 140, 280, 1.0, 0, 0.16);
+        this._noise(0.36, 0.4, 'lowpass', 780, 1800, 1.2, 0.13, 0.15);
+        this._noise(0.22, 0.2, 'bandpass', 3000, 900, 1.6, 0.19, 0.1);
+        this._tone('sawtooth', 108, 44, 0.32, 0.18, 0.2, 0.08); break;
+      case 'cleaveSlam':
+        this._noise(0.34, 0.32, 'lowpass', 720, 110, 0.9, 0, 0.008);
+        this._tone('sine', 86, 32, 0.4, 0.36, 0, 0.006);
+        this._noise(0.14, 0.16, 'bandpass', 2300, 700, 1.3, 0.008, 0.004); break;
       case 'hit':
         if (!this._gate('hit', 28)) break;
-        this._noise(0.08, 0.22, 'bandpass', 1300 + r * 600, 500, 0.8);
-        this._tone('sine', 170 + r * 30, 62, 0.1, 0.2); break;
+        this._noise(0.1, 0.3, 'bandpass', 1500 + r * 600, 420, 0.8);
+        this._tone('sine', 150 + r * 24, 48, 0.15, 0.28);
+        this._tone('triangle', 520, 190, 0.06, 0.08); break;
       case 'heavyhit':
-        this._noise(0.16, 0.32, 'lowpass', 1500, 220, 0.7);
-        this._tone('sine', 120, 38, 0.22, 0.32);
-        this._tone('triangle', 420, 180, 0.12, 0.07, 0.02); break;
+        this._noise(0.24, 0.42, 'lowpass', 1700, 160, 0.7);
+        this._tone('sine', 104, 30, 0.3, 0.42);
+        this._tone('triangle', 360, 130, 0.16, 0.1, 0.015);
+        this._noise(0.09, 0.2, 'bandpass', 2800, 1200, 1.2, 0, 0.004); break;
       case 'burn':
         if (!this._gate('burn', 70)) break;
         this._noise(0.09, 0.06, 'highpass', 2400, 4200, 0.6); break;
@@ -355,6 +363,12 @@ export class EmberAudio {
       case 'pickup':
         this._tone('sine', 880, 880, 0.14, 0.09); this._tone('sine', 1318, 1318, 0.26, 0.085, 0.07);
         this._tone('triangle', 1760, 1760, 0.2, 0.04, 0.1); break;
+      case 'pickupAsh':
+        this._tone('sine', 392, 523, 0.16, 0.1); this._tone('triangle', 784, 784, 0.24, 0.06, 0.05);
+        this._noise(0.14, 0.08, 'bandpass', 1400, 2600, 1.2, 0.02); break;
+      case 'pickupShard':
+        this._tone('sine', 1318, 1760, 0.16, 0.09); this._tone('triangle', 2637, 2637, 0.22, 0.045, 0.04);
+        this._tone('sine', 987, 987, 0.1, 0.05, 0.0); break;
       case 'dashReady':
         this._tone('sine', 620, 930, 0.1, 0.03); break;
       case 'wave':

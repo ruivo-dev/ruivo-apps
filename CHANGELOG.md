@@ -3,6 +3,16 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Emberwake 0.7.0 — Heavy Steel, Wild Vows (2026-12-30)
+
+- **Heavy, impactful sword swings**: real wind-ups before contact (Sever 0.16 s, Rising backhand 0.17 s, Ruinous cleave 0.34 s), longer recoveries, a lunge that steps into the target instead of sliding past it, stronger knockback (2.6 / 2.9 / 6.2) and hit-stop on every landed blade hit (0.05 / 0.066 / 0.105 s). Rewritten key poses with held coils, fast snaps, deep overshoot and a ground-crouch hold; lighter camera shake on the draw and a heavy kick on contact; the cleave adds a 0.12 s slow-motion accent, flash star, stone chips, dust, double shock ring and a `cleaveSlam` thump; light hits get a flash star, ground chip ring and extra sparks; whooshes and hit sounds are delayed to peak on contact and carry more low end.
+- **Vowbrand elites**: 18% (+6% per Vow rank, cap 2 per chamber) of non-boss spawns carry one of three brands, shown as a dashed ring under the enemy and a sigil beside its HP bar — **Kindled** (leaves a 2.2 m burning patch for 3.5 s on death, +12 Pyre on kill), **Frostbound** (+25% HP; death burst chills nearby foes for 2 s), **Warded** (front 120° takes 45% of blade/fire/frost until shocked, frozen or flanked; "WARDED" floater, +16 Pyre on kill).
+- **Hexer hex well**: every second Hexer cast plants a 2.4 m well at your feet (wind-up ring telegraph, 4 s): inside, move speed −26% and dash recharge pauses; it collapses with the Hexer.
+- **Typed pickups**: ember (60%, +8 HP), ash (25%, +30 Pyre) and shard (15%, 10 s of +15% damage with a violet timer arc), each with its own glow, glyph, pickup burst and sound; bosses drop an ember plus one random pickup.
+- **Draft reroll**: one free reroll per run, then 15 Pyre; button + `R` in the draft footer; offers prefer distinct patrons.
+- **A fresh seed every run**: elites, drops, drafts and AI cadence differ run to run (`?seed=N` replays a specific run).
+- Core tests 25 → 30, QA 51 checks (Vowbrand/pickup/hazard coverage and the free reroll).
+
 ## Emberwake 0.6.1 — Quiet Threshold (2026-12-30)
 
 - **Calm main menu**: the first screen is now just the title, tagline, three record numbers, **ENTER THE COURT**, and two quiet doors — **SANCTUM** and **HOW TO PLAY** — plus the sound toggle. The live court fills the right side of the screen again instead of sitting under panels.

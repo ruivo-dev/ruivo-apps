@@ -61,9 +61,9 @@ const SWING_KEYS = [
    [0.31, pose({ torsoY: -1.32, torsoX: 0.3, armRx: -0.9, armRy: -0.9, armRz: 0.15, elbowRx: -0.15, swordX: -0.85, swordZ: -0.35, armLx: 0.72, armLz: -0.5, elbowLx: -0.32, leanX: 0.24, bobY: -0.075, legLx: 0.55, legRx: -0.42, legLz: -0.13, legRz: 0.13, headY: 0.25 })],
    [1, pose({ torsoY: -1.62, torsoX: 0.18, armRx: -0.5, armRy: -1.15, armRz: 0.1, elbowRx: -0.3, swordX: -0.2, swordZ: -0.45, armLx: 0.45, armLz: -0.45, elbowLx: -0.3, leanX: 0.17, bobY: -0.02, legLx: 0.46, legRx: -0.36, legLz: -0.1, legRz: 0.1, headY: 0.2 })]],
 ];
-const SWING_TIMING = [[0.09, 0.38], [0.10, 0.40], [0.25, 0.76]];
+const SWING_TIMING = [[0.16, 0.50], [0.17, 0.52], [0.34, 0.92]];
 export const SWING_CONTACT = SWING_TIMING.map((t) => t[0]);
-const TRAIL_WINDOW = [[0.055, 0.265], [0.068, 0.285], [0.185, 0.53]];
+const TRAIL_WINDOW = [[0.10, 0.40], [0.11, 0.40], [0.25, 0.72]];
 
 // Authored heavy swings for the GLB hero (key poses in seconds from swing start).
 // Bone ops follow AUTH_SWING_AXES; every pose is relative to the rest/idle rig.
@@ -73,33 +73,38 @@ const AUTH_SWING_AXES = {
 };
 const AUTH_SWING_BONES = Object.keys(AUTH_SWING_AXES);
 const SWING_AUTH = [
-  // combo 0 — Sever: coil high over the right shoulder, snap a diagonal cut down across the body
+  // combo 0 — Sever (contact 0.16 s): coil high over the right shoulder and hang there,
+  // then whip a diagonal cut down across the body with a deep drop and a long overshoot
   [
     { t: 0.000, ease: 'io', yaw: -0.08, pitch: 0.02, roll: -0.01, bob: -0.03, fwd: -0.01, b: { spine: [-0.06, 0], chest: [-0.16, 0.01], 'upper_arm.R': [0.5, -0.12, 0.1], 'forearm.R': [-0.28], 'hand.R': [-0.18, 0], 'upper_arm.L': [-0.34, -0.16, 0], 'forearm.L': [-0.3], 'thigh.L': [-0.14], 'shin.L': [0.13], 'thigh.R': [0.12], 'shin.R': [0.1], head: [0.1, 0] } },
-    { t: 0.055, ease: 'in', yaw: -0.31, pitch: 0.0, roll: -0.05, bob: -0.11, fwd: -0.06, b: { spine: [-0.22, 0], chest: [-0.52, 0.02], 'upper_arm.R': [1.14, -0.27, 0.22], 'forearm.R': [-0.5], 'hand.R': [-0.45, 0], 'upper_arm.L': [-0.92, -0.38, 0], 'forearm.L': [-0.65], 'thigh.L': [-0.38], 'shin.L': [0.36], 'thigh.R': [0.32], 'shin.R': [0.28], head: [0.32, 0.04] } },
-    { t: 0.090, ease: 'out', yaw: 0.26, pitch: 0.08, roll: 0.05, bob: -0.13, fwd: 0.16, b: { spine: [0.24, 0.07], chest: [0.55, 0.03], 'upper_arm.R': [-1.25, 0.92, -0.1], 'forearm.R': [-0.12], 'hand.R': [-0.15, 0], 'upper_arm.L': [0.52, 0.32, 0.1], 'forearm.L': [-0.38], 'thigh.L': [-0.48], 'shin.L': [0.44], 'thigh.R': [0.4], 'shin.R': [0.32], head: [-0.42, -0.05] } },
-    { t: 0.165, ease: 'io', yaw: 0.4, pitch: 0.10, roll: 0.04, bob: -0.16, fwd: 0.2, b: { spine: [0.3, 0.09], chest: [0.64, 0.05], 'upper_arm.R': [-1.38, 1.2, -0.2], 'forearm.R': [-0.24], 'hand.R': [-0.1, 0], 'upper_arm.L': [0.66, 0.36, 0.12], 'forearm.L': [-0.42], 'thigh.L': [-0.52], 'shin.L': [0.48], 'thigh.R': [0.44], 'shin.R': [0.36], head: [-0.5, -0.03] } },
-    { t: 0.255, ease: 'io', yaw: 0.15, pitch: 0.05, roll: 0.02, bob: -0.05, fwd: 0.08, b: { spine: [0.08, 0.06], chest: [0.2, 0.02], 'upper_arm.R': [-0.55, 0.35, -0.05], 'forearm.R': [-0.16], 'hand.R': [-0.05, 0], 'upper_arm.L': [0.16, 0.1, 0], 'forearm.L': [-0.14], 'thigh.L': [-0.18], 'shin.L': [0.16], 'thigh.R': [0.1], 'shin.R': [0.08], head: [-0.04, 0] } },
-    { t: 0.380, ease: 'io', yaw: 0, pitch: 0, roll: 0, bob: 0, fwd: 0, b: {} },
+    { t: 0.090, ease: 'out', yaw: -0.40, pitch: 0.0, roll: -0.07, bob: -0.12, fwd: -0.08, b: { spine: [-0.24, -0.02], chest: [-0.58, -0.06], 'upper_arm.R': [1.28, -0.34, 0.24], 'forearm.R': [-0.62], 'hand.R': [-0.5, 0.1], 'upper_arm.L': [-1.0, -0.42, 0.05], 'forearm.L': [-0.72], 'thigh.L': [-0.42], 'shin.L': [0.4], 'thigh.R': [0.36], 'shin.R': [0.3], head: [0.34, 0.04] } },
+    { t: 0.128, ease: 'io', yaw: -0.44, pitch: -0.01, roll: -0.075, bob: -0.135, fwd: -0.1, b: { spine: [-0.26, -0.025], chest: [-0.62, -0.07], 'upper_arm.R': [1.34, -0.36, 0.26], 'forearm.R': [-0.64], 'hand.R': [-0.53, 0.1], 'upper_arm.L': [-1.04, -0.44, 0.05], 'forearm.L': [-0.74], 'thigh.L': [-0.44], 'shin.L': [0.42], 'thigh.R': [0.38], 'shin.R': [0.32], head: [0.36, 0.04] } },
+    { t: 0.160, ease: 'out', yaw: 0.30, pitch: 0.10, roll: 0.06, bob: -0.17, fwd: 0.20, b: { spine: [0.28, 0.06], chest: [0.62, 0.04], 'upper_arm.R': [-1.32, 0.95, -0.12], 'forearm.R': [-0.1], 'hand.R': [-0.12, 0], 'upper_arm.L': [0.56, 0.34, 0.12], 'forearm.L': [-0.4], 'thigh.L': [-0.52], 'shin.L': [0.48], 'thigh.R': [0.44], 'shin.R': [0.36], head: [-0.46, -0.06] } },
+    { t: 0.235, ease: 'io', yaw: 0.45, pitch: 0.13, roll: 0.05, bob: -0.2, fwd: 0.27, b: { spine: [0.34, 0.08], chest: [0.72, 0.06], 'upper_arm.R': [-1.46, 1.26, -0.22], 'forearm.R': [-0.28], 'hand.R': [-0.08, 0], 'upper_arm.L': [0.7, 0.38, 0.14], 'forearm.L': [-0.44], 'thigh.L': [-0.56], 'shin.L': [0.52], 'thigh.R': [0.48], 'shin.R': [0.4], head: [-0.54, -0.03] } },
+    { t: 0.355, ease: 'io', yaw: 0.16, pitch: 0.05, roll: 0.02, bob: -0.06, fwd: 0.08, b: { spine: [0.1, 0.05], chest: [0.24, 0.02], 'upper_arm.R': [-0.58, 0.36, -0.06], 'forearm.R': [-0.16], 'hand.R': [-0.05, 0], 'upper_arm.L': [0.18, 0.1, 0], 'forearm.L': [-0.14], 'thigh.L': [-0.2], 'shin.L': [0.18], 'thigh.R': [0.12], 'shin.R': [0.1], head: [-0.06, 0] } },
+    { t: 0.500, ease: 'io', yaw: 0, pitch: 0, roll: 0, bob: 0, fwd: 0, b: {} },
   ],
-  // combo 1 — Rising backhand: blade low across the left, then a rising cut opening to the right
+  // combo 1 — Rising backhand (contact 0.17 s): wind low across the left, then tear upward and open right
   [
     { t: 0.000, ease: 'io', yaw: 0.1, pitch: 0.05, roll: 0.01, bob: -0.04, fwd: -0.01, b: { spine: [0.07, 0.02], chest: [0.18, 0.04], 'upper_arm.R': [-0.25, 0.3, -0.08], 'forearm.R': [-0.2], 'hand.R': [0, 0.2], 'upper_arm.L': [0.1, -0.1, 0], 'forearm.L': [-0.2], 'thigh.L': [-0.14], 'shin.L': [0.14], 'thigh.R': [0.12], 'shin.R': [0.1], head: [-0.1, 0] } },
-    { t: 0.070, ease: 'in', yaw: 0.3, pitch: 0.06, roll: 0.04, bob: -0.11, fwd: 0.04, b: { spine: [0.22, 0.06], chest: [0.55, 0.06], 'upper_arm.R': [-0.55, 0.78, -0.2], 'forearm.R': [-0.32], 'hand.R': [0, 0.5], 'upper_arm.L': [0.25, -0.3, 0], 'forearm.L': [-0.5], 'thigh.L': [-0.34], 'shin.L': [0.32], 'thigh.R': [0.28], 'shin.R': [0.26], head: [-0.28, 0] } },
-    { t: 0.100, ease: 'out', yaw: -0.24, pitch: 0.0, roll: -0.05, bob: -0.06, fwd: 0.15, b: { spine: [-0.22, 0], chest: [-0.48, -0.02], 'upper_arm.R': [-1.3, 0.2, 0.25], 'forearm.R': [-0.06], 'hand.R': [0.85, 0], 'upper_arm.L': [-0.35, -0.3, 0], 'forearm.L': [-0.45], 'thigh.L': [-0.42], 'shin.L': [0.2], 'thigh.R': [0.26], 'shin.R': [0.15], head: [0.42, 0] } },
-    { t: 0.185, ease: 'io', yaw: -0.38, pitch: -0.06, roll: -0.06, bob: 0.03, fwd: 0.19, b: { spine: [-0.26, 0], chest: [-0.58, -0.08], 'upper_arm.R': [-1.55, -0.15, 0.4], 'forearm.R': [-0.2], 'hand.R': [1.0, 0], 'upper_arm.L': [-0.55, -0.28, 0], 'forearm.L': [-0.5], 'thigh.L': [-0.36], 'shin.L': [0.12], 'thigh.R': [0.3], 'shin.R': [0.2], head: [0.5, 0] } },
-    { t: 0.285, ease: 'io', yaw: -0.14, pitch: -0.02, roll: -0.02, bob: -0.02, fwd: 0.06, b: { spine: [-0.08, 0], chest: [-0.2, -0.02], 'upper_arm.R': [-0.6, 0, 0.1], 'forearm.R': [-0.1], 'hand.R': [0.32, 0], 'upper_arm.L': [-0.12, -0.1, 0], 'forearm.L': [-0.15], 'thigh.L': [-0.14], 'shin.L': [0.1], 'thigh.R': [0.1], 'shin.R': [0.06], head: [0.05, 0] } },
-    { t: 0.400, ease: 'io', yaw: 0, pitch: 0, roll: 0, bob: 0, fwd: 0, b: {} },
+    { t: 0.095, ease: 'out', yaw: 0.38, pitch: 0.07, roll: 0.05, bob: -0.13, fwd: 0.02, b: { spine: [0.26, 0.07], chest: [0.62, 0.08], 'upper_arm.R': [-0.62, 0.88, -0.24], 'forearm.R': [-0.38], 'hand.R': [0, 0.55], 'upper_arm.L': [0.3, -0.34, 0], 'forearm.L': [-0.56], 'thigh.L': [-0.38], 'shin.L': [0.36], 'thigh.R': [0.32], 'shin.R': [0.3], head: [-0.32, 0] } },
+    { t: 0.135, ease: 'io', yaw: 0.42, pitch: 0.06, roll: 0.055, bob: -0.145, fwd: 0.0, b: { spine: [0.28, 0.075], chest: [0.66, 0.08], 'upper_arm.R': [-0.66, 0.92, -0.26], 'forearm.R': [-0.4], 'hand.R': [0, 0.58], 'upper_arm.L': [0.32, -0.36, 0], 'forearm.L': [-0.58], 'thigh.L': [-0.4], 'shin.L': [0.38], 'thigh.R': [0.34], 'shin.R': [0.32], head: [-0.34, 0] } },
+    { t: 0.170, ease: 'out', yaw: -0.28, pitch: 0.0, roll: -0.06, bob: -0.04, fwd: 0.18, b: { spine: [-0.24, -0.02], chest: [-0.52, -0.04], 'upper_arm.R': [-1.36, 0.22, 0.26], 'forearm.R': [-0.05], 'hand.R': [0.9, 0], 'upper_arm.L': [-0.38, -0.32, 0], 'forearm.L': [-0.46], 'thigh.L': [-0.44], 'shin.L': [0.2], 'thigh.R': [0.28], 'shin.R': [0.15], head: [0.46, 0] } },
+    { t: 0.265, ease: 'io', yaw: -0.48, pitch: -0.08, roll: -0.07, bob: 0.05, fwd: 0.25, b: { spine: [-0.3, 0], chest: [-0.66, -0.1], 'upper_arm.R': [-1.62, -0.18, 0.42], 'forearm.R': [-0.22], 'hand.R': [1.05, 0], 'upper_arm.L': [-0.58, -0.3, 0], 'forearm.L': [-0.52], 'thigh.L': [-0.36], 'shin.L': [0.1], 'thigh.R': [0.32], 'shin.R': [0.22], head: [0.54, 0] } },
+    { t: 0.395, ease: 'io', yaw: -0.16, pitch: -0.02, roll: -0.02, bob: -0.02, fwd: 0.07, b: { spine: [-0.09, 0], chest: [-0.22, -0.02], 'upper_arm.R': [-0.62, 0, 0.1], 'forearm.R': [-0.1], 'hand.R': [0.34, 0], 'upper_arm.L': [-0.13, -0.1, 0], 'forearm.L': [-0.16], 'thigh.L': [-0.15], 'shin.L': [0.11], 'thigh.R': [0.11], 'shin.R': [0.07], head: [0.06, 0] } },
+    { t: 0.520, ease: 'io', yaw: 0, pitch: 0, roll: 0, bob: 0, fwd: 0, b: {} },
   ],
-  // combo 2 — Ruinous cleave: long arching overhead wind-up, then a full-body slam into the ground
+  // combo 2 — Ruinous cleave (contact 0.34 s): a long overhead arch that hangs at the top,
+  // then a full-body slam with a held ground crouch before the slow heavy rise
   [
     { t: 0.000, ease: 'io', yaw: -0.04, pitch: -0.03, roll: 0, bob: 0.01, fwd: -0.02, b: { spine: [0, -0.04], chest: [-0.05, -0.07], 'upper_arm.R': [0.72, -0.1, 0.05], 'forearm.R': [-0.3], 'hand.R': [-0.12, 0], 'upper_arm.L': [0.55, -0.25, 0], 'forearm.L': [-0.35], 'thigh.L': [-0.12], 'shin.L': [0.1], 'thigh.R': [0.14], 'shin.R': [0.12] } },
-    { t: 0.190, ease: 'in', yaw: -0.1, pitch: -0.1, roll: 0, bob: 0.05, fwd: -0.08, b: { spine: [0, -0.15], chest: [-0.15, -0.26], 'upper_arm.R': [1.85, -0.25, 0.1], 'forearm.R': [-0.5], 'hand.R': [-0.3, 0], 'upper_arm.L': [1.55, -0.42, -0.1], 'forearm.L': [-0.62], 'thigh.L': [-0.26], 'shin.L': [0.22], 'thigh.R': [0.3], 'shin.R': [0.26] } },
-    { t: 0.250, ease: 'out', yaw: 0.03, pitch: 0.12, roll: 0, bob: -0.14, fwd: 0.24, b: { spine: [0, 0.08], chest: [0.12, 0.08], 'upper_arm.R': [-1.15, 0.62, -0.15], 'forearm.R': [-0.08], 'hand.R': [-0.2, 0], 'upper_arm.L': [-1.05, 0.5, 0.2], 'forearm.L': [-0.55], 'thigh.L': [-0.6], 'shin.L': [0.56], 'thigh.R': [0.44], 'shin.R': [0.38], head: [0, -0.3] } },
-    { t: 0.350, ease: 'io', yaw: 0.05, pitch: 0.14, roll: 0, bob: -0.17, fwd: 0.28, b: { spine: [0, 0.11], chest: [0.16, 0.1], 'upper_arm.R': [-1.3, 0.78, -0.2], 'forearm.R': [-0.15], 'hand.R': [-0.25, 0], 'upper_arm.L': [-1.15, 0.55, 0.25], 'forearm.L': [-0.6], 'thigh.L': [-0.66], 'shin.L': [0.64], 'thigh.R': [0.5], 'shin.R': [0.42], head: [0, -0.34] } },
-    { t: 0.470, ease: 'io', yaw: 0.04, pitch: 0.13, roll: 0, bob: -0.18, fwd: 0.25, b: { spine: [0, 0.11], chest: [0.15, 0.1], 'upper_arm.R': [-1.34, 0.82, -0.2], 'forearm.R': [-0.18], 'hand.R': [-0.26, 0], 'upper_arm.L': [-1.15, 0.55, 0.25], 'forearm.L': [-0.6], 'thigh.L': [-0.68], 'shin.L': [0.66], 'thigh.R': [0.52], 'shin.R': [0.44], head: [0, -0.3] } },
-    { t: 0.620, ease: 'io', yaw: 0.02, pitch: 0.07, roll: 0, bob: -0.08, fwd: 0.1, b: { spine: [0, 0.05], chest: [0.05, 0.06], 'upper_arm.R': [-0.65, 0.3, -0.08], 'forearm.R': [-0.2], 'hand.R': [-0.1, 0], 'upper_arm.L': [-0.45, 0.18, 0.1], 'forearm.L': [-0.35], 'thigh.L': [-0.28], 'shin.L': [0.26], 'thigh.R': [0.2], 'shin.R': [0.16], head: [0, -0.04] } },
-    { t: 0.760, ease: 'io', yaw: 0, pitch: 0, roll: 0, bob: 0, fwd: 0, b: {} },
+    { t: 0.215, ease: 'out', yaw: -0.14, pitch: -0.12, roll: 0, bob: 0.07, fwd: -0.1, b: { spine: [0, -0.18], chest: [-0.18, -0.32], 'upper_arm.R': [2.02, -0.28, 0.12], 'forearm.R': [-0.55], 'hand.R': [-0.36, 0], 'upper_arm.L': [1.7, -0.46, -0.12], 'forearm.L': [-0.68], 'thigh.L': [-0.3], 'shin.L': [0.24], 'thigh.R': [0.36], 'shin.R': [0.3], head: [0, -0.08] } },
+    { t: 0.285, ease: 'io', yaw: -0.16, pitch: -0.15, roll: 0, bob: 0.09, fwd: -0.12, b: { spine: [0, -0.2], chest: [-0.2, -0.36], 'upper_arm.R': [2.1, -0.3, 0.13], 'forearm.R': [-0.58], 'hand.R': [-0.4, 0], 'upper_arm.L': [1.76, -0.48, -0.13], 'forearm.L': [-0.7], 'thigh.L': [-0.32], 'shin.L': [0.26], 'thigh.R': [0.4], 'shin.R': [0.33], head: [0, -0.1] } },
+    { t: 0.340, ease: 'out', yaw: 0.03, pitch: 0.16, roll: 0, bob: -0.22, fwd: 0.28, b: { spine: [0, 0.11], chest: [0.14, 0.12], 'upper_arm.R': [-1.22, 0.66, -0.16], 'forearm.R': [-0.06], 'hand.R': [-0.22, 0], 'upper_arm.L': [-1.1, 0.52, 0.22], 'forearm.L': [-0.56], 'thigh.L': [-0.72], 'shin.L': [0.68], 'thigh.R': [0.54], 'shin.R': [0.46], head: [0, -0.34] } },
+    { t: 0.435, ease: 'io', yaw: 0.04, pitch: 0.19, roll: 0, bob: -0.26, fwd: 0.33, b: { spine: [0, 0.13], chest: [0.16, 0.14], 'upper_arm.R': [-1.36, 0.82, -0.2], 'forearm.R': [-0.16], 'hand.R': [-0.28, 0], 'upper_arm.L': [-1.2, 0.58, 0.26], 'forearm.L': [-0.6], 'thigh.L': [-0.76], 'shin.L': [0.72], 'thigh.R': [0.58], 'shin.R': [0.5], head: [0, -0.38] } },
+    { t: 0.660, ease: 'io', yaw: 0.03, pitch: 0.11, roll: 0, bob: -0.15, fwd: 0.18, b: { spine: [0, 0.07], chest: [0.08, 0.08], 'upper_arm.R': [-0.9, 0.44, -0.1], 'forearm.R': [-0.22], 'hand.R': [-0.14, 0], 'upper_arm.L': [-0.7, 0.28, 0.14], 'forearm.L': [-0.4], 'thigh.L': [-0.46], 'shin.L': [0.42], 'thigh.R': [0.34], 'shin.R': [0.28], head: [0, -0.16] } },
+    { t: 0.800, ease: 'io', yaw: 0.01, pitch: 0.035, roll: 0, bob: -0.04, fwd: 0.05, b: { spine: [0, 0.02], chest: [0.02, 0.03], 'upper_arm.R': [-0.3, 0.12, -0.03], 'forearm.R': [-0.12], 'hand.R': [-0.04, 0], 'upper_arm.L': [-0.2, 0.06, 0.04], 'forearm.L': [-0.18], 'thigh.L': [-0.14], 'shin.L': [0.12], 'thigh.R': [0.08], 'shin.R': [0.06], head: [0, 0] } },
+    { t: 0.920, ease: 'io', yaw: 0, pitch: 0, roll: 0, bob: 0, fwd: 0, b: {} },
   ],
 ];
 const _authSwing = { yaw: 0, pitch: 0, roll: 0, bob: 0, fwd: 0, b: {} };
@@ -312,7 +317,7 @@ void main(){
   push(base, tip, combo) { this.samples.push({ base: base.clone(), tip: tip.clone(), age: 0, combo }); if (this.samples.length > this.max) this.samples.shift(); }
   update(dt, combo, aspect = 0) {
     for (const s of this.samples) s.age += dt;
-    const lifeOf = (c) => c === 2 ? 0.30 : 0.21;
+    const lifeOf = (c) => c === 2 ? 0.36 : 0.24;
     while (this.samples.length && this.samples[0].age > lifeOf(this.samples[0].combo)) this.samples.shift();
     const n = this.samples.length;
     if (n < 2) { this.geo.setDrawRange(0, 0); this.mesh.visible = false; return; }

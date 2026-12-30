@@ -77,15 +77,19 @@ async function shot(name) {
 const BOT = () => {
   const E = window.__emberwake;
   const pillars = [[5.4, 2.2], [-5.4, -5.4], [2.2, -5.4], [-2.2, 5.4]];
-  const kos = { react: { 1: 0, 2: 0, 3: 0 }, bossKills: [], bossPhase: [], vowbreaks: 0, spawns: {}, kills: 0, drafts: 0, stories: 0 };
+  const kos = { react: { 1: 0, 2: 0, 3: 0 }, bossKills: [], bossPhase: [], vowbreaks: 0, spawns: {}, kills: 0, drafts: 0, stories: 0, brands: {}, brandDeaths: {}, pickupKinds: {}, hazards: {} };
   function record(evs) {
     for (const ev of evs) {
       if (ev.type === 21) { const k = Math.round(ev.a); kos.react[k] = (kos.react[k] || 0) + 1; }
       else if (ev.type === 2) { kos.kills++; if (ev.a >= 5) kos.bossKills.push(Math.round(ev.a)); }
       else if (ev.type === 23) kos.vowbreaks++;
       else if (ev.type === 24) kos.bossPhase.push(Math.round(ev.a));
-      else if (ev.type === 19) { const k = Math.round(ev.a); kos.spawns[k] = (kos.spawns[k] || 0) + 1; }
+      else if (ev.type === 19) { const k = Math.round(ev.a); kos.spawns[k] = (kos.spawns[k] || 0) + 1; const br = Math.round(ev.c); if (br > 0) kos.brands[br] = (kos.brands[br] || 0) + 1; }
+      else if (ev.type === 10) { const pk = Math.round(ev.c); kos.pickupKinds[pk] = (kos.pickupKinds[pk] || 0) + 1; }
+      else if (ev.type === 30) { const br = Math.round(ev.a); kos.brandDeaths[br] = (kos.brandDeaths[br] || 0) + 1; }
     }
+    const hs = E.snap.hazards;
+    if (hs) for (let k = 0; k < hs.length; k++) { const hk = hs[k].kind | 0; if (hk > 0) kos.hazards[hk] = (kos.hazards[hk] || 0) + 1; }
   }
   function los(ax, az, bx, bz, pad = 1.02) {
     const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz; if (l2 < 1e-5) return true;
@@ -243,7 +247,7 @@ const BOT = () => {
       if (!started && atk && ev.some((e) => e.type === 13 && Math.round(e.a) === 0)) started = true;
       else if (started) {
         let hit = false;
-        for (let j = 0; j < 5; j++) { step(kite({ fire: false, bolt: false, frost: false, dash: false, vow: false, attack: true })); if (E.events().some((e) => e.type === 1 && Math.round(e.b) === 0)) hit = true; }
+        for (let j = 0; j < 16; j++) { step(kite({ fire: false, bolt: false, frost: false, dash: false, vow: false, attack: true })); if (E.events().some((e) => e.type === 1 && Math.round(e.b) === 0)) hit = true; }
         return { ok: true, hit, k };
       }
       if (E.uiState !== 'play') break;
@@ -404,12 +408,21 @@ try {
 
   // ---------------- outer flow helpers: auto-draft, reach moments, capture screenshots
   const stateInfo = () => page.evaluate(() => ({ ui: __emberwake.uiState, mode: __emberwake.snap.mode, act: __emberwake.snap.act, chamber: __emberwake.snap.chamber, story: __emberwake.snap.story, hp: Math.round(__emberwake.snap.hp), boons: __emberwake.snap.boonCount, kos: JSON.parse(JSON.stringify(__bot.kos)) }));
+  let rerollCheck = null;
   async function chooseDraft(shotName) {
     const info = await page.evaluate(() => ({
       ui: __emberwake.uiState, cards: [...document.querySelectorAll('#draft-cards .boon-card')].map((b) => ({ pick: b.dataset.pick, name: b.querySelector('.boon-name')?.textContent, desc: b.querySelector('.boon-desc')?.textContent, patron: b.querySelector('.boon-patron')?.textContent, duo: b.classList.contains('duo'), flavor: b.querySelector('.boon-flavor')?.textContent || '', tags: b.querySelectorAll('.boon-tag').length, num: b.querySelectorAll('.boon-desc .boon-num').length, foot: b.querySelector('.boon-foot-text')?.textContent || '' })), owned: document.querySelectorAll('#draft-owned .boon-chip').length, hudHidden: getComputedStyle(document.getElementById('hud')).visibility === 'hidden',
       offers: __emberwake.snap.draft.slice(), kicker: document.getElementById('draft-kicker').textContent, hidden: document.getElementById('draft').classList.contains('is-hidden'), chamber: __emberwake.snap.chamber, act: __emberwake.snap.act,
     }));
-    if (shotName) { await page.waitForTimeout(780); await shot(shotName); }
+    if (shotName) {
+      // first draft of the run: the free reroll redraws the offers and the price tag flips to 15 Pyre
+      await page.waitForTimeout(420);
+      const before = await page.evaluate(() => ({ draft: __emberwake.snap.draft.slice(), rerolls: __emberwake.snap.rerolls, cost: document.getElementById('draft-reroll-cost')?.textContent, disabled: document.getElementById('draft-reroll')?.disabled }));
+      const after = await page.evaluate(() => { const E = __emberwake; const ok = E.rerollDraft(); return { ok, draft: E.snap.draft.slice(), rerolls: E.snap.rerolls, pyre: Math.round(E.snap.pyre), cost: document.getElementById('draft-reroll-cost')?.textContent, cards: document.querySelectorAll('#draft-cards .boon-card').length }; });
+      rerollCheck = { before, after };
+      await page.waitForTimeout(700);
+      await shot(shotName);
+    }
     await page.click('#draft-cards .boon-card[data-pick="0"]');
     await page.waitForTimeout(80);
     return info;
@@ -521,6 +534,10 @@ try {
   assert('six boon drafts were offered and claimed across the run', endWait.meta && endWait.boons.length === 6, JSON.stringify({ boons: endWait.boons }));
   const draftCardsOk = draftInfos.length === 6 && draftInfos.every((d) => d.ui === 'draft' && d.hidden === false && d.hudHidden && d.cards.length === 3 && d.cards.every((c) => c.name && c.desc && c.flavor && c.tags >= 2 && c.foot));
   assert('every draft screen shows three ornate boon cards with flavor, tags and carried boons', draftCardsOk && draftInfos[0].owned === 0 && draftInfos[5].owned >= 4, JSON.stringify({ drafts: draftInfos.length, owned: draftInfos.map((d) => d.owned), first: draftInfos[0] && draftInfos[0].cards.map((c) => c.name) }));
+  assert('the first draft rerolls for free, redraws the offers and then asks 15 Pyre', rerollCheck && rerollCheck.before.rerolls === 1 && rerollCheck.before.cost === 'FREE' && !rerollCheck.before.disabled && rerollCheck.before.draft.every((id) => id >= 0 && id < 99) && rerollCheck.after.ok && rerollCheck.after.rerolls === 0 && rerollCheck.after.cost === '15 PYRE' && rerollCheck.after.cards === 3 && rerollCheck.after.draft.join() !== rerollCheck.before.draft.join() && rerollCheck.after.draft.every((id) => id >= 0 && id < 99), JSON.stringify(rerollCheck));
+  const brandKinds = ['1', '2', '3'].filter((b) => endWait.kos.brands[b]);
+  const pickupKinds = ['0', '1', '2'].filter((k) => endWait.kos.pickupKinds[k]);
+  assert('Vowbrand elites, typed pickups and ground hazards all appeared during the run', brandKinds.length >= 2 && pickupKinds.length >= 2 && ((endWait.kos.hazards['1'] || 0) + (endWait.kos.hazards['2'] || 0)) > 0, JSON.stringify({ brands: endWait.kos.brands, brandDeaths: endWait.kos.brandDeaths, pickups: endWait.kos.pickupKinds, hazards: endWait.kos.hazards }));
   assert('victory banks Cinders, best score, clears, story progress and unlocks Vow', endWait.meta.clears === 1 && endWait.meta.story === 3 && endWait.meta.best > 1000 && endWait.meta.cinders > 100 && endWait.cinders.startsWith('+') && endWait.stored && endWait.stored.clears === 1 && endWait.stored.story === 3, JSON.stringify({ meta: endWait.meta, cinders: endWait.cinders, record: endWait.record }));
   await shot('20-victory');
 

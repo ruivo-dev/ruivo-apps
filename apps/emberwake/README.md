@@ -8,6 +8,19 @@ Three acts, nine chambers, three bosses. Draft a boon after every fight, bend fi
 
 The menu opens calm: the title, one line of intent, your three record numbers, and a single amber **ENTER THE COURT** button beside two quiet doors — **SANCTUM** (aspect, Vow, Cinder offerings, Chronicle) and **HOW TO PLAY** (controls, the three reactions, Pyre, tech line). Both slide in as a drawer over the live court one at a time; the scrim, the close button, `Esc` or `Enter` dismisses them. The arena stays fully visible behind the title instead of being covered by panels, and the Sanctum button carries a Cinder count badge with one nudge line when something is affordable.
 
+## Variety and combat feel (v0.7.0)
+
+- **Heavy blade**: swings now wind up before they land — Sever contacts at 0.16 s, Rising backhand at 0.17 s, Ruinous cleave at 0.34 s — with a longer recovery, a cozy lunge that steps into the target instead of sliding past it, stronger knockback (2.6 / 2.9 / 6.2) and a landed-hit hit-stop of 0.05 / 0.066 / 0.105 s. The cleave adds a short slow-motion accent on contact, a floor-slam star with stone chips and dust, a deeper camera kick and a heavier `cleaveSlam` thump; light hits now flash, ring and thud too. Whooshes are scheduled to peak at contact rather than on the button press.
+- **Vowbrand elites**: 18% (+6% per Vow rank, max 2 per chamber) of non-boss spawns carry a brand, drawn as a dashed ring under the enemy and a sigil beside its health bar:
+  - **Kindled** — leaves a 2.2 m burning patch for 3.5 s on death (5 damage every 0.5 s); killing one grants +12 Pyre.
+  - **Frostbound** — +25% health; when slain it bursts and chills nearby enemies for 2.0 s (Superconduct fuel).
+  - **Warded** — the front 120° arc takes 45% of blade, fire and frost damage until the ward is shocked, frozen or struck from the flank; killing one grants +16 Pyre.
+- **Hexer hex well**: every second Hexer cast plants a 2.4 m well under the player (0.78 s wind-up telegraph, 4.0 s active): inside it you walk 26% slower and dash charges stop recharging. The well collapses the moment its Hexer dies.
+- **Typed pickups**: the every-third-kill (and boss) drop is now one of three: **ember** (60%, +8 vitality), **ash** (25%, +30 Pyre) or **shard** (15%, 10 s of +15% damage shown as a violet arc around the hero). Bosses drop an ember plus one random drop.
+- **Draft reroll**: each run has one free reroll of the three offers (`R` or the button); later rerolls cost 15 Pyre. Offers prefer distinct patrons while there is room, so three cards rarely repeat one patron.
+- **A fresh seed every run**: elites, drops, drafts and enemy behaviour now differ run to run. Append `?seed=N` to replay a specific run; QA keeps a fixed seed unless one is passed.
+- Core test count 25 → 30 (vowbrands, pickups, hex well, draft reroll, heavy-blade timing); QA 51 checks.
+
 ## Play
 
 ```sh

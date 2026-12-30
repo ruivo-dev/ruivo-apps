@@ -162,11 +162,13 @@ const snap = {
   endT: 0, bestCombo: 0, dmgTaken: 0, mult: 1, safe: false, waveTotal: 1, pyre: 0, cinders: 0, vow: 0, aspect: 0, story: 0,
   draft: [99, 99, 99], cdMax: { fire: 2, frost: 1.35, bolt: 4.2 }, boonCount: 0, cleared: 0, bossKind: -1, bossHp: 0, bossMax: 0, bossPhase: 0,
   player: { x: 0, z: 0, faceX: 0, faceZ: -1, act: 0, actT: 0, combo: 0, comboGrace: 0, swingX: 0, swingZ: -1, hurtT: 0, cdFire: 0, cdFrost: 0, cdBolt: 0, castKind: 0, castId: 0 },
-  enemies: Array.from({ length: 16 }, () => ({ x: 0, z: 0, hp: 0, maxHp: 0, kind: 0, state: 0, aiState: 0, aiT: 0, yawX: 1, yawZ: 0, flash: 0, chill: 0, freeze: 0, burn: 0, shock: 0, attack: 0, phase: 0 })),
+  enemies: Array.from({ length: 16 }, () => ({ x: 0, z: 0, hp: 0, maxHp: 0, kind: 0, state: 0, aiState: 0, aiT: 0, yawX: 1, yawZ: 0, flash: 0, chill: 0, freeze: 0, burn: 0, shock: 0, attack: 0, phase: 0, brand: 0 })),
   projs: Array.from({ length: 16 }, () => ({ state: 0, kind: 0, x: 0, z: 0, vx: 0, vz: 0 })),
   eprojs: Array.from({ length: 12 }, () => ({ state: 0, x: 0, z: 0, vx: 0, vz: 0, kind: 0 })),
   chains: Array.from({ length: 4 }, () => ({ active: 0, age: 0, life: 0, count: 0, castId: 0, restrikeT: 0, restruck: 0, baseDmg: 0, ox: 0, oz: 0, nodes: [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]] })),
-  pickups: Array.from({ length: 8 }, () => ({ active: 0, x: 0, z: 0 })),
+  pickups: Array.from({ length: 8 }, () => ({ active: 0, x: 0, z: 0, kind: 0 })),
+  hazards: Array.from({ length: 4 }, () => ({ kind: 0, src: 0, x: 0, z: 0, t: 0, life: 0, r: 0 })),
+  furyT: 0, rerolls: 1, slowed: false,
   boons: [],
   events: [],
 };
@@ -197,6 +199,14 @@ function parseSnapshot() {
     for (let k = 0; k < 5; k++) { c.nodes[k][0] = o[b + 10 + k]; c.nodes[k][1] = o[b + 15 + k]; }
   }
   for (let i = 0; i < 8; i++) { const b = 584 + i * 3, p2 = s.pickups[i]; p2.active = o[b]; p2.x = o[b + 1]; p2.z = o[b + 2]; }
+  // v0.7.0 extended state block (brands, pickup kinds, hazards, fury, rerolls) lives in the state floats
+  const st = core.stateF32;
+  if (st) {
+    s.furyT = st[916]; s.rerolls = st[917] | 0; s.slowed = st[918] > 0.5;
+    for (let i = 0; i < 16; i++) s.enemies[i].brand = st[860 + i] | 0;
+    for (let i = 0; i < 8; i++) s.pickups[i].kind = st[876 + i] | 0;
+    for (let k = 0; k < 4; k++) { const h = s.hazards[k], b = 884 + k * 8; h.kind = st[b] | 0; h.src = st[b + 1] | 0; h.x = st[b + 2]; h.z = st[b + 3]; h.t = st[b + 4]; h.life = st[b + 5]; h.r = st[b + 6]; }
+  }
   s.boons.length = 0;
   for (let i = 0; i < 8; i++) { const id = Math.round(o[608 + i]); if (id >= 0 && id < 99) s.boons.push(id); }
   s.events.length = 0;
@@ -448,6 +458,14 @@ function startMenuPresentation() {
   refreshHub();
 }
 
+// Every run draws a fresh seed so elite rolls, drops, drafts and enemy behaviour differ run to run.
+// Add ?seed=N to the URL to replay a specific run; QA keeps its fixed seed unless one is passed.
+function nextRunSeed() {
+  const fromUrl = Number(params.get('seed'));
+  if (Number.isFinite(fromUrl) && fromUrl > 0) return (fromUrl >>> 0) || 1;
+  if (QA_MODE) return 0x9e3779b9;
+  return (((Date.now() & 0x7fffffff) ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0) || 1;
+}
 function startRun() {
   if (!ready) return;
   audio?.init();
@@ -455,7 +473,7 @@ function startRun() {
   const maxVow = Math.min(4, meta.clears);
   const vow = clamp(meta.vow | 0, 0, Math.min(4, maxVow));
   const up = meta.upgrades;
-  core.e.start_run(core.statePtr, STATE_FLOATS, aspect, vow, up.vit | 0, up.might | 0, up.pyre | 0, up.dash | 0, 0);
+  core.e.start_run(core.statePtr, STATE_FLOATS, aspect, vow, up.vit | 0, up.might | 0, up.pyre | 0, up.dash | 0, nextRunSeed());
   core.e.tick(core.statePtr, STATE_FLOATS, 0, 0, 0, 0, 0, 0, core.outPtr, OUT_FLOATS);
   parseSnapshot();
   uiState = 'play'; paused = false; runOver = false; endShown = false; storyArchive = false; acc = 0; lastNow = performance.now(); runStartedAt = performance.now();
@@ -516,6 +534,13 @@ function enterDraft() {
   uiState = 'draft';
   clearInputState();
   document.body.classList.add('draft-open');
+  renderDraft();
+  const draftEl = $('draft'); draftEl.classList.remove('is-hidden'); draftEl.scrollTop = 0;
+  audio?.play('draft');
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur?.();
+}
+// fills the draft overlay from the current snapshot (also used by the reroll)
+function renderDraft() {
   const wrap = $('draft-cards'); wrap.innerHTML = '';
   const offers = snap.draft;
   offers.forEach((id, idx) => {
@@ -564,9 +589,26 @@ function enterDraft() {
   $('draft-kicker').textContent = `ACT ${WAVE_ROMAN[clamp(snap.act, 1, 3) - 1]} · CHAMBER ${snap.chamber} CLEARED`;
   $('draft-title').textContent = 'CHOOSE A BOON';
   $('draft-sub').textContent = snap.chamber <= 1 ? 'The embers answer. Claim one boon before the second chamber.' : 'The court falls quiet. Claim one boon before the boss.';
-  const draftEl = $('draft'); draftEl.classList.remove('is-hidden'); draftEl.scrollTop = 0;
-  audio?.play('draft');
-  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur?.();
+  const rb = $('draft-reroll'), rc = $('draft-reroll-cost');
+  if (rb) {
+    const free = (snap.rerolls | 0) > 0, can = free || snap.pyre >= 15;
+    rb.disabled = !can; rb.classList.toggle('is-free', free);
+    if (rc) rc.textContent = free ? 'FREE' : '15 PYRE';
+    rb.title = free ? 'One free reroll per run' : can ? 'Spend 15 Pyre to redraw the offers' : 'Needs 15 Pyre';
+  }
+}
+// redraw the three offers: the first reroll of a run is free, later ones cost 15 Pyre
+function rerollDraft() {
+  if (uiState !== 'draft' || !core.e?.reroll_boon) return false;
+  const before = snap.draft.slice();
+  core.e.reroll_boon(core.statePtr, STATE_FLOATS);
+  core.e.tick(core.statePtr, STATE_FLOATS, 0, 0, 0, 0, 0, 0, core.outPtr, OUT_FLOATS);
+  parseSnapshot();
+  const changed = snap.draft[0] !== before[0] || snap.draft[1] !== before[1] || snap.draft[2] !== before[2];
+  if (!changed) return false;
+  renderDraft();
+  audio?.play('ui');
+  return true;
 }
 function boonInfo(id) { return BOONS[id] || { id, name: 'Unknown Boon', patron: 'blade', desc: '' }; }
 function chooseBoon(i) {
@@ -745,6 +787,7 @@ window.addEventListener('keydown', (e) => {
   if (isTypingTarget(e.target)) return;
   audio?.init();
   if (uiState === 'draft') {
+    if (e.code === 'KeyR') { e.preventDefault(); rerollDraft(); return; }
     const digit = e.code === 'Digit1' || e.code === 'Numpad1' ? 0 : e.code === 'Digit2' || e.code === 'Numpad2' ? 1 : e.code === 'Digit3' || e.code === 'Numpad3' ? 2 : -1;
     if (digit >= 0) { e.preventDefault(); chooseBoon(digit); }
     return;
@@ -865,9 +908,9 @@ let swingPrevAct = 0, swingPrevT = 0, swingPrevCombo = -1;
 function onSwingContact(combo, p) {
   fx.heroSlash(p.x, p.z, p.swingX, p.swingZ, combo, clamp(snap.aspect | 0, 0, 2));
   const heavy = combo === 2;
-  if (!reducedMotion) feedback.dashKick = Math.max(feedback.dashKick, heavy ? 0.72 : 0.24);
-  addShake(heavy ? 0.34 : 0.07);
-  if (heavy) flashGrade(1, 0.7, 0.42, 0.025);
+  if (!reducedMotion) feedback.dashKick = Math.max(feedback.dashKick, heavy ? 0.92 : 0.28);
+  addShake(heavy ? 0.5 : 0.1);
+  if (heavy) { flashGrade(1, 0.7, 0.42, 0.035); audio?.play('cleaveSlam'); }
 }
 function trackSwingContact(s) {
   const p = s.player;
@@ -974,7 +1017,17 @@ function handleEvents(s) {
         const off = style === 7 ? 0.55 : e.kind >= 5 ? 1.15 : 0.88;
         addFloater(ev.x + (hdx / hl) * off, h, ev.z + (hdz / hl) * off, String(Math.round(ev.a)), STYLE_COLORS[clamp(style, 0, 10)], { key: (style === 7 ? 'burn' : 'hit') + idx, size: heavy ? 27 : style === 7 ? 16 : style === 4 ? 18 : style === 9 ? 22 : 21, weight: heavy ? 800 : 700, life: style === 7 ? 0.62 : 0.85, vy: style === 7 ? 1.7 : 2.3, jitter: 0.22 });
         comboPop();
-        if (style <= 2) { fx.slashHit(ev.x, ev.z, ev.nx, ev.nz, style, heavy); audio?.play(heavy ? 'heavyhit' : 'hit'); addShake(heavy ? 0.52 : 0.22); if (heavy) flashGrade(1, 0.62, 0.3, 0.09); }
+        if (style <= 2) {
+          fx.slashHit(ev.x, ev.z, ev.nx, ev.nz, style, heavy);
+          audio?.play(heavy ? 'heavyhit' : 'hit');
+          addShake(heavy ? 0.82 : 0.34);
+          if (!reducedMotion) feedback.dashKick = Math.max(feedback.dashKick, heavy ? 0.44 : 0.16);
+          if (heavy) {
+            flashGrade(1, 0.66, 0.34, 0.12);
+            // short slow-motion accent on cleave contact; the sim already froze for the hit-stop
+            if (slowmoTimer < 0.12) { slowmoTimer = 0.12; slowmoScale = 0.4; }
+          } else flashGrade(1, 0.82, 0.58, 0.035);
+        }
         else if (style === 3 || style === 4) { fx.slashHit(ev.x, ev.z, ev.nx, ev.nz, 1, false); addShake(0.2); }
         else if (style === 5) { addShake(0.16); }
         else if (style === 7) { if (Math.random() < 0.6) fx.slashHit(ev.x, ev.z, ev.nx, ev.nz, 0, false); audio?.play('burn'); }
@@ -1035,9 +1088,19 @@ function handleEvents(s) {
         addFloater(s.player.x + 0.7, 3.1, s.player.z - 0.2, boss ? '+18%' : '+10', '#a6f4b4', { key: 'heal', noMerge: true, size: 21, life: 0.95, vy: 1.6, jitter: 0.03, laneGap: 0.55 });
         break;
       }
-      case 10: { // EV_PICKUP
-        fx.pickup(ev.x, ev.z); audio?.play('pickup');
-        addFloater(ev.x, 1.15, ev.z, `+${Math.round(ev.a)}`, '#a6f4b4', { size: 18, life: 0.8, vy: 1.6 });
+      case 10: { // EV_PICKUP (c = kind: 0 ember heal, 1 ash pyre, 2 shard fury)
+        const kind = Math.round(ev.c || 0);
+        fx.pickup(ev.x, ev.z, kind);
+        if (kind === 1) {
+          audio?.play('pickupAsh');
+          addFloater(ev.x, 1.35, ev.z, `+${Math.round(ev.a)} PYRE`, '#ffb060', { key: 'pick', noMerge: true, size: 19, weight: 700, life: 0.95, vy: 1.7, jitter: 0.03 });
+        } else if (kind === 2) {
+          audio?.play('pickupShard');
+          addFloater(ev.x, 1.4, ev.z, 'FURY +15%', '#cdb6ff', { key: 'pick', noMerge: true, size: 20, weight: 800, life: 1.15, vy: 1.7, jitter: 0.03 });
+        } else {
+          audio?.play('pickup');
+          addFloater(ev.x, 1.15, ev.z, `+${Math.round(ev.a)}`, '#a6f4b4', { size: 18, life: 0.8, vy: 1.6 });
+        }
         break;
       }
       case 12: { // EV_DASH
@@ -1100,10 +1163,25 @@ function handleEvents(s) {
         else { flashGrade(0.45, 0.82, 1.0, 0.22); addShake(0.48); }
         break;
       }
-      case 22: { // EV_BLOCK
+      case 22: { // EV_BLOCK (c > 0.5 = a Vowbrand Warded elite's ward, else a Vowguard shield)
+        const ward = ev.c > 0.5;
         fx.block(ev.x, ev.z, ev.nx, ev.nz); audio?.play('block');
-        addFloater(ev.x, enemyHeight(3) + 0.25, ev.z, 'BLOCKED', '#ffd9a0', { key: 'block', noMerge: true, size: 18, weight: 800, life: 0.7, vy: 1.7, jitter: 0.1 });
+        addFloater(ev.x, enemyHeight(ward ? 2 : 3) + 0.25, ev.z, ward ? 'WARDED' : 'BLOCKED', ward ? '#ffe3ae' : '#ffd9a0', { key: 'block', noMerge: true, size: 18, weight: 800, life: 0.7, vy: 1.7, jitter: 0.1 });
         addShake(0.18);
+        break;
+      }
+      case 30: { // EV_BRAND (a: 1 Kindled, 2 Frostbound, 3 Warded — elite death effects)
+        const br = Math.round(ev.a);
+        if (br === 1) {
+          audio?.play('burn'); fx.decals.add(0, ev.x, ev.z, 2.3, 3.6, Math.random() * 10, 1);
+          addFloater(ev.x, enemyHeight(3) + 0.85, ev.z, 'KINDLED BURSTS', '#ffb060', { key: 'brand', noMerge: true, size: 16, weight: 800, life: 0.8, vy: 1.4, jitter: 0.04 });
+        } else if (br === 2) {
+          fx.frostImpact(ev.x, ev.z, 0, 1, false); audio?.play('frostHit'); addShake(0.24); flashGrade(0.45, 0.72, 1.0, 0.08);
+          addFloater(ev.x, enemyHeight(3) + 0.85, ev.z, 'SHATTER', '#bdefff', { key: 'brand', noMerge: true, size: 18, weight: 800, life: 0.85, vy: 1.5, jitter: 0.04 });
+        } else if (br === 3) {
+          flashGrade(1, 0.82, 0.45, 0.05); addShake(0.2);
+          addFloater(ev.x, enemyHeight(3) + 0.85, ev.z, 'WARD SHATTERED', '#ffe3ae', { key: 'brand', noMerge: true, size: 17, weight: 800, life: 0.9, vy: 1.5, jitter: 0.04 });
+        }
         break;
       }
       case 23: { // EV_VOWBREAK
@@ -1288,15 +1366,98 @@ function drawOverlay() {
   if (uiState === 'menu') return;
   const s = snap;
   const t = envTime;
-  // pickups: glowing ember seeds drawn in screen space
+  const TAU2 = Math.PI * 2;
+  // ground hazards: Kindled burn patches and Hexer hex wells (t < 0 draws the wind-up telegraph)
+  for (let k = 0; k < 4; k++) {
+    const h = s.hazards[k]; if (!h || h.kind < 0.5) continue;
+    const pr = projectToScreen(h.x, 0.06, h.z); if (!pr.vis) continue;
+    const prx = projectToScreen(h.x + h.r, 0.06, h.z), prz = projectToScreen(h.x, 0.06, h.z + h.r);
+    const rx = Math.max(10, Math.hypot(prx.x - pr.x, prx.y - pr.y)), ry = Math.max(7, Math.hypot(prz.x - pr.x, prz.y - pr.y));
+    octx.save();
+    if (h.kind === 1) {
+      const fade = clamp(h.t / 0.25, 0, 1) * clamp((h.life - h.t) / 0.6, 0, 1);
+      const g = octx.createRadialGradient(pr.x, pr.y, 0, pr.x, pr.y, rx);
+      g.addColorStop(0, `rgba(255, 128, 44, ${0.2 * fade})`); g.addColorStop(0.62, `rgba(255, 92, 26, ${0.28 * fade})`); g.addColorStop(1, 'rgba(255, 70, 20, 0)');
+      octx.fillStyle = g; octx.beginPath(); octx.ellipse(pr.x, pr.y, rx, ry, 0, 0, TAU2); octx.fill();
+      octx.strokeStyle = `rgba(255, 156, 70, ${0.78 * fade})`; octx.lineWidth = 2; octx.setLineDash([9, 7]); octx.lineDashOffset = -t * 26;
+      octx.beginPath(); octx.ellipse(pr.x, pr.y, rx * 0.94, ry * 0.94, 0, 0, TAU2); octx.stroke();
+      octx.setLineDash([]);
+      for (let j = 0; j < 7; j++) {
+        const a = j * 1.7 + k, rr = 0.3 + 0.55 * ((j * 0.37 + t * 0.11) % 1);
+        const px = pr.x + Math.cos(a * 3.1 + t * 0.9) * rx * rr, py = pr.y + Math.sin(a * 2.3 + t * 1.3) * ry * rr - 5 - 4 * Math.sin(t * 5 + j);
+        octx.fillStyle = `rgba(255, 196, 102, ${0.6 * fade})`; octx.beginPath(); octx.arc(px, py, 2.1, 0, TAU2); octx.fill();
+      }
+    } else {
+      const winding = h.t < 0;
+      const prog = winding ? clamp(1 + h.t / 0.78, 0, 1) : 1;
+      const fade = winding ? clamp(1 + h.t / 0.2, 0.45, 1) : clamp((h.life - h.t) / 0.4, 0, 1) * clamp(h.t / 0.16, 0, 1);
+      const g = octx.createRadialGradient(pr.x, pr.y, 0, pr.x, pr.y, rx);
+      g.addColorStop(0, `rgba(132, 76, 232, ${(winding ? 0.1 : 0.28) * fade})`); g.addColorStop(0.68, `rgba(96, 42, 190, ${(winding ? 0.12 : 0.26) * fade})`); g.addColorStop(1, 'rgba(60, 20, 120, 0)');
+      octx.fillStyle = g; octx.beginPath(); octx.ellipse(pr.x, pr.y, rx, ry, 0, 0, TAU2); octx.fill();
+      octx.strokeStyle = `rgba(198, 154, 255, ${(winding ? 0.96 : 0.66 + 0.22 * Math.sin(t * 9 + k)) * fade})`; octx.lineWidth = winding ? 2.6 : 2;
+      octx.beginPath(); octx.ellipse(pr.x, pr.y, rx, ry, 0, 0, TAU2); octx.stroke();
+      if (winding) {
+        octx.strokeStyle = `rgba(255, 228, 174, ${0.92 * fade})`; octx.lineWidth = 3.2;
+        octx.beginPath(); octx.ellipse(pr.x, pr.y, Math.max(1, rx * prog), Math.max(1, ry * prog), 0, 0, TAU2); octx.stroke();
+      }
+      octx.strokeStyle = `rgba(214, 176, 255, ${(winding ? 0.62 : 0.78) * fade})`; octx.lineWidth = 1.6;
+      const rot = t * (winding ? 1.5 : -0.95) + k;
+      for (let j = 0; j < 8; j++) {
+        const a = rot + (j / 8) * TAU2;
+        octx.beginPath(); octx.moveTo(pr.x + Math.cos(a) * rx * 0.52, pr.y + Math.sin(a) * ry * 0.52); octx.lineTo(pr.x + Math.cos(a) * rx * 0.86, pr.y + Math.sin(a) * ry * 0.86); octx.stroke();
+      }
+    }
+    octx.restore();
+  }
+  // Vowbrand rings under branded enemies, plus the shard-fury arc around the hero
+  for (let i = 0; i < 16; i++) {
+    const e = s.enemies[i]; if ((e.state !== 2 && e.state !== 1) || !(e.brand > 0)) continue;
+    const pr = projectToScreen(e.x, 0.06, e.z); if (!pr.vis) continue;
+    const prx = projectToScreen(e.x + 0.95, 0.06, e.z);
+    const rx = Math.max(12, Math.hypot(prx.x - pr.x, prx.y - pr.y)), ry = rx * 0.56;
+    const bc = e.brand === 1 ? '255, 150, 70' : e.brand === 2 ? '150, 226, 255' : '255, 224, 160';
+    octx.save();
+    octx.globalAlpha = 0.2; octx.fillStyle = `rgb(${bc})`; octx.beginPath(); octx.ellipse(pr.x, pr.y, rx, ry, 0, 0, TAU2); octx.fill();
+    octx.globalAlpha = 0.9; octx.strokeStyle = `rgb(${bc})`; octx.lineWidth = 2; octx.setLineDash([6, 5]); octx.lineDashOffset = t * (e.brand === 2 ? -14 : 14);
+    octx.beginPath(); octx.ellipse(pr.x, pr.y, rx, ry, 0, 0, TAU2); octx.stroke();
+    octx.restore();
+  }
+  if (s.furyT > 0 && uiState === 'play') {
+    const pr = projectToScreen(s.player.x, 0.06, s.player.z);
+    if (pr.vis) {
+      const prx = projectToScreen(s.player.x + 0.95, 0.06, s.player.z);
+      const rx = Math.max(15, Math.hypot(prx.x - pr.x, prx.y - pr.y)), ry = rx * 0.55;
+      const k = clamp(s.furyT / 10, 0, 1);
+      octx.save();
+      octx.strokeStyle = 'rgba(120, 84, 200, 0.35)'; octx.lineWidth = 3; octx.beginPath(); octx.ellipse(pr.x, pr.y, rx, ry, 0, 0, TAU2); octx.stroke();
+      octx.strokeStyle = `rgba(206, 182, 255, ${0.75 + 0.2 * Math.sin(t * 8)})`; octx.lineWidth = 3.4; octx.beginPath(); octx.ellipse(pr.x, pr.y, rx, ry, 0, -Math.PI / 2, -Math.PI / 2 + TAU2 * k); octx.stroke();
+      octx.restore();
+    }
+  }
+  // pickups: ember (heal, gold), ash (pyre, ember-orange), shard (fury, violet)
   for (let i = 0; i < 8; i++) {
     const p = s.pickups[i]; if (p.active < 0.5) continue;
     const pr = projectToScreen(p.x, 0.55 + 0.12 * Math.sin(t * 3 + i), p.z); if (!pr.vis) continue;
     const pulse = 0.82 + 0.18 * Math.sin(t * 5 + i * 1.7);
+    const kind = p.kind | 0;
+    const cols = kind === 1 ? ['rgba(255, 214, 140, 0.95)', 'rgba(255, 128, 44, 0.6)', 'rgba(255, 72, 20, 0)']
+      : kind === 2 ? ['rgba(226, 204, 255, 0.95)', 'rgba(150, 104, 255, 0.6)', 'rgba(86, 54, 220, 0)']
+      : ['rgba(255, 226, 158, 0.9)', 'rgba(255, 150, 74, 0.55)', 'rgba(255, 100, 40, 0)'];
     const g = octx.createRadialGradient(pr.x, pr.y, 0, pr.x, pr.y, 22 * pulse);
-    g.addColorStop(0, 'rgba(255, 226, 158, 0.9)'); g.addColorStop(0.3, 'rgba(255, 150, 74, 0.55)'); g.addColorStop(1, 'rgba(255, 100, 40, 0)');
-    octx.fillStyle = g; octx.beginPath(); octx.ellipse(pr.x, pr.y, 22 * pulse, 13 * pulse, 0, 0, Math.PI * 2); octx.fill();
-    octx.fillStyle = '#fff2cf'; octx.beginPath(); octx.arc(pr.x, pr.y, 2.8, 0, Math.PI * 2); octx.fill();
+    g.addColorStop(0, cols[0]); g.addColorStop(0.3, cols[1]); g.addColorStop(1, cols[2]);
+    octx.fillStyle = g; octx.beginPath(); octx.ellipse(pr.x, pr.y, 22 * pulse, 13 * pulse, 0, 0, TAU2); octx.fill();
+    octx.save();
+    if (kind === 2) {
+      // shard: four-point gem glint
+      octx.translate(pr.x, pr.y); octx.rotate(t * 1.4 + i); octx.fillStyle = '#f1e6ff';
+      octx.beginPath(); for (let j = 0; j < 8; j++) { const rr = j % 2 ? 1.9 : 5.6; const a = j * Math.PI / 4; octx[j ? 'lineTo' : 'moveTo'](Math.cos(a) * rr, Math.sin(a) * rr); } octx.closePath(); octx.fill();
+    } else if (kind === 1) {
+      // ash: rising ember diamond
+      octx.translate(pr.x, pr.y + 1.5 * Math.sin(t * 6 + i)); octx.rotate(Math.PI / 4); octx.fillStyle = '#fff0d2'; octx.fillRect(-2.6, -2.6, 5.2, 5.2);
+    } else {
+      octx.fillStyle = '#fff2cf'; octx.beginPath(); octx.arc(pr.x, pr.y, 2.8, 0, TAU2); octx.fill();
+    }
+    octx.restore();
   }
   // enemy health bars (bosses use the dedicated top-center bar)
   for (let i = 0; i < 16; i++) {
@@ -1321,7 +1482,12 @@ function drawOverlay() {
     if (e.burn > 0.02) { octx.fillStyle = '#ffad5c'; octx.fillText('✦', sx, pr.y - bh - 9); sx += 12; }
     if (e.shock > 0.02) { octx.fillStyle = '#c7c2ff'; octx.fillText('ϟ', sx, pr.y - bh - 9); sx += 12; }
     if (e.freeze > 0.02) { octx.fillStyle = '#bdefff'; octx.fillText('❄', sx, pr.y - bh - 9); sx += 12; }
-    else if (e.chill > 0.02) { octx.fillStyle = '#9ad8f5'; octx.fillText('❅', sx, pr.y - bh - 9); }
+    else if (e.chill > 0.02) { octx.fillStyle = '#9ad8f5'; octx.fillText('❅', sx, pr.y - bh - 9); sx += 12; }
+    if (e.brand > 0) {
+      // Vowbrand sigil beside the bar: Kindled, Frostbound, Warded
+      octx.fillStyle = e.brand === 1 ? '#ffa25a' : e.brand === 2 ? '#a6e4ff' : '#ffe3ae';
+      octx.fillText(e.brand === 1 ? '✦' : e.brand === 2 ? '❄' : '◈', sx, pr.y - bh - 9);
+    }
   }
   // floating combat text: plain numbers first, reaction callouts on top as bordered pills
   octx.textAlign = 'center'; octx.textBaseline = 'middle';
@@ -1498,6 +1664,7 @@ function bindUi() {
   $('btn-sanctum-close')?.addEventListener('click', () => setMenuDrawer(null));
   $('btn-help-close')?.addEventListener('click', () => setMenuDrawer(null));
   $('menu-scrim')?.addEventListener('click', () => setMenuDrawer(null));
+  $('draft-reroll')?.addEventListener('click', () => rerollDraft());
   $('btn-again').addEventListener('click', () => startRun());
   $('btn-menu').addEventListener('click', () => quitToMenu());
   $('btn-resume').addEventListener('click', () => setPaused(false));
@@ -1536,13 +1703,15 @@ function installDebug() {
     events() { return snap.events.map((e) => ({ ...e })); },
     setMuted(m) { setMuted(!!m); return bestMuted; },
     setTestHp(v) { const st = core.stateF32; if (st) { st[52] = v; st[53] = v; } return v; },
-    warp(act = 1, chamber = 1) {
+    warp(act = 1, chamber = 1, seed = 0) {
       if (!core.e || !core.stateF32) return false;
       const st = core.stateF32;
       core.e.to_menu(core.statePtr, STATE_FLOATS);
       const a = clamp(act | 0, 1, 3), c = clamp(chamber | 0, 1, 3);
       st[0] = 1; st[1] = 0; st[2] = a; st[3] = c; st[4] = 0; st[5] = 0.15; st[6] = 0; st[7] = 0;
+      if (seed) st[8] = seed >>> 0;
       st[48] = 0; st[49] = 0; st[50] = 0; st[51] = -1;
+      for (let i = 860; i < 920; i++) st[i] = 0; st[917] = 1;
       runOver = false; endShown = false; storyArchive = false; uiState = 'play'; paused = false; hitstop = 0; slowmoTimer = 0; introGrace = 0;
       $('menu').classList.add('hidden-menu'); $('end').classList.add('is-hidden'); $('pause').classList.add('is-hidden'); $('draft').classList.add('is-hidden'); $('story').classList.add('is-hidden'); $('hud').classList.remove('is-hidden'); document.body.classList.remove('story-open', 'draft-open'); setMenuDrawer(null);
       clearInputState(); fx.clear(); telegraphs.hideAll(); floaters.length = 0; for (const rig of enemyRigs) rig.reset(); playerRig.reset(0, 0);
@@ -1553,6 +1722,7 @@ function installDebug() {
     },
     chooseBoon(i) { const ok = chooseBoon(i); return { ok, uiState, mode: snap.mode, act: snap.act, chamber: snap.chamber, boonCount: snap.boonCount, boons: snap.boons.slice() }; },
     menuDrawer(name) { return setMenuDrawer(name); },
+    rerollDraft() { return rerollDraft(); },
     // QA-only: render the draft overlay for arbitrary offers / carried boons without touching the Blood core
     previewDraft(ids = [0, 1, 2], owned = [], act = 1, chamber = 2) {
       snap.draft[0] = clamp(ids[0] | 0, 0, BOONS.length - 1); snap.draft[1] = clamp(ids[1] | 0, 0, BOONS.length - 1); snap.draft[2] = clamp(ids[2] | 0, 0, BOONS.length - 1);

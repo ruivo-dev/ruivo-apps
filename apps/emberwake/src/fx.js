@@ -493,14 +493,22 @@ void main(){ vec2 p = vUv * 2.0 - 1.0; float r = length(p); float a = exp(-r * r
   }
 
   slashHit(x, z, nx, nz, style, heavy = false) {
-    const n = heavy ? 14 : 7;
+    const n = heavy ? 22 : 13;
+    const dirA = Math.atan2(nz, nx);
+    // hot flash star right at the point of contact
+    this.spark(x + nx * 0.15, 1.22, z + nz * 0.15, { vx: 0, vy: 0, vz: 0, life: heavy ? 0.11 : 0.08, size: heavy ? 0.76 : 0.5, sizeEnd: 0.2, color: heavy ? [2.3, 1.6, 0.85] : [2.1, 1.9, 1.5], colorEnd: [1.4, 0.5, 0.15], grav: 0, drag: 0 });
     for (let i = 0; i < n; i++) {
-      const a = Math.atan2(nz, nx) + rnd(-0.9, 0.9), sp = rnd(2.2, heavy ? 8 : 5.5);
-      this.spark(x, rnd(0.9, 1.6), z, { vx: Math.cos(a) * sp, vy: rnd(0.4, 3.2), vz: Math.sin(a) * sp - 0.8, life: rnd(0.2, 0.5), size: rnd(0.08, heavy ? 0.26 : 0.18), color: heavy ? [1.8, 0.85, 0.3] : [1.5, 1.2, 0.8], colorEnd: [0.95, 0.2, 0.04], grav: -7.5, drag: 1.8 });
+      const a = dirA + rnd(-0.8, 0.8), sp = rnd(3.0, heavy ? 11.5 : 7.8);
+      this.spark(x, rnd(0.85, 1.65), z, { vx: Math.cos(a) * sp, vy: rnd(0.3, 3.6), vz: Math.sin(a) * sp - 0.8, life: rnd(0.2, heavy ? 0.62 : 0.48), size: rnd(0.09, heavy ? 0.32 : 0.2), color: heavy ? [2.0, 0.95, 0.32] : [1.7, 1.35, 0.85], colorEnd: [0.95, 0.2, 0.04], grav: -8.5, drag: 1.7 });
     }
+    // ground chip ring at the impact point
+    this.decals.add(2, x, z, heavy ? 2.4 : 1.35, heavy ? 0.3 : 0.2, 0, heavy ? 1 : 0.55);
     if (heavy) {
-      for (let i = 0; i < 4; i++) this.puff(x + rnd(-0.5, 0.5), 1.1, z + rnd(-0.5, 0.5), { size: 0.5, sizeEnd: 1.5, alpha: 0.4, life: 0.9 });
-      this.lights.flash('fire', x, 1.3, z, 28, 0.3);
+      for (let i = 0; i < 7; i++) this.puff(x + rnd(-0.6, 0.6), 0.8, z + rnd(-0.6, 0.6), { size: 0.5, sizeEnd: 1.9, alpha: 0.46, life: 1.0 });
+      for (let i = 0; i < 8; i++) { const a = Math.random() * TAU, sp = rnd(1.5, 4.6); this.spark(x + rnd(-0.3, 0.3), rnd(0.1, 0.4), z + rnd(-0.3, 0.3), { vx: Math.cos(a) * sp, vy: rnd(2.2, 4.8), vz: Math.sin(a) * sp, life: rnd(0.45, 0.85), size: rnd(0.11, 0.2), color: [0.45, 0.38, 0.36], colorEnd: [0.16, 0.13, 0.13], grav: -13.0, drag: 0.6 }); }
+      this.lights.flash('fire', x, 1.3, z, 36, 0.32);
+    } else {
+      this.lights.flash('gold', x, 1.3, z, 14, 0.14);
     }
   }
 
@@ -514,30 +522,37 @@ void main(){ vec2 p = vUv * 2.0 - 1.0; float r = length(p); float a = exp(-r * r
     if (combo === 2) {
       // ruinous cleave: the blade bites the floor ahead — dust ring, sparks and a scorch pulse
       const ix = x + dx * 1.5, iz = z + dz * 1.5;
-      for (let i = 0; i < 9; i++) {
+      // white-hot slam star, stone chips and a second fast shock ring
+      this.spark(ix, 1.2, iz, { vx: 0, vy: 0, vz: 0, life: 0.12, size: 1.0, sizeEnd: 0.28, color: [2.3, 1.5, 0.75], colorEnd: [1.6, 0.5, 0.12], grav: 0, drag: 0 });
+      for (let i = 0; i < 8; i++) { const a = Math.random() * TAU, sp = rnd(2.0, 5.2); this.spark(ix + rnd(-0.35, 0.35), rnd(0.1, 0.4), iz + rnd(-0.35, 0.35), { vx: Math.cos(a) * sp, vy: rnd(2.4, 5.0), vz: Math.sin(a) * sp, life: rnd(0.5, 0.9), size: rnd(0.12, 0.22), color: [0.5, 0.42, 0.4], colorEnd: [0.17, 0.14, 0.14], grav: -13.5, drag: 0.6 }); }
+      for (let i = 0; i < 12; i++) {
         const a = Math.atan2(dz, dx) + rnd(-1.3, 1.3), r = rnd(0.2, 0.75);
         this.puff(ix + Math.cos(a) * r, rnd(0.12, 0.3), iz + Math.sin(a) * r, { vx: Math.cos(a) * rnd(1.6, 4.4), vy: rnd(0.25, 1.0), vz: Math.sin(a) * rnd(1.6, 4.4), size: rnd(0.45, 0.72), sizeEnd: rnd(1.5, 2.4), life: rnd(0.55, 0.95), alpha: 0.44, color: [0.085, 0.07, 0.085], colorEnd: [0.05, 0.045, 0.06] });
       }
-      for (let i = 0; i < 20; i++) {
-        const a = Math.random() * TAU, sp = rnd(1.2, 5.2);
+      for (let i = 0; i < 28; i++) {
+        const a = Math.random() * TAU, sp = rnd(1.2, 5.6);
         this.spark(ix + rnd(-0.45, 0.45), rnd(0.08, 0.5), iz + rnd(-0.45, 0.45), { vx: Math.cos(a) * sp * 0.65 + dx * rnd(0.5, 2.6), vy: rnd(2.2, 6.4), vz: Math.sin(a) * sp * 0.65 + dz * rnd(0.5, 2.6), life: rnd(0.3, 0.75), size: rnd(0.1, 0.3), color: pal.a, colorEnd: fadeCol, grav: -9.5, drag: 1.2 });
       }
       for (let i = 0; i < 9; i++) {
         this.spark(ix + rnd(-0.8, 0.8), rnd(0.2, 0.6), iz + rnd(-0.8, 0.8), { vx: rnd(-1.2, 1.2) + dx, vy: rnd(0.8, 2.4), vz: rnd(-1.2, 1.2) + dz, life: rnd(0.7, 1.35), size: rnd(0.07, 0.16), sizeEnd: 0.02, color: pal.a, colorEnd: fadeCol, grav: 0.6, drag: 0.7 });
       }
-      this.decals.add(2, ix, iz, 2.7, 0.44, 0, pal.warm);
+      this.decals.add(2, ix, iz, 2.9, 0.46, 0, pal.warm);
+      this.decals.add(2, ix, iz, 3.6, 0.32, 0.22, 0.9);
       if (aspect === 1) this.decals.add(1, ix, iz, 1.6, 1.3, Math.random() * 10, 0);
       else if (aspect === 2) this.decals.add(2, ix, iz, 1.5, 0.34, 0.25, 0.15);
       else this.decals.add(0, ix, iz, 1.7, 1.4, Math.random() * 10, 1);
       this.lights.flash(pal.light, ix, 1.0, iz, 40, 0.34);
     } else {
-      // fast cuts: crescent of sparks shed along the edge of the swing
-      const n = combo === 1 ? 12 : 10, side = combo === 1 ? -1 : 1, dirY = combo === 1 ? 1 : -1;
+      // fast cuts: crescent of sparks shed along the edge of the swing, a glint at the cut line
+      const n = combo === 1 ? 19 : 16, side = combo === 1 ? -1 : 1, dirY = combo === 1 ? 1 : -1;
+      const gx = x + dx * 0.95, gz = z + dz * 0.95;
+      this.spark(gx, 1.2 + dirY * 0.12, gz, { vx: 0, vy: 0, vz: 0, life: 0.07, size: 0.6, sizeEnd: 0.16, color: pal.b, colorEnd: pal.a, grav: 0, drag: 0 });
+      this.decals.add(2, gx, gz, 1.75, 0.22, 0, pal.warm);
       for (let i = 0; i < n; i++) {
-        const u = rnd(-0.5, 0.5), fwd = rnd(0.55, 1.3), sp = rnd(2.2, 5.4);
-        this.spark(x + dx * fwd + lx * u, rnd(0.7, 1.55), z + dz * fwd + lz * u, { vx: dx * sp * 0.65 + lx * (u * 3.2 + side * rnd(0.6, 2.4)), vy: dirY * rnd(0.6, 2.4) + 0.7, vz: dz * sp * 0.65 + lz * (u * 3.2 + side * rnd(0.6, 2.4)), life: rnd(0.18, 0.42), size: rnd(0.07, 0.19), color: pal.b, colorEnd: pal.a, grav: -7.0, drag: 1.8 });
+        const u = rnd(-0.5, 0.5), fwd = rnd(0.55, 1.35), sp = rnd(2.4, 6.4);
+        this.spark(x + dx * fwd + lx * u, rnd(0.7, 1.55), z + dz * fwd + lz * u, { vx: dx * sp * 0.65 + lx * (u * 3.2 + side * rnd(0.6, 2.6)), vy: dirY * rnd(0.6, 2.5) + 0.7, vz: dz * sp * 0.65 + lz * (u * 3.2 + side * rnd(0.6, 2.6)), life: rnd(0.2, 0.48), size: rnd(0.08, 0.22), color: pal.b, colorEnd: pal.a, grav: -7.5, drag: 1.8 });
       }
-      this.lights.flash(pal.light, x + dx * 0.9, 1.25, z + dz * 0.9, 18, 0.16);
+      this.lights.flash(pal.light, x + dx * 0.9, 1.25, z + dz * 0.9, 22, 0.18);
     }
   }
 
@@ -742,9 +757,13 @@ void main(){ vec2 p = vUv * 2.0 - 1.0; float r = length(p); float a = exp(-r * r
     for (let i = 0; i < 10; i++) { const a = Math.random() * TAU, sp = rnd(1.5, 4.5); this.spark(x, rnd(0.7, 1.6), z, { vx: Math.cos(a) * sp, vy: rnd(0.4, 3.0), vz: Math.sin(a) * sp, life: rnd(0.3, 0.6), size: rnd(0.1, 0.24), color: [1.7, 0.25, 0.16], colorEnd: [0.7, 0.07, 0.05], grav: -6.0, drag: 1.8 }); }
     this.lights.flash('hurt', x, 1.2, z, 30, 0.28);
   }
-  pickup(x, z) {
-    for (let i = 0; i < 12; i++) { const a = Math.random() * TAU, sp = rnd(1.0, 3.2); this.spark(x, rnd(0.3, 0.8), z, { vx: Math.cos(a) * sp, vy: rnd(1.0, 3.8), vz: Math.sin(a) * sp, life: rnd(0.4, 0.8), size: rnd(0.1, 0.22), color: [0.65, 1.15, 0.5], colorEnd: [0.18, 0.6, 0.24], grav: -1.2, drag: 1.6 }); }
-    this.decals.add(2, x, z, 1.2, 0.36, 0, 0.35);
+  pickup(x, z, kind = 0) {
+    // ember = green heal sparkle, ash = ember-orange, shard = violet fury
+    const c0 = kind === 1 ? [1.7, 0.85, 0.35] : kind === 2 ? [0.85, 0.68, 1.7] : [0.65, 1.15, 0.5];
+    const c1 = kind === 1 ? [0.8, 0.25, 0.08] : kind === 2 ? [0.3, 0.2, 0.8] : [0.18, 0.6, 0.24];
+    const warm = kind === 1 ? 1 : kind === 2 ? 0 : 0.35;
+    for (let i = 0; i < 12; i++) { const a = Math.random() * TAU, sp = rnd(1.0, 3.2); this.spark(x, rnd(0.3, 0.8), z, { vx: Math.cos(a) * sp, vy: rnd(1.0, 3.8), vz: Math.sin(a) * sp, life: rnd(0.4, 0.8), size: rnd(0.1, 0.22), color: c0, colorEnd: c1, grav: -1.2, drag: 1.6 }); }
+    this.decals.add(2, x, z, 1.2, 0.36, 0, warm);
   }
   heal(x, z, amount) {
     for (let i = 0; i < 8 + Math.round(amount); i++) this.spark(x + rnd(-0.5, 0.5), rnd(0.2, 1.8), z + rnd(-0.5, 0.5), { vx: rnd(-0.3, 0.3), vy: rnd(1.0, 2.5), vz: rnd(-0.3, 0.3), life: rnd(0.6, 1.2), size: rnd(0.1, 0.24), color: [0.6, 1.15, 0.5], colorEnd: [0.2, 0.6, 0.24], grav: 0.8, drag: 0.6 });
