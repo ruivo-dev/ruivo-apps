@@ -1,0 +1,3 @@
+# Raw third-party downloads are reproducible with fetch.py and too large for git.
+raw/**
+__pycache__/
