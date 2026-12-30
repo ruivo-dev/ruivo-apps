@@ -123,7 +123,7 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     const items = [];
     if (host.runSave) {
       const st = host.runSave.stage | 0;
-      const reg = REGIONS[Math.min(2, Math.floor(st / 2))];
+      const reg = REGIONS[Math.min(2, Math.floor(st / 3))];
       items.push({
         id: 'continue', label: 'CONTINUE',
         sub: `STAGE ${st + 1} · ${reg.act}${st % 3 === 2 ? ' · BOSS' : ' · ARENA'}`,
@@ -1058,7 +1058,7 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     }
     if (h.runScene === RUN_SCENE.GATES) {
       const gs = snap.choices.gates.map((g) => `${GATES[g.type] ? GATES[g.type].label : 'GATE'}: ${GATES[g.type] ? GATES[g.type].sub : ''}`).join('; ');
-      return `Room clear. Choose a gate: ${gs}. Walk into a ring for 0.8 seconds or press Enter inside it, or press 1 or 2.`;
+      return `Room clear. Choose a gate: ${gs}. Walk into a ring for 0.25 seconds or press Enter inside it, or press 1 or 2.`;
     }
     if (h.kind === 1 && snap.boss.present) {
       const b = snap.boss, bd = BOSSES[h.region] || BOSSES[0];

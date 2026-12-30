@@ -1935,12 +1935,12 @@ function drawSettings(ctx, host, time) {
 
 function drawMirror(ctx, host, time) {
   fadeRect(ctx, 0.72);
-  const pw = 520, ph = 326, px = (W - pw) / 2, py = 14;
+  const pw = 520, ph = 332, px = (W - pw) / 2, py = 10;
   panel(ctx, px, py, pw, ph, { fill: 'rgba(8,12,26,0.97)' });
   drawDisplay(ctx, 'MIRROR OF NIGHT', W / 2, py + 7, { scale: 2, color: '#fff3d6', align: 'center' });
   drawText(ctx, `MOON SHARDS  ${host.meta.moon}`, W / 2, py + 28, { size: 1, color: UI.goldHi, align: 'center' });
   for (let i = 0; i < MIRROR_UPGRADES.length; i++) {
-    const u = MIRROR_UPGRADES[i], sel = i === host.mirrorCursor, y = py + 42 + i * 25;
+    const u = MIRROR_UPGRADES[i], sel = i === host.mirrorCursor, y = py + 42 + i * 24;
     const rank = host.meta[u.id] || 0, maxed = rank >= u.max;
     const cost = maxed ? 0 : u.costs[rank];
     const afford = !maxed && host.meta.moon >= cost;
@@ -1955,7 +1955,7 @@ function drawMirror(ctx, host, time) {
     }
     drawText(ctx, maxed ? 'OWNED' : `${cost} MOON`, px + pw - 20, y + 8, { size: 1, color: maxed ? UI.steel2 : afford ? UI.goldHi : '#ff8a86', align: 'right' });
   }
-  drawText(ctx, '↑↓ SELECT · ENTER BUY · ESC BACK', W / 2, H - 9, { size: 1, color: UI.steel2, align: 'center' });
+  drawText(ctx, '↑↓ SELECT · ENTER BUY · ESC BACK', W / 2, py + ph - 14, { size: 1, color: UI.steel2, align: 'center' });
 }
 
 function drawConfirm(ctx, host, time) {

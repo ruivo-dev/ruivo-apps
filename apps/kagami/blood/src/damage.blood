@@ -357,7 +357,7 @@ priv fn kill_boss(mut w: World) {
     w.events |= EV_ROOM_CLEAR
     w.kills += 1
     w.gilt += 8
-    let _ = heal_player(mut w, 1.0)
+    // Round 20: boss kills no longer auto-heal 1 petal.
     spawn_fx(mut w, FX_DEATH_POP, b.x, b.y, 0.0, 0.0, 0.8, 120.0, 0.0, b.kind.to_f32() + 10.0, 0.0)
     fx_ring(mut w, FX_SHOCK_RING, b.x, b.y, 200.0, 6.0, 0.7)
     fx_ring(mut w, FX_PETAL_NOVA, b.x, b.y, 160.0, 0.0, 0.6)

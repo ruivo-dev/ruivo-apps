@@ -869,19 +869,38 @@ shallow builds, shared weapon kit, thin boss patterns, no difficulty ladder):
   Opening Hand non-overwrite, Tessen Ω cost/chill, Odachi poise 1.875 and
   Katana aspect blade wave), core-check 32/32, QA suite re-run.
 
+## 2y. Round 20 — health-economy & critique-r3 hotfix pass
+
+Response to `docs/kagami/game-design-critique-r3.md` (6.2/10):
+- **No free clear heals.** Removed the automatic +1 petal on every arena clear
+  (`settle_arena_clear`) and every boss kill (`kill_boss`). Recovery is now a
+  choice (Rest/Moon gates, events) or an earned boon (Moon Vow, Mirror Heart).
+  Result: the light/cast/dash-only basic bot now **dies at stage 5 to the Ink
+  Tengu** (6 hits, 75 kills, 230 s), while the adaptive bot still clears all 9
+  stages / 10 drafts / 114 kills in 6:38 with 12 hits and 8/8 HP (its sustain
+  comes from drafted Moon Vow + Mirror Heart).
+- **Migration fixes:** title CONTINUE region label now uses `floor(stage/3)`
+  (no more wrong Act at boss stages 2/5); SR gate copy says 0.25 s; Ω/° glyphs
+  replaced with OMEGA/360 in display strings; Mirror help line moved inside
+  the 520×332 panel.
+- **Demo refreshed:** `qa-shots/kagami-9.0-demo.mp4` is now the full unassisted
+  **9-stage / 10-draft / 114-kill** run (6:19, 378.9 s, 1280×720 H.264/AAC,
+  adaptive legal bot, no cheats; recorded on the R19 build just before the
+  R20 heal removal; new poster `qa-shots/kagami-9.0-demo-poster.png`).
+- **Verification:** Blood 41/41, core-check 32/32, QA suite green.
+
 ### Demo video
 
-`qa-shots/kagami-9.0-demo.mp4` (6:20, 1280×720, H.264/AAC; AAC loop bed from
-the in-game music) — recorded live in real-time via
+`qa-shots/kagami-9.0-demo.mp4` (6:19, 378.9 s, 1280×720, H.264/AAC, 79 MB;
+AAC loop bed from the in-game music) — recorded live in real-time via
 `apps/kagami/dev/demo-video.mjs` (Playwright video capture + ffmpeg) using
-`apps/kagami/dev/demo-bot.js` only (read public snapshot, send legal inputs).
-Verify parity with `node apps/kagami/dev/demo-sim.mjs` (seeded adaptive bot
-clears the full run; `--policy=basic`, which only uses light/cast/dash and no
-heavy/Ω/arts, dies at the Ink Tengu).
-
-## 3. Judge loop
-
-Round 1 reports are recorded under `docs/kagami/judging/` (see the
-`9.0-judge-brief.md` / `9.0-art-judge-brief.md` rubrics). Fixes from the
-judge's P0/P1 list are tracked in the final section of this file as they land.
+`apps/kagami/dev/demo-bot.js` only (read public snapshot, send legal inputs,
+no setHp/killAll/damageBoss): title → Mirror Hall → walk to Descent → 2-line
+cold open → 3-page dojo → 9-stage run (3 biomes × arena/arena/boss) with one
+of three chamber variants per biome, 10 boon drafts, statuses, new boss
+phase-2 patterns, gates, boss fights and the ending. Final ledger: 114 kills,
+201 gilt, 4/8 HP, Moon +80. Poster: `qa-shots/kagami-9.0-demo-poster.png`.
+Verify parity with `node apps/kagami/dev/demo-sim.mjs` (adaptive clears the
+full run; `--policy=basic`, light/cast/dash only, dies at the Ink Tengu on
+stage 5).
 
