@@ -6,16 +6,19 @@ export const REGIONS = [
     id: 'shrine', act: 'ACT I', name: 'VERMILION SHRINE',
     sub: 'The bells have not stopped ringing.',
     bg: 'shrine', bgBoss: 'shrineBoss', music: 'shrine', ambient: 0, arenaTitle: 'COURT OF BELLS',
+    arenaTitles: ['COURT OF BELLS', 'PILGRIM\'S COURT', 'BELL PROCESSION'],
   },
   {
     id: 'bamboo', act: 'ACT II', name: 'BAMBOO SEA OF CLOUDS',
     sub: 'Something with ink on its wings is painting the sky.',
     bg: 'bamboo', bgBoss: 'bambooBoss', music: 'bamboo', ambient: 1, arenaTitle: 'SWAYING GROVE',
+    arenaTitles: ['SWAYING GROVE', 'WHISPERING CANES', 'CLOUD STAIR'],
   },
   {
     id: 'sanctum', act: 'ACT III', name: 'MOONMIRROR SANCTUM',
     sub: 'The last door has your face.',
     bg: 'sanctum', bgBoss: 'sanctumBoss', music: 'sanctum', ambient: 2, arenaTitle: 'FOLDED HALL',
+    arenaTitles: ['FOLDED HALL', 'MIRROR CLOISTER', 'THRONE OF GLASS'],
   },
 ];
 
@@ -24,15 +27,15 @@ export const ENEMY_NAMES = ['KAMAITACHI', 'LANTERN IMP', 'UMBRELLA YOKAI', 'KITS
 export const BOSSES = [
   {
     id: 'bell_widow', name: 'THE BELL WIDOW', sub: 'KEEPER OF THE HOLLOW TOLL', music: 'boss',
-    moves: ['BELL SWING', 'HOLLOW TOLL', 'RINGING CHARGE', 'BELL BARRAGE', 'DOUBLE TOLL', 'TWIN SWING'],
+    moves: ['BELL SWING', 'HOLLOW TOLL', 'RINGING CHARGE', 'BELL BARRAGE', 'DOUBLE TOLL', 'TWIN SWING', 'REQUIEM'],
   },
   {
     id: 'ink_crane', name: 'THE INK TENGU', sub: 'A STROKE THAT NEVER LANDED', music: 'boss',
-    moves: ['DIVING STROKE', 'WING WAVES', 'FEATHER RAIN', 'INK SWEEP', 'STORM WINGS'],
+    moves: ['DIVING STROKE', 'WING WAVES', 'FEATHER RAIN', 'INK SWEEP', 'STORM WINGS', 'CROSSING STORM'],
   },
   {
     id: 'mirror_thief', name: 'THE MIRROR THIEF', sub: 'SHE LEARNED THIS FROM YOU', music: 'boss',
-    moves: ['SHADE DASH', 'TWIN CUT', 'MIRROR RING', 'MIRROR STANCE', 'BLINK CROSS', 'MIRROR RAIN'],
+    moves: ['SHADE DASH', 'TWIN CUT', 'MIRROR RING', 'MIRROR STANCE', 'BLINK CROSS', 'MIRROR RAIN', 'THOUSAND CUTS'],
   },
 ];
 
@@ -95,8 +98,8 @@ export const OWNER_COL = { KIKU: '#7fe0b8', MIRROR: '#b4d3e6', WIDOW: '#f6c453' 
 
 export const WEAPONS = [
   { id: 0, key: 'katana', name: 'KATANA', sub: 'THE KEEPER\'S BLADE', desc: 'BALANCED · 1.0× DMG · 1.0× REACH', detail: 'Steady damage, reach and poise. No weaknesses.' },
-  { id: 1, key: 'fan', name: 'TESSEN FAN', sub: 'DANCING LIGHTS', desc: 'SWIFT · SLOW HITS · FINISHER REFUNDS DASH', detail: 'Move +12%, light hits slow non-bosses, light finisher restores a dash charge.' },
-  { id: 2, key: 'odachi', name: 'ODACHI', sub: 'MOON CLEAVER', desc: 'HEAVY · +20% DMG · +50% POISE ON HEAVY/CLEAVE', detail: 'Longer reach and harder hits, slower lunge and footspeed.' },
+  { id: 1, key: 'fan', name: 'TESSEN FAN', sub: 'DANCING LIGHTS', desc: 'SWIFT · SLOW/CHILL HITS · Ω 360° PETAL SPIN', detail: 'Move +12%, light hits chill non-bosses, light finisher restores a dash charge, Ω cleave spins a full 360° sweep.' },
+  { id: 2, key: 'odachi', name: 'ODACHI', sub: 'MOON CLEAVER', desc: 'HEAVY · +20% DMG · Ω FIRES A CRESCENT WAVE', detail: 'Longer reach and harder hits, +50% heavy/cleave poise, each Ω cleave launches a piercing crescent wave.' },
 ];
 
 export const MIRROR_UPGRADES = [
@@ -130,6 +133,30 @@ export const EVENTS = [
     options: [
       { label: 'TEMPER · ONE RANK', desc: 'UPGRADE A RANDOM OWNED BOON BY ONE RANK' },
       { label: 'QUENCH · TAKE THE GILT', desc: '+16 GILT' },
+    ],
+  },
+  {
+    id: 3, key: 'blood_forge', art: 'event_moon_forge', title: 'THE BLOOD FORGE', speaker: 'A RED-HOT ANVIL',
+    text: 'It thirsts. Two petals for two tempers, and it will not ask twice.',
+    options: [
+      { label: 'PAY IN BLOOD · TWO RANKS', desc: 'UPGRADE 2 RANDOM OWNED BOONS · LOSE 2 PETALS' },
+      { label: 'BANK THE COALS · STEP AWAY', desc: 'HEAL 2 PETALS · +8 GILT' },
+    ],
+  },
+  {
+    id: 4, key: 'lantern_riddle', art: 'event_lantern_fox', title: 'THE LANTERN RIDDLE', speaker: 'A PAIR OF GOLDEN EYES',
+    text: 'A fox blocks the stair with a riddle and a lantern that knows your name.',
+    options: [
+      { label: 'ANSWER · THE MOON KNOWS', desc: 'HEAL 1 PETAL · +15 MOON' },
+      { label: 'WALK PAST · PAY THE TOLL', desc: '+12 GILT' },
+    ],
+  },
+  {
+    id: 5, key: 'the_tailor', art: 'event_mirror_bargain', title: 'THE THREAD TAILOR', speaker: 'A NEEDLE IN THE GLASS',
+    text: 'A tailor offers to sew a memory into your sleeves — for a price.',
+    options: [
+      { label: 'MEND · STRENGTHEN A MEMORY', desc: 'HEAL 2 PETALS · UPGRADE A RANDOM PASSIVE OR VERB' },
+      { label: 'TRADE · A NEW PATTERN', desc: 'GAIN A RANDOM PASSIVE OR VERB BOON · LOSE 2 PETALS' },
     ],
   },
 ];

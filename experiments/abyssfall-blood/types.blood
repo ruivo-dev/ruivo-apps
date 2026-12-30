@@ -1,0 +1,157 @@
+namespace abyssfall_blood
+
+pub const BOARD_MIN_X: f64 = -4.9
+pub const BOARD_MAX_X: f64 = 4.9
+pub const BOARD_MIN_Y: f64 = -7.4
+pub const BOARD_MAX_Y: f64 = 7.4
+pub const BOARD_DRAIN_Y: f64 = -7.9
+pub const BOARD_SPAWN_Y: f64 = 6.95
+pub const BALL_R: f64 = 0.27
+pub const GRAVITY: f64 = -17.5
+pub const PEG_R: f64 = 0.30
+pub const STAGES_PER_WORLD: u64 = 5
+
+/// One generated point used by the pattern generators.
+@derive(Copy)
+pub struct Point {
+    x: f64,
+    y: f64,
+}
+
+@derive(Copy, Eq)
+pub enum PegType {
+    Peg
+    Ward
+    Warden
+    Guard
+    Crystal
+    Bomb
+    Prism
+    Heart
+    Lucky
+}
+
+@derive(Copy, Eq)
+pub enum BossKind {
+    None
+    Eye
+    Maw
+    Angler
+    Shark
+    Vault
+    Collector
+}
+
+@derive(Copy, Eq)
+pub enum Anomaly {
+    None
+    CrystalBloom
+    CometRain
+    WardSurge
+    HollowVault
+    DenseVault
+    TwinMoons
+}
+
+@derive(Copy)
+pub struct Peg {
+    id: u64
+    x: f64
+    y: f64
+    r: f64
+    kind: PegType
+    hp: i64
+    max_hp: i64
+    alive: bool
+    cool: f64
+    // Boss motion metadata used while generating the arena; physics ignores it.
+    orbit: bool
+    orbit_rx: f64
+    orbit_ry: f64
+    orbit_angle: f64
+    variant: BossKind
+    base_x: f64
+    base_y: f64
+    phase: i64
+    sweep_axis: i8
+    sweep_amp: f64
+    sweep_max: f64
+}
+
+pub fn Peg.basic(id: u64, x: f64, y: f64) -> Peg {
+    Peg {
+        id,
+        x,
+        y,
+        r: PEG_R,
+        kind: .Peg,
+        hp: 1,
+        max_hp: 1,
+        alive: true,
+        cool: 0.0,
+        orbit: false,
+        orbit_rx: 0.0,
+        orbit_ry: 0.0,
+        orbit_angle: 0.0,
+        variant: .None,
+        base_x: x,
+        base_y: y,
+        phase: 1,
+        sweep_axis: -1,
+        sweep_amp: 0.0,
+        sweep_max: 0.0,
+    }
+}
+
+pub struct Stage {
+    index: u64,
+    world: u64,
+    step: u64,
+    boss: bool,
+    boss_kind: BossKind,
+    payout: f64,
+    seal_gate: bool,
+    anomaly: Anomaly,
+    pegs: Vec<Peg>,
+    theme: u64,
+}
+
+/// Boss phase from remaining hp: 1 fresh, 2 at two-thirds, 3 at one-third.
+pub fn boss_phase_for(hp: i64, max_hp: i64) -> i64 {
+    if hp <= 0 || max_hp <= 0 {
+        0
+    } else if hp * 3 <= max_hp {
+        3
+    } else if hp * 3 <= max_hp * 2 {
+        2
+    } else {
+        1
+    }
+}
+
+pub fn world_index_for_stage(stage: u64) -> u64 {
+    let s = if stage < 1 { 1 } else { stage }
+    ((s - 1) / STAGES_PER_WORLD) % 6
+}
+
+pub fn world_for_stage(stage: u64) -> u64 {
+    world_index_for_stage(stage) + 1
+}
+
+pub fn stage_step(stage: u64) -> u64 {
+    let s = if stage < 1 { 1 } else { stage }
+    ((s - 1) % STAGES_PER_WORLD) + 1
+}
+
+pub fn is_world_boss(stage: u64) -> bool {
+    stage_step(stage) == STAGES_PER_WORLD
+}
+
+pub fn stage_theme(stage: u64) -> u64 {
+    world_index_for_stage(stage)
+}
+
+pub fn head_start_picks(world: u64) -> u64 {
+    let w = if world < 1 { 1 } else { world }
+    std.num.min(8, (w - 1) * 2)
+}

@@ -1,0 +1,48 @@
+namespace abyssfall
+
+pub struct Mods {
+    extra_comets: i64 = 0
+    nudge_max: i64 = 2
+    score_mult: f64 = 1.0
+    multiball: f64 = 0.0
+    bounce: f64 = 1.0
+    radius: f64 = 1.0
+    combo_keep: f64 = 0.0
+    magnet: i64 = 0
+    pull: f64 = 1.2
+    chain: i64 = 0
+    ward_damage: i64 = 0
+    crit: f64 = 0.0
+    slow_drain: bool = false
+    prism_time: f64 = 0.0
+    jackpot_gain: f64 = 1.0
+    gate_bonus: i64 = 0
+    fever_at: f64 = 3.0
+    echo: f64 = 0.0
+    luck: i64 = 0
+    comet_heal: i64 = 0
+    bomb_drop: f64 = 0.0
+    second_wind: bool = false
+    slot_boost: i64 = 0
+    pair_boost: i64 = 0
+    blast: i64 = 0
+    ward_chain: i64 = 0
+    triple_shot: bool = false
+}
+
+@derive(Copy)
+pub struct Ball {
+    x: f64
+    y: f64
+    vx: f64
+    vy: f64
+    r: f64
+    alive: bool
+    age: f64
+    stuck: f64
+    near_drain: bool
+}
+
+pub fn create_ball(x: f64, y: f64, vx: f64, vy: f64, r: f64) -> Ball {
+    Ball { x, y, vx, vy, r, alive: true, age: 0.0, stuck: 0.0, near_drain: false }
+}

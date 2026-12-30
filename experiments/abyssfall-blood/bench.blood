@@ -1,0 +1,257 @@
+namespace abyssfall_blood
+
+@derive(Copy)
+pub struct StageAgg {
+    stage: u64
+    clear_rate: u64
+    avg_drops: f64
+    hits_per_drop: f64
+    ward_hits_per_drop: f64
+    crystal_per_drop: f64
+    avg_drop_time: f64
+    score_per_drop: u64
+}
+
+pub fn one_drop(mut pegs: Vec<Peg>, aim_x: f64, mut rand: Mulberry32, mods: Mods) -> DropStats {
+    let ball = create_ball(aim_x, BOARD_SPAWN_Y, (rand.next() - 0.5) * 0.35, -1.6, BALL_R)
+    let stats = DropStats.new()
+    let dt: f64 = 1.0 / 120.0
+    let i: u64 = 0
+    while i < 5400 && ball.alive {
+        for j in 0..pegs.len() {
+            let c = pegs[j].cool
+            if c > 0.0 {
+                pegs[j].cool = std.f64.max(0.0, c - dt)
+            }
+        }
+        step_ball(mut ball, mut pegs, dt, mods, mut stats)
+        stats.time += dt
+        i += 1
+    }
+    // JS: +time.toFixed(1)
+    stats.time = std.f64.round(stats.time * 10.0) / 10.0
+    stats
+}
+
+fn round_nearest(x: f64) -> u64 {
+    std.f64.floor(x + 0.5).to_u64()
+}
+
+fn round2(x: f64) -> f64 {
+    std.f64.round(x * 100.0) / 100.0
+}
+
+fn round1(x: f64) -> f64 {
+    std.f64.round(x * 10.0) / 10.0
+}
+
+fn alive_wards(pegs: Vec<Peg>) -> bool {
+    for p in pegs {
+        if p.alive && (p.kind is .Ward | .Warden) { return true }
+    }
+    false
+}
+
+pub fn simulate_stage(stage_index: u64, trials: u64, drops: u64) -> StageAgg {
+    let agg_hits: u64 = 0
+    let agg_wards: u64 = 0
+    let agg_crystals: u64 = 0
+    let agg_time: f64 = 0.0
+    let agg_score: f64 = 0.0
+    let agg_clears: u64 = 0
+    let agg_drops_used: u64 = 0
+    let mods = Mods { pull: 1.2, magnet: 0.0, bounce: 1.0, radius: 1.0, crit: 0.0, score_mult: 1.0, ward_damage: 0, slow_drain: false, prism_time: 0.0, echo: 0.0, chain: 0, bomb_drop: 0.0, ward_chain: 0, triple_shot: false, multiball: 0.0 }
+    let t: u64 = 0
+    while t < trials {
+        let rand = Mulberry32.new((t * 2654435761 + stage_index).to_u32())
+        let stage_rng = Mulberry32.new((stage_index * 7919 + t).to_u32())
+        let pegs = generate_stage(stage_index, mut stage_rng, 0).pegs
+        let cleared = false
+        let d: u64 = 0
+        while d < drops && !cleared {
+            // Aim at a random live ward (or any peg if none).
+            let ward_count: u64 = 0
+            for p in pegs {
+                if p.alive && (p.kind is .Ward | .Warden) { ward_count += 1 }
+            }
+            let target_x: f64 = if ward_count > 0 {
+                let pick = std.f64.floor(rand.next() * ward_count.to_f64()).to_u64()
+                let seen: u64 = 0
+                let found: f64 = 0.0
+                for p in pegs {
+                    if p.alive && (p.kind is .Ward | .Warden) {
+                        if seen == pick { found = p.x; break }
+                        seen += 1
+                    }
+                }
+                found
+            } else {
+                if pegs.len() > 0 {
+                    let pick = std.f64.floor(rand.next() * pegs.len().to_f64()).to_u64()
+                    pegs[pick].x
+                } else {
+                    rand.next()
+                    0.0
+                }
+            }
+            let aim = std.f64.clamp(target_x, BOARD_MIN_X + 0.5, BOARD_MAX_X - 0.5)
+            let s = one_drop(mut pegs, aim, mut rand, mods)
+            agg_hits += s.hits
+            agg_wards += s.wards
+            agg_crystals += s.crystals
+            agg_time += s.time
+            agg_score += s.score
+            if !alive_wards(pegs) {
+                cleared = true
+                agg_drops_used += d + 1
+            }
+            d += 1
+        }
+        if cleared { agg_clears += 1 }
+        t += 1
+    }
+    let n = trials * drops
+    let nf = n.to_f64()
+    StageAgg {
+        stage: stage_index,
+        clear_rate: round_nearest(agg_clears.to_f64() / trials.to_f64() * 100.0),
+        avg_drops: if agg_clears > 0 { round2(agg_drops_used.to_f64() / agg_clears.to_f64()) } else { 0.0 },
+        hits_per_drop: round2(agg_hits.to_f64() / nf),
+        ward_hits_per_drop: round2(agg_wards.to_f64() / nf),
+        crystal_per_drop: round2(agg_crystals.to_f64() / nf),
+        avg_drop_time: round1(agg_time / nf),
+        score_per_drop: round_nearest(agg_score / nf),
+    }
+}
+
+pub fn bench_workload(trials: u64, drops: u64) -> u64 {
+    let checksum: u64 = 0
+    let stage: u64 = 1
+    while stage <= 10 {
+        let r = simulate_stage(stage, trials, drops)
+        checksum = checksum.wrapping_add(r.clear_rate * 1000003 + r.score_per_drop * 1009 + r.hits_per_drop.to_bits())
+        stage += 1
+    }
+    checksum
+}
+
+pub fn default_mods() -> Mods {
+    Mods { pull: 1.2, magnet: 0.0, bounce: 1.0, radius: 1.0, crit: 0.0, score_mult: 1.0, ward_damage: 0, slow_drain: false, prism_time: 0.0, echo: 0.0, chain: 0, bomb_drop: 0.0, ward_chain: 0, triple_shot: false, multiball: 0.0 }
+}
+
+pub fn trial_trace(stage_index: u64, t: u64, drops: u64) -> str {
+    let rand = Mulberry32.new((t * 2654435761 + stage_index).to_u32())
+    let stage_rng = Mulberry32.new((stage_index * 7919 + t).to_u32())
+    let pegs = generate_stage(stage_index, mut stage_rng, 0).pegs
+    let mods = default_mods()
+    let out = ""
+    let d: u64 = 0
+    let cleared = false
+    while d < drops && !cleared {
+        let ward_count: u64 = 0
+        for p in pegs { if p.alive && (p.kind is .Ward | .Warden) { ward_count += 1 } }
+        let target_x: f64 = if ward_count > 0 {
+            let pick = std.f64.floor(rand.next() * ward_count.to_f64()).to_u64()
+            let seen: u64 = 0
+            let found: f64 = 0.0
+            for p in pegs {
+                if p.alive && (p.kind is .Ward | .Warden) {
+                    if seen == pick { found = p.x; break }
+                    seen += 1
+                }
+            }
+            found
+        } else if pegs.len() > 0 {
+            let pick = std.f64.floor(rand.next() * pegs.len().to_f64()).to_u64()
+            pegs[pick].x
+        } else {
+            rand.next()
+            0.0
+        }
+        let aim = std.f64.clamp(target_x, BOARD_MIN_X + 0.5, BOARD_MAX_X - 0.5)
+        let s = one_drop(mut pegs, aim, mut rand, mods)
+        out.push("d")
+        out.push_u64(d)
+        out.push(" aim=")
+        out.push_f64(aim, 6)
+        out.push(" hits=")
+        out.push_u64(s.hits)
+        out.push(" wards=")
+        out.push_u64(s.wards)
+        out.push(" crystals=")
+        out.push_u64(s.crystals)
+        out.push(" time=")
+        out.push_f64(s.time, 2)
+        out.push(" score=")
+        out.push_f64(s.score, 2)
+        if !alive_wards(pegs) { out.push(" cleared"); cleared = true }
+        out.push("\n")
+        d += 1
+    }
+    out
+}
+
+/// WASM export for benchmarks: run stages 1..10 and mix results into a checksum.
+@export("bench_workload") pub fn export_bench_workload(trials: u64, drops: u64) -> u64 {
+    bench_workload(trials, drops)
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() >= 3 && args[0] == "dump" {
+        let st = std.num.parse_u64(args[1]) ?? 1
+        let sd = std.num.parse_u64(args[2]) ?? 1
+        std.sys.Stdio.write_out(stage_dump(st, sd.to_u32()))?
+        return
+    }
+    if args.len() >= 3 && args[0] == "trace" {
+        let st = std.num.parse_u64(args[1]) ?? 1
+        let tr = std.num.parse_u64(args[2]) ?? 0
+        let dp = if args.len() >= 4 { std.num.parse_u64(args[3]) ?? 6 } else { 6 }
+        std.sys.Stdio.write_out(trial_trace(st, tr, dp))?
+        return
+    }
+    if args.len() >= 2 && args[0] == "run" {
+        let tr = if args.len() >= 2 { std.num.parse_u64(args[1]) ?? 30 } else { 30 }
+        let dp = if args.len() >= 3 { std.num.parse_u64(args[2]) ?? 6 } else { 6 }
+        let _warm = bench_workload(4, 2)
+        let timer = std.time.Timer.start()
+        let sum = bench_workload(tr, dp)
+        let ms = timer.elapsed_ms()
+        let line = "bench trials=$tr drops=$dp ms=$ms checksum=$sum\n"
+        std.sys.Stdio.write_out(line)?
+        return
+    }
+    let trials: u64 = 30
+    let drops: u64 = 6
+    if args.len() >= 2 && args[0] == "rows" {
+        trials = std.num.parse_u64(args[1]) ?? 30
+        drops = if args.len() >= 3 { std.num.parse_u64(args[2]) ?? 6 } else { 6 }
+    }
+    let out = "stage clear% avgDrops hits/drop ward/drop crystal/drop time/drop score/drop\n"
+    out.push("")
+    std.sys.Stdio.write_out(out)?
+    let stage: u64 = 1
+    while stage <= 10 {
+        let r = simulate_stage(stage, trials, drops)
+        let line = ""
+        line.push_u64(r.stage)
+        line.push(" ")
+        line.push_u64(r.clear_rate)
+        line.push(" ")
+        line.push_f64(r.avg_drops, 2)
+        line.push(" ")
+        line.push_f64(r.hits_per_drop, 2)
+        line.push(" ")
+        line.push_f64(r.ward_hits_per_drop, 2)
+        line.push(" ")
+        line.push_f64(r.crystal_per_drop, 2)
+        line.push(" ")
+        line.push_f64(r.avg_drop_time, 1)
+        line.push(" ")
+        line.push_u64(r.score_per_drop)
+        line.push("\n")
+        std.sys.Stdio.write_out(line)?
+        stage += 1
+    }
+}

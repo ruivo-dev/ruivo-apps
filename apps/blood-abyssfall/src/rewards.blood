@@ -1,0 +1,82 @@
+namespace abyssfall
+
+pub const SLOT_JACKPOT_CHARGE: i64 = 12
+
+pub fn symbol_weight(id: u64) -> f64 {
+    match id {
+        SYM_CHERRY => 30.0,
+        SYM_BELL => 25.0,
+        SYM_LEMON => 14.0,
+        SYM_CLOVER => 12.0,
+        SYM_DIAMOND => 10.0,
+        SYM_BAR => 9.0,
+        _ => 4.0,
+    }
+}
+
+pub fn symbol_count() -> f64 {
+    104.0
+}
+
+/// Highest named combo tier reached at multiplier `mult`: 0 = none.
+pub fn combo_tier_at(mult: f64) -> i64 {
+    if mult >= 15.0 { 15 }
+    else if mult >= 10.0 { 10 }
+    else if mult >= 7.0 { 7 }
+    else if mult >= 5.0 { 5 }
+    else if mult >= 4.0 { 4 }
+    else if mult >= 3.0 { 3 }
+    else if mult >= 2.0 { 2 }
+    else { 0 }
+}
+
+pub fn combo_tier_big(at: i64) -> bool {
+    at >= 5
+}
+
+pub fn slot_dud(stage: u64) -> f64 {
+    900.0 + stage.to_f64() * 180.0
+}
+
+pub fn jackpot_base(stage: u64) -> f64 {
+    1600.0 + stage.to_f64() * 380.0
+}
+
+fn pick_symbol(mut rng: Mulberry32) -> u8 {
+    let total = symbol_count()
+    let roll = rng.next() * total
+    let ids = [0u8, 1u8, 2u8, 3u8, 4u8, 5u8, 6u8]
+    let r = roll
+    for id in ids {
+        let w = symbol_weight(id.to_u64())
+        if r <= w { return id }
+        let nr = r - w
+        r = nr
+    }
+    6u8
+}
+
+pub fn roll_slot(mut rng: Mulberry32) -> Slot {
+    let r0 = pick_symbol(mut rng)
+    let r1 = pick_symbol(mut rng)
+    let r2 = pick_symbol(mut rng)
+    let reels = [r0, r1, r2]
+    let counts = [0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64]
+    for i in 0..3 {
+        counts[reels[i].to_u64()] += 1
+    }
+    let match_id: i64 = SYM_NONE
+    let best: u64 = 0
+    for id in 0..7u64 {
+        let c = counts[id]
+        if c > best {
+            best = c
+            match_id = id.to_i64()
+        }
+    }
+    if best < 2 {
+        Slot { reels, match_id: SYM_NONE, count: 0 }
+    } else {
+        Slot { reels, match_id, count: best }
+    }
+}

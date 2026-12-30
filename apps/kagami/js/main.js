@@ -184,7 +184,7 @@ async function boot() {
         form: p.form, bloom: Math.round(p.bloom), bloomT: +(+p.bloomT).toFixed(2), dash: p.dashCharges, dashMax: p.dashMax,
         shield: p.shield, castCd: +(+p.castCd).toFixed(2), skillId: [...p.skillId], skillCd: p.skillCd.map((v) => +(+v).toFixed(2)), skillLv: [...p.skillLv],
       },
-      boss: b.present ? { id: ['bell_widow', 'ink_crane', 'mirror_thief'][Math.min(2, Math.floor((h.stage || 0) / 2))], x: Math.round(b.x), y: Math.round(b.y), hp: Math.round(b.hp), maxHp: b.maxHp, phase: b.phase, state: b.state, moveId: b.moveId, poise: Math.round(b.poise) } : null,
+      boss: b.present ? { id: ['bell_widow', 'ink_crane', 'mirror_thief'][Math.min(2, h.region || 0)], x: Math.round(b.x), y: Math.round(b.y), hp: Math.round(b.hp), maxHp: b.maxHp, phase: b.phase, state: b.state, moveId: b.moveId, poise: Math.round(b.poise) } : null,
       enemies: s.enemies.length, projectiles: s.projectiles.length, telegraphs: s.telegraphs.length, zones: s.zones.length, fx: s.fx.length,
       draft: h.runScene === 4 ? { choices: s.choices.draft.map((c) => c.id), cursor: host.draftCursor } : null,
       gates: s.choices.gates.map((g) => ({ type: g.type, x: g.x, y: g.y })),

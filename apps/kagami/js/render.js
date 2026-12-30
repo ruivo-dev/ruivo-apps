@@ -357,7 +357,7 @@ function drawStationProp(ctx, s, host, time, near) {
     drawActor(ctx, 'kiku', x, y + 14, { clip: 'idle', t: time + 1.2, dur: 0, dirX: -1, dirY: 0.2, face: -1, alpha: 1, time, seed: 3, scale: 1 });
   } else if (s.id === 'moonfall') {
     // Moonfall pact dial: bronze armillary ring, crescent, crimson gem when ON
-    const locked = host.meta.clears < 1, on = host.meta.moonfall && !locked;
+    const locked = host.meta.clears < 1, pl = locked ? 0 : clamp(host.meta.pact | 0, 0, 3), on = pl > 0;
     const glow = on ? 'rgba(255,90,95,0.35)' : locked ? 'rgba(105,146,176,0.12)' : 'rgba(255,220,140,0.22)';
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y - 20, 26, 0, TAU); ctx.fill(); ctx.restore();
@@ -393,7 +393,7 @@ function drawStationLabel(ctx, s, host, time, near) {
   if (s.id === 'arsenal') sub = WEAPONS[host.meta.weapon | 0].name;
   if (s.id === 'descent') sub = host.runSave ? `CONTINUE · STAGE ${(host.runSave.stage | 0) + 1}` : 'BEGIN RUN';
   if (s.id === 'mirror') sub = `${host.meta.moon} MOON`;
-  if (s.id === 'moonfall') sub = host.meta.clears < 1 ? 'LOCKED · CLEAR THE MOON' : host.meta.moonfall ? 'ON · +25% MOON' : 'OFF · TURN IT UP';
+  if (s.id === 'moonfall') sub = host.meta.clears < 1 ? 'LOCKED · CLEAR THE MOON' : (host.meta.pact | 0) > 0 ? `MOONFALL ${'I'.repeat(clamp(host.meta.pact | 0, 0, 3))} · +${25 * clamp(host.meta.pact | 0, 0, 3)}% MOON` : 'OFF · TURN IT UP';
   const lwidth = Math.max(displayWidth(s.label, 1), textWidth(sub || '', 1)) + 14;
   panel(ctx, x - lwidth / 2, ly - 4, lwidth, sub ? 24 : 14, {
     fill: 'rgba(7,11,24,0.88)', border: near ? 'rgba(255,233,168,0.95)' : 'rgba(105,146,176,0.45)',
@@ -441,7 +441,7 @@ function drawHub(ctx, host, art, time) {
     const p = h.near.id === 'descent' ? (host.runSave ? 'CONTINUE RUN' : 'BEGIN A RUN')
       : h.near.id === 'mirror' ? 'OPEN THE MIRROR'
       : h.near.id === 'arsenal' ? 'CYCLE BLADE'
-      : h.near.id === 'moonfall' ? (host.meta.clears < 1 ? 'MOONFALL LOCKED · CLEAR THE MOON' : host.meta.moonfall ? 'TURN MOONFALL OFF' : 'TURN MOONFALL ON')
+      : h.near.id === 'moonfall' ? (host.meta.clears < 1 ? 'MOONFALL LOCKED · CLEAR THE MOON' : `RAISE MOONFALL ${'I'.repeat(clamp(((host.meta.pact | 0) % 3) + 1, 1, 3))} · +${25 * (((host.meta.pact | 0) % 3) + 1)}% MOON`)
       : 'TALK TO KIKU';
     const w = textWidth(p, 1) + 54;
     panel(ctx, 320 - w / 2, H - 34, w, 24, { fill: 'rgba(7,11,24,0.88)' });
@@ -665,6 +665,21 @@ function drawRun(ctx, host, art, time, dt) {
   // the keeper is always drawn last (on top) so boss sprites never hide her
   for (const a of actors) if (!a.player) a.draw();
   for (const a of actors) if (a.player) a.draw();
+  // Round 18: status pips above yokai (chill cyan / mark pink / burn orange).
+  for (const e of snap.enemies) {
+    const fl = e.flags | 0;
+    let k = 0;
+    const py = Math.round(e.y - 48);
+    const pip = (col) => {
+      const px = Math.round(e.x - 7 + k * 6);
+      lctx.fillStyle = '#070a14'; lctx.fillRect(px - 1, py - 1, 6, 6);
+      lctx.fillStyle = col; lctx.fillRect(px, py, 4, 4);
+      k++;
+    };
+    if ((fl & 2) !== 0) pip('#7fd8ff');
+    if ((fl & 4) !== 0) pip('#ff8ab0');
+    if ((fl & 8) !== 0) pip('#ff9a4d');
+  }
   lctx.setTransform(1, 0, 0, 1, 0, 0);
   lctx.globalCompositeOperation = 'source-atop';
   lctx.drawImage(getActorGrade(h.region | 0), 0, 0);
@@ -1449,7 +1464,8 @@ function drawHud(ctx, host, snap, time) {
 
   // --- context hints
   if (h.runScene === RUN_SCENE.ARENA && h.wave === 0 && h.roomT < 2.6) {
-    drawText(ctx, REGIONS[clamp(h.region | 0, 0, 2)].arenaTitle, W / 2, 78, { size: 1, color: UI.goldHi, align: 'center', outline: '#070a14' });
+    const regSet = REGIONS[clamp(h.region | 0, 0, 2)];
+  drawText(ctx, (regSet.arenaTitles || [regSet.arenaTitle])[clamp(h.variant | 0, 0, 2)], W / 2, 78, { size: 1, color: UI.goldHi, align: 'center', outline: '#070a14' });
   }
 }
 
@@ -1509,7 +1525,8 @@ function drawDraft(ctx, host, snap, time) {
     ctx.fillStyle = mixHex(oc, '#0b1020', 0.55); ctx.fillRect(x + 1, y + 1, cw - 2, 20);
     ctx.fillStyle = oc; ctx.fillRect(x + 1, y + 21, cw - 2, 1);
     drawText(ctx, s.owner, x + 8, y + 6, { size: 1, color: mixHex(oc, '#ffffff', 0.35) });
-    drawText(ctx, s.kind === 'active' ? 'ART' : s.verb ? 'VERB' : s.rarity === 'duo' ? 'DUO' : 'PASSIVE', x + cw - 8, y + 6, { size: 1, color: sel ? UI.goldHi : oc, align: 'right' });
+    const duoHint = SKILLS.find((d) => d.rarity === 'duo' && d.duo && (lv[d.id] | 0) === 0 && ((d.duo[0] === s.id && (lv[d.duo[1]] | 0) > 0) || (d.duo[1] === s.id && (lv[d.duo[0]] | 0) > 0)));
+    drawText(ctx, duoHint ? 'DUO PAIR' : (s.kind === 'active' ? 'ART' : s.verb ? 'VERB' : s.rarity === 'duo' ? 'DUO' : 'PASSIVE'), x + cw - 8, y + 6, { size: 1, color: duoHint ? '#ffd45e' : (sel ? UI.goldHi : oc), align: 'right' });
     // icon medallion: 64x64 pack icon in a 68px tile with patron glow
     const ix = x + cw / 2 - 34, iy = y + 28;
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
@@ -1665,8 +1682,8 @@ function drawEvent(ctx, host, snap, time) {
   eg.addColorStop(0, 'rgba(127,224,184,0.28)'); eg.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = eg; ctx.fillRect(24, 96, 152, 176); ctx.restore();
   let drewArt = false;
   // bespoke RD Flow 64 event illustration (2× = 128 px) with pack fallbacks
-  if (rdflowReady(ev.key)) {
-    drawRdflow(ctx, ev.key, 36, 112, 2);
+  if (rdflowReady(ev.art || ev.key)) {
+    drawRdflow(ctx, ev.art || ev.key, 36, 112, 2);
     drewArt = true;
   } else if (ev.key === 'lantern_fox') {
     // the white fox itself — kitsune sheet, 1× on a soft lantern glow
@@ -1708,10 +1725,10 @@ function drawDead(ctx, host, snap, time) {
   const pw = 380, ph = 180, px = (W - pw) / 2, py = 90;
   panel(ctx, px, py, pw, ph, { fill: 'rgba(8,12,26,0.96)', border: 'rgba(232,74,60,0.8)' });
   drawDisplay(ctx, 'THE MOON REMEMBERS YOU', W / 2, py + 16, { scale: 1, color: '#ff9a8a', align: 'center' });
-  drawText(ctx, `DEPTH ${d.depth} OF 6`, W / 2, py + 38, { size: 1, color: UI.steel2, align: 'center' });
+  drawText(ctx, `DEPTH ${d.depth} OF 9`, W / 2, py + 38, { size: 1, color: UI.steel2, align: 'center' });
   drawText(ctx, `MOON PAY  +${d.pay}`, W / 2, py + 56, { size: 2, color: UI.goldHi, align: 'center' });
   drawText(ctx, `MOON HELD  ${d.total}`, W / 2, py + 78, { size: 1, color: UI.paper, align: 'center' });
-  drawText(ctx, `FOES ${snap.header.kills | 0} · TIME ${fmtTime(snap.header.runTime || 0)} · STAGE ${d.depth}/6`, W / 2, py + 92, { size: 1, color: UI.steel3, align: 'center' });
+  drawText(ctx, `FOES ${snap.header.kills | 0} · TIME ${fmtTime(snap.header.runTime || 0)} · STAGE ${d.depth}/9`, W / 2, py + 92, { size: 1, color: UI.steel3, align: 'center' });
   drawText(ctx, 'ENTER · RETRY THE CHAMBER INSTANTLY (PAY FORFEITED)', W / 2, py + 118, { size: 1, color: '#ffe9a8', align: 'center' });
   drawText(ctx, `ESC · BANK +${d.pay} MOON & RETURN TO HALL`, W / 2, py + 134, { size: 1, color: UI.steel2, align: 'center' });
 }
@@ -1769,7 +1786,7 @@ function drawPause(ctx, host, snap, time) {
   for (let id = 0; id < SKILLS.length; id++) if (SKILLS[id].kind === 'passive' && lv[id] > 0) pass.push(id);
   const cols = pass.length > 8 ? 3 : 2;
   const colW = Math.floor((bw - 24 - (cols - 1) * 8) / cols);
-  const bottom = by + bh - 46;
+  const bottom = by + bh - 54;
   for (let c = 0; c < cols; c++) {
     let cy = y;
     for (const id of pass.filter((_, idx) => idx % cols === c)) {
@@ -1782,12 +1799,13 @@ function drawPause(ctx, host, snap, time) {
       cy += 2;
     }
   }
-  // bottom stats + controls (wrapped so nothing clips off the panel)
-  ctx.fillStyle = 'rgba(180,211,230,0.2)'; ctx.fillRect(bx + 12, by + bh - 42, bw - 24, 1);
+  // bottom stats + controls (both wrapped so nothing clips off the panel)
+  ctx.fillStyle = 'rgba(180,211,230,0.2)'; ctx.fillRect(bx + 12, by + bh - 50, bw - 24, 1);
   const statTxt = `HP ${Math.ceil(p.hp)}/${Math.round(p.maxHp)} · MAGICK ${Math.floor(p.magick)}/${Math.round(p.magickMax)} · GILT ${snap.header.gilt} · MOONRISE ${p.bloomT > 0 ? p.bloomT.toFixed(1) + 'S' : '0%'} · DASH ${p.dashCharges}/${p.dashMax} · BLOOM ${Math.round(p.bloom)}%`;
   const statLines = wrapText(ctx, statTxt, bw - 28, 1);
-  for (let i = 0; i < Math.min(2, statLines.length); i++) drawText(ctx, statLines[i], bx + 14, by + bh - 36 + i * 9, { size: 1, color: UI.steel2 });
-  drawText(ctx, 'J LIGHT · K HEAVY/OMEGA · SPACE DASH/SPRINT · L PARRY · Q CAST · F FORM', bx + 14, by + bh - 12, { size: 1, color: UI.steel1 });
+  for (let i = 0; i < Math.min(2, statLines.length); i++) drawText(ctx, statLines[i], bx + 14, by + bh - 44 + i * 9, { size: 1, color: UI.steel2 });
+  const ctrlLines = wrapText(ctx, 'J LIGHT · K HEAVY/OMEGA · SPACE DASH/SPRINT · L PARRY · Q CAST · F FORM', bw - 28, 1);
+  for (let i = 0; i < Math.min(2, ctrlLines.length); i++) drawText(ctx, ctrlLines[i], bx + 14, by + bh - 25 + i * 9, { size: 1, color: UI.steel1 });
 }
 
 function drawMap(ctx, host, snap, time) {
@@ -1795,16 +1813,18 @@ function drawMap(ctx, host, snap, time) {
   const pw = 548, ph = 286, px = (W - pw) / 2, py = 30;
   panel(ctx, px, py, pw, ph, { fill: 'rgba(8,12,26,0.97)' });
   drawDisplay(ctx, 'ROUTE MAP', px + 20, py + 12, { scale: 2, color: '#fff3d6' });
-  drawText(ctx, `STAGE ${snap.header.stage + 1} OF 6`, px + pw - 20, py + 22, { size: 1, color: UI.goldHi, align: 'right' });
-  // route: 6 nodes grouped by act
+  drawText(ctx, `STAGE ${snap.header.stage + 1} OF 9`, px + pw - 20, py + 22, { size: 1, color: UI.goldHi, align: 'right' });
+  // route: 9 nodes grouped by act (arena -> arena -> boss per biome)
   const nodes = [];
-  for (let i = 0; i < 6; i++) {
-    const col = i % 2, row = Math.floor(i / 2);
-    nodes.push({ i, x: px + 74 + row * 194 + col * 70, y: py + 104 + (col === 0 ? 14 : -6), boss: col === 1, region: row });
+  for (let r = 0; r < 3; r++) {
+    for (let j = 0; j < 3; j++) {
+      const i = r * 3 + j;
+      nodes.push({ i, x: px + 64 + r * 160 + j * 44, y: py + 108, boss: j === 2, region: r });
+    }
   }
   // path lines
   ctx.strokeStyle = 'rgba(180,211,230,0.28)'; ctx.lineWidth = 2;
-  for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.moveTo(nodes[i].x, nodes[i].y); ctx.lineTo(nodes[i + 1].x, nodes[i + 1].y); ctx.stroke(); }
+  for (let i = 0; i < 8; i++) { ctx.beginPath(); ctx.moveTo(nodes[i].x, nodes[i].y); ctx.lineTo(nodes[i + 1].x, nodes[i + 1].y); ctx.stroke(); }
   // act bands
   const regCols = ['#ff8f66', '#7fe0b8', '#b4a6ff'];
   for (let r = 0; r < 3; r++) {
@@ -1819,14 +1839,14 @@ function drawMap(ctx, host, snap, time) {
     const cleared = n.i < (snap.header.stage | 0);
     const col = regCols[n.region];
     const pulse = cur ? 2 + Math.sin(time * 4) * 1.5 : 0;
-    if (cur) { ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(n.x, n.y, 18 + pulse, 0, TAU); ctx.stroke(); }
+    if (cur) { ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(n.x, n.y, 14 + pulse, 0, TAU); ctx.stroke(); }
     ctx.fillStyle = cleared ? '#233250' : cur ? '#223058' : '#10182c';
-    ctx.beginPath(); ctx.arc(n.x, n.y, 15, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(n.x, n.y, 12, 0, TAU); ctx.fill();
     ctx.strokeStyle = cleared ? 'rgba(180,211,230,0.6)' : cur ? '#ffe9a8' : mixHex(col, '#0b1020', 0.4); ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(n.x, n.y, 15, 0, TAU); ctx.stroke();
-    drawGlyph(ctx, n.boss ? 'skull' : 'art', n.x, n.y, n.boss ? 15 : 14, cleared ? UI.steel2 : cur ? '#fff3d6' : col, time);
-    drawText(ctx, n.boss ? 'BOSS' : 'ARENA', n.x, n.y + 21, { size: 1, color: cur ? '#ffe9a8' : UI.steel2, align: 'center' });
-    if (cleared) { ctx.fillStyle = '#7fe0b8'; ctx.fillRect(n.x + 8, n.y - 16, 8, 3); ctx.fillRect(n.x + 12, n.y - 18, 3, 8); }
+    ctx.beginPath(); ctx.arc(n.x, n.y, 12, 0, TAU); ctx.stroke();
+    drawGlyph(ctx, n.boss ? 'skull' : 'art', n.x, n.y, n.boss ? 12 : 11, cleared ? UI.steel2 : cur ? '#fff3d6' : col, time);
+    drawText(ctx, n.boss ? 'BOSS' : 'ARENA', n.x, n.y + 17, { size: 1, color: cur ? '#ffe9a8' : UI.steel2, align: 'center' });
+    if (cleared) { ctx.fillStyle = '#7fe0b8'; ctx.fillRect(n.x + 6, n.y - 13, 7, 3); ctx.fillRect(n.x + 10, n.y - 15, 3, 7); }
   }
   // legend + controls
   ctx.fillStyle = 'rgba(180,211,230,0.2)'; ctx.fillRect(px + 20, py + 168, pw - 40, 1);

@@ -1,5 +1,42 @@
 namespace kagami
 
+// Round 18 status families:
+//   CHILL = slow_t (flags bit 2) — speed x0.65
+//   MARK  = mark_t (flags bit 4) — takes +25% damage for its duration
+//   BURN  = burn_t (flags bit 8) — damage over time, ticks every 0.45 s
+priv fn apply_mark(mut w: World, idx: u64, dur: f32) {
+    if idx >= MAX_ENEMIES { return }
+    let e = w.enemies[idx]
+    if e.active == 0 || e.hp <= 0.0 { return }
+    e.mark_t = maxf(e.mark_t, dur)
+    e.flags |= 4u32
+    w.enemies[idx] = e
+}
+
+priv fn apply_burn(mut w: World, idx: u64, dur: f32, dps: f32) {
+    if idx >= MAX_ENEMIES { return }
+    let e = w.enemies[idx]
+    if e.active == 0 || e.hp <= 0.0 { return }
+    e.burn_t = maxf(e.burn_t, dur)
+    e.burn_dps = maxf(e.burn_dps, dps)
+    if e.burn_tick <= 0.0 { e.burn_tick = 0.45 }
+    e.flags |= 8u32
+    w.enemies[idx] = e
+}
+
+priv fn apply_mark_radius(mut w: World, x: f32, y: f32, r: f32, dur: f32) {
+    for i: u64 in 0..MAX_ENEMIES {
+        let e = w.enemies[i]
+        if e.active != 0 && e.hp > 0.0 && dist(e.x, e.y, x, y) <= r + e.r {
+            apply_mark(mut w, i, dur)
+        }
+    }
+    let b = w.boss
+    if b.present != 0 && b.state != BS_DEAD && b.state != BS_PHASE && dist(b.x, b.y, x, y) <= r + b.r {
+        w.boss.mark_t = maxf(b.mark_t, dur)
+    }
+}
+
 priv fn raw_player_dmg(w: World, base: f32, flags: u32) -> f32 {
     let dmg = base * damage_rank(w)
     if (flags & DF_CLEAVE) != 0 {
@@ -122,7 +159,7 @@ priv fn damage_enemy(mut w: World, idx: u64, base: f32, poise: f32, kb: f32, dir
     let light = (flags & DF_LIGHT) != 0 && !dot
     let skill_hit = (flags & DF_SKILL) != 0 && !dot
     let raw0 = raw_player_dmg(w, base, flags)
-    let raw = raw0
+    let raw = if !dot && e.mark_t > 0.5 { raw0 * 1.25 } else { raw0 }
     let shield_up = e.kind == 2 && (e.flags & 1) != 0 && e.shield_break_t <= 0.0
     let broke_shield = false
     if shield_up && !dot {
@@ -424,6 +461,7 @@ priv fn damage_boss(mut w: World, base: f32, poise: f32, kb: f32, dirx: f32, dir
         }
     }
     let raw = raw_player_dmg(w, base, flags)
+    if !dot && b.mark_t > 0.5 { raw *= 1.25 }
     if light && !crit && b.state != BS_STUN {
         raw *= 0.875
     }
@@ -670,8 +708,10 @@ priv fn hit_player(mut w: World, dmg: f32, src_x: f32, src_y: f32, parryable: bo
         w.shake = maxf(w.shake, 0.25)
         return 4
     }
-    // Take the hit
-    p.hp -= dmg
+    // Take the hit. Round 18: the final biome (sanctum) hits 50% harder
+    // (rounded), so late-biome mistakes cost 2 petals instead of 1.
+    let dmg_hit = if w.region_idx == 2 { std.f32.round(dmg * 1.5) } else { dmg }
+    p.hp -= dmg_hit
     p.inv = 0.55
     p.hurt_t = 0.25
     p.state = PS_HURT
@@ -703,7 +743,7 @@ priv fn hit_player(mut w: World, dmg: f32, src_x: f32, src_y: f32, parryable: bo
     p.bloom = maxf(0.0, p.bloom - 18.0)
     w.player = p
     w.events |= EV_PLAYER_HURT
-    spawn_text(mut w, TX_PLAYER_DMG, p.x, p.y - 70.0, dmg, 2.0, 0.7)
+    spawn_text(mut w, TX_PLAYER_DMG, p.x, p.y - 70.0, dmg_hit, 2.0, 0.7)
     fx_hit_spark(mut w, p.x, p.y - 24.0, 14.0, 1.0)
     fx_ring(mut w, FX_SHOCK_RING, p.x, p.y, 40.0, 1.0, 0.24)
     fx_flash(mut w, 255.0, 90.0, 60.0, 0.35)

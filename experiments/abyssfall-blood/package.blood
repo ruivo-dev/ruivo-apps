@@ -1,0 +1,6 @@
+Package {
+    name: "abyssfall_blood"
+    version: "0.1.0"
+    entry: "abyssfall_blood.main"
+    ffi: Ffi { symbols: ["bench_workload"] }
+}

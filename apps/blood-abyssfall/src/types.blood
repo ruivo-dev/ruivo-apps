@@ -1,0 +1,286 @@
+namespace abyssfall
+
+pub const BOARD_MIN_X: f64 = -4.9
+pub const BOARD_MAX_X: f64 = 4.9
+pub const BOARD_MIN_Y: f64 = -7.4
+pub const BOARD_MAX_Y: f64 = 7.4
+pub const BOARD_DRAIN_Y: f64 = -7.9
+pub const BOARD_SPAWN_Y: f64 = 6.95
+pub const BALL_R: f64 = 0.27
+pub const PEARL_CAP: u64 = 9
+pub const GRAVITY: f64 = -17.5
+pub const PEG_R: f64 = 0.30
+pub const STAGES_PER_WORLD: u64 = 5
+pub const WORLD_COUNT: u64 = 6
+pub const CARD_COUNT: u64 = 24
+pub const TRIPLE_SHOT_ID: u64 = 9
+
+// Game modes
+pub const MODE_TITLE: u64 = 0
+pub const MODE_AIM: u64 = 1
+pub const MODE_DROP: u64 = 2
+pub const MODE_CLEAR: u64 = 3
+pub const MODE_DRAFT: u64 = 4
+pub const MODE_OVER: u64 = 5
+
+// Anomaly codes
+pub const ANOM_NONE: u64 = 0
+pub const ANOM_CRYSTAL_BLOOM: u64 = 1
+pub const ANOM_COMET_RAIN: u64 = 2
+pub const ANOM_WARD_SURGE: u64 = 3
+pub const ANOM_HOLLOW_VAULT: u64 = 4
+pub const ANOM_DENSE_VAULT: u64 = 5
+pub const ANOM_TWIN_MOONS: u64 = 6
+
+// Daily rule codes
+pub const DAILY_NONE: u64 = 0
+pub const DAILY_HOT: u64 = 1
+pub const DAILY_POCKETS: u64 = 2
+pub const DAILY_TRIPLE: u64 = 3
+pub const DAILY_DICE: u64 = 4
+pub const DAILY_FUSE: u64 = 5
+
+// Slot symbol codes (same order as rewards.js SLOT_SYMBOLS)
+pub const SYM_CHERRY: u64 = 0
+pub const SYM_BELL: u64 = 1
+pub const SYM_LEMON: u64 = 2
+pub const SYM_CLOVER: u64 = 3
+pub const SYM_DIAMOND: u64 = 4
+pub const SYM_BAR: u64 = 5
+pub const SYM_JACKPOT: u64 = 6
+pub const SYM_NONE: i64 = -1
+
+/// One generated point used by the pattern generators.
+@derive(Copy)
+pub struct Point {
+    x: f64
+    y: f64
+}
+
+@derive(Copy, Eq)
+pub enum PegType {
+    Peg
+    Ward
+    Warden
+    Guard
+    Crystal
+    Bomb
+    Prism
+    Heart
+    Lucky
+}
+
+@derive(Copy, Eq)
+pub enum BossKind {
+    None
+    Eye
+    Maw
+    Angler
+    Shark
+    Vault
+    Collector
+}
+
+@derive(Copy, Eq)
+pub enum Anomaly {
+    None
+    CrystalBloom
+    CometRain
+    WardSurge
+    HollowVault
+    DenseVault
+    TwinMoons
+}
+
+@derive(Copy)
+pub struct Peg {
+    id: u64
+    x: f64
+    y: f64
+    r: f64
+    kind: PegType
+    hp: i64
+    max_hp: i64
+    alive: bool
+    cool: f64
+    orbit: bool
+    orbit_rx: f64
+    orbit_ry: f64
+    orbit_angle: f64
+    variant: BossKind
+    base_x: f64
+    base_y: f64
+    phase: i64
+    sweep_axis: i8
+    sweep_amp: f64
+    sweep_max: f64
+    sweep_mode: u8
+    blink_k: i64
+    magnet: i64
+    shielded: bool
+}
+
+pub fn Peg.basic(id: u64, x: f64, y: f64) -> Peg {
+    Peg {
+        id,
+        x,
+        y,
+        r: PEG_R,
+        kind: .Peg,
+        hp: 1,
+        max_hp: 1,
+        alive: true,
+        cool: 0.0,
+        orbit: false,
+        orbit_rx: 0.0,
+        orbit_ry: 0.0,
+        orbit_angle: 0.0,
+        variant: .None,
+        base_x: x,
+        base_y: y,
+        phase: 1,
+        sweep_axis: -1,
+        sweep_amp: 0.0,
+        sweep_max: 0.0,
+        sweep_mode: 0,
+        blink_k: 0,
+        magnet: 0,
+        shielded: false,
+    }
+}
+
+pub struct Stage {
+    index: u64
+    world: u64
+    step: u64
+    boss: bool
+    boss_kind: BossKind
+    payout: f64
+    seal_gate: bool
+    anomaly: Anomaly
+    pegs: Vec<Peg>
+    theme: u64
+    boss_reserve: Vec<Point>
+    boss_t: f64
+}
+
+pub fn peg_type_code(k: PegType) -> u64 {
+    match k {
+        .Peg => 0,
+        .Ward => 1,
+        .Warden => 2,
+        .Guard => 3,
+        .Crystal => 4,
+        .Bomb => 5,
+        .Prism => 6,
+        .Heart => 7,
+        .Lucky => 8,
+    }
+}
+
+pub fn boss_kind_code(k: BossKind) -> u64 {
+    match k {
+        .None => 0,
+        .Eye => 1,
+        .Maw => 2,
+        .Angler => 3,
+        .Shark => 4,
+        .Vault => 5,
+        .Collector => 6,
+    }
+}
+
+pub fn anomaly_code(a: Anomaly) -> u64 {
+    match a {
+        .None => ANOM_NONE,
+        .CrystalBloom => ANOM_CRYSTAL_BLOOM,
+        .CometRain => ANOM_COMET_RAIN,
+        .WardSurge => ANOM_WARD_SURGE,
+        .HollowVault => ANOM_HOLLOW_VAULT,
+        .DenseVault => ANOM_DENSE_VAULT,
+        .TwinMoons => ANOM_TWIN_MOONS,
+    }
+}
+
+pub fn anomaly_from_code(code: i64) -> Anomaly {
+    let c = code
+    if c == 1 { .CrystalBloom }
+    else if c == 2 { .CometRain }
+    else if c == 3 { .WardSurge }
+    else if c == 4 { .HollowVault }
+    else if c == 5 { .DenseVault }
+    else if c == 6 { .TwinMoons }
+    else { .None }
+}
+
+pub fn anomaly_chip_code(a: Anomaly) -> u64 { anomaly_code(a) }
+
+@derive(Copy)
+pub struct Lane {
+    dx: f64
+    vx: f64
+    vy: f64
+}
+
+@derive(Copy)
+pub struct DropPlan {
+    count: u64
+    lanes: [Lane; 3]
+}
+
+pub fn DropPlan.none() -> DropPlan {
+    DropPlan { count: 0, lanes: [Lane { dx: 0.0, vx: 0.0, vy: -1.6 }, Lane { dx: 0.0, vx: 0.0, vy: -1.6 }, Lane { dx: 0.0, vx: 0.0, vy: -1.6 }] }
+}
+
+@derive(Copy)
+pub struct Wager {
+    id: u8 // 0 none, 1 ward, 2 rich
+    accepted: bool
+    done: bool
+    win: f64
+    loss: f64
+}
+
+pub fn Wager.none() -> Wager {
+    Wager { id: 0, accepted: false, done: false, win: 0.0, loss: 0.0 }
+}
+
+@derive(Copy)
+pub struct Slot {
+    reels: [u8; 3]
+    match_id: i64
+    count: u64
+}
+
+pub fn Slot.none() -> Slot {
+    Slot { reels: [0, 0, 0], match_id: SYM_NONE, count: 0 }
+}
+
+/// Boss phase from remaining hp: 1 fresh, 2 at two-thirds, 3 at one-third.
+pub fn boss_phase_for(hp: i64, max_hp: i64) -> i64 {
+    if hp <= 0 || max_hp <= 0 { 0 }
+    else if hp * 3 <= max_hp { 3 }
+    else if hp * 3 <= max_hp * 2 { 2 }
+    else { 1 }
+}
+
+pub fn world_index_for_stage(stage: u64) -> u64 {
+    let s = if stage < 1 { 1 } else { stage }
+    ((s - 1) / STAGES_PER_WORLD) % WORLD_COUNT
+}
+
+pub fn world_for_stage(stage: u64) -> u64 { world_index_for_stage(stage) + 1 }
+
+pub fn stage_step(stage: u64) -> u64 {
+    let s = if stage < 1 { 1 } else { stage }
+    ((s - 1) % STAGES_PER_WORLD) + 1
+}
+
+pub fn is_world_boss(stage: u64) -> bool { stage_step(stage) == STAGES_PER_WORLD }
+
+pub fn stage_theme(stage: u64) -> u64 { world_index_for_stage(stage) }
+
+pub fn head_start_picks(world: u64) -> u64 {
+    let w = if world < 1 { 1 } else { world }
+    std.num.min(8, (w - 1) * 2)
+}

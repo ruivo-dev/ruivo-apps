@@ -1,0 +1,383 @@
+namespace abyssfall
+
+pub const OUT_LEN: u64 = 6144
+const PEG_OFF: u64 = 160
+const PEG_STRIDE: u64 = 24
+const MAX_PEGS: u64 = 160
+const BALL_OFF: u64 = 4000
+const BALL_STRIDE: u64 = 8
+const MAX_BALLS: u64 = 16
+const EVENT_OFF: u64 = 4160
+const EVENT_STRIDE: u64 = 8
+const MAX_EVENTS: u64 = 128
+
+fn b2f(b: bool) -> f64 { if b { 1.0 } else { 0.0 } }
+
+fn write_snapshot(g: Game, mut out: [f64]) -> u32 {
+    if out.len() < OUT_LEN { return 0 }
+    out[0] = g.mode.to_f64()
+    out[1] = g.score
+    out[2] = g.combo.to_f64()
+    out[3] = mult_now(g)
+    out[4] = g.best_combo
+    out[5] = g.jackpot
+    out[6] = g.comets.to_f64()
+    out[7] = g.nudges.to_f64()
+    out[8] = g.prism
+    out[9] = g.aim_x
+    out[10] = g.stage_index.to_f64()
+    out[11] = g.stage.world.to_f64()
+    out[12] = g.stage.step.to_f64()
+    out[13] = b2f(g.stage.boss)
+    out[14] = boss_kind_code(g.stage.boss_kind).to_f64()
+    out[15] = g.stage.payout
+    out[16] = b2f(g.stage.seal_gate)
+    out[17] = anomaly_code(g.stage.anomaly).to_f64()
+    out[18] = g.gate_x
+    out[19] = g.gate_catches.to_f64()
+    out[20] = g.gate_phase
+    out[21] = g.drop_plan.count.to_f64()
+    out[22] = g.drop_plan.lanes[0].dx
+    out[23] = g.drop_plan.lanes[0].vx
+    out[24] = g.drop_plan.lanes[0].vy
+    out[25] = g.drop_plan.lanes[1].dx
+    out[26] = g.drop_plan.lanes[1].vx
+    out[27] = g.drop_plan.lanes[1].vy
+    out[28] = g.drop_plan.lanes[2].dx
+    out[29] = g.drop_plan.lanes[2].vx
+    out[30] = g.drop_plan.lanes[2].vy
+    out[31] = g.drop_hits.to_f64()
+    out[32] = b2f(g.drop_ward_hit)
+    out[33] = g.drop_score
+    out[34] = g.jackpot_at_drop
+    out[35] = g.tier_seen.to_f64()
+    out[36] = g.hit_count.to_f64()
+    out[37] = g.clear_timer
+    out[38] = b2f(g.slot_shown)
+    out[39] = b2f(g.slot_pending)
+    out[40] = g.slot.reels[0].to_f64()
+    out[41] = g.slot.reels[1].to_f64()
+    out[42] = g.slot.reels[2].to_f64()
+    out[43] = g.slot.match_id.to_f64()
+    out[44] = g.slot.count.to_f64()
+    out[45] = g.draft_hand.len().to_f64()
+    out[46] = if g.draft_hand.len() > 0 { g.draft_hand[0].to_f64() } else { 0.0 }
+    out[47] = if g.draft_hand.len() > 1 { g.draft_hand[1].to_f64() } else { 0.0 }
+    out[48] = if g.draft_hand.len() > 2 { g.draft_hand[2].to_f64() } else { 0.0 }
+    out[49] = b2f(g.draft_rerolled)
+    out[50] = g.draft_luck.to_f64()
+    out[51] = b2f(g.second_wind_used)
+    out[52] = b2f(g.drop_ward_break)
+    out[53] = g.house_rules.to_f64()
+    out[54] = g.bosses_broken.to_f64()
+    out[55] = g.wager.id.to_f64()
+    out[56] = b2f(g.wager.accepted)
+    out[57] = b2f(g.wager.done)
+    out[58] = g.wager.win
+    out[59] = g.wager.loss
+    out[60] = g.mab_charges.to_f64()
+    out[61] = g.mab_max.to_f64()
+    out[62] = b2f(g.tutorial)
+    out[63] = g.tutorial_step.to_f64()
+    out[64] = g.tutorial_drops.to_f64()
+    out[65] = b2f(g.daily)
+    out[66] = g.daily_rule.to_f64()
+    out[67] = b2f(g.record_beat)
+    out[68] = g.stage.boss_t
+    out[69] = g.events.len().to_f64()
+    out[70] = g.stage.pegs.len().to_f64()
+    out[71] = g.balls.len().to_f64()
+
+    // Modifier bag.
+    out[80] = g.mods.extra_comets.to_f64()
+    out[81] = g.mods.nudge_max.to_f64()
+    out[82] = g.mods.score_mult
+    out[83] = g.mods.multiball
+    out[84] = g.mods.bounce
+    out[85] = g.mods.radius
+    out[86] = g.mods.combo_keep
+    out[87] = g.mods.magnet.to_f64()
+    out[88] = g.mods.pull
+    out[89] = g.mods.chain.to_f64()
+    out[90] = g.mods.ward_damage.to_f64()
+    out[91] = g.mods.crit
+    out[92] = b2f(g.mods.slow_drain)
+    out[93] = g.mods.prism_time
+    out[94] = g.mods.jackpot_gain
+    out[95] = g.mods.gate_bonus.to_f64()
+    out[96] = g.mods.fever_at
+    out[97] = g.mods.echo
+    out[98] = g.mods.luck.to_f64()
+    out[99] = g.mods.comet_heal.to_f64()
+    out[100] = g.mods.bomb_drop
+    out[101] = b2f(g.mods.second_wind)
+    out[102] = g.mods.slot_boost.to_f64()
+    out[103] = g.mods.pair_boost.to_f64()
+    out[104] = g.mods.blast.to_f64()
+    out[105] = g.mods.ward_chain.to_f64()
+    out[106] = b2f(g.mods.triple_shot)
+
+    // Owned card stacks.
+    for i in 0..CARD_COUNT {
+        out[112 + i] = g.owned[i].to_f64()
+    }
+
+    let pcount = std.num.min(g.stage.pegs.len(), MAX_PEGS)
+    for i in 0..pcount {
+        let p = g.stage.pegs[i]
+        let o = PEG_OFF + i * PEG_STRIDE
+        out[o] = p.x
+        out[o + 1] = p.y
+        out[o + 2] = p.r
+        out[o + 3] = peg_type_code(p.kind).to_f64()
+        out[o + 4] = p.hp.to_f64()
+        out[o + 5] = p.max_hp.to_f64()
+        out[o + 6] = b2f(p.alive)
+        out[o + 7] = p.cool
+        out[o + 8] = b2f(p.orbit)
+        out[o + 9] = p.orbit_rx
+        out[o + 10] = p.orbit_ry
+        out[o + 11] = p.orbit_angle
+        out[o + 12] = boss_kind_code(p.variant).to_f64()
+        out[o + 13] = p.phase.to_f64()
+        out[o + 14] = b2f(p.shielded)
+        out[o + 15] = p.magnet.to_f64()
+        out[o + 16] = p.sweep_axis.to_f64()
+        out[o + 17] = p.sweep_amp
+        out[o + 18] = p.sweep_max
+        out[o + 19] = p.sweep_mode.to_f64()
+        out[o + 20] = p.base_x
+        out[o + 21] = p.base_y
+    }
+    let bcount = std.num.min(g.balls.len(), MAX_BALLS)
+    for i in 0..bcount {
+        let b = g.balls[i]
+        let o = BALL_OFF + i * BALL_STRIDE
+        out[o] = b.x
+        out[o + 1] = b.y
+        out[o + 2] = b.vx
+        out[o + 3] = b.vy
+        out[o + 4] = b.r
+        out[o + 5] = b2f(b.alive)
+        out[o + 6] = b.age
+        out[o + 7] = b2f(b.near_drain)
+    }
+    let ecount = std.num.min(g.events.len(), MAX_EVENTS)
+    for i in 0..ecount {
+        let ev = g.events[i]
+        let o = EVENT_OFF + i * EVENT_STRIDE
+        out[o] = ev.code.to_f64()
+        out[o + 1] = ev.a
+        out[o + 2] = ev.b
+        out[o + 3] = ev.c
+        out[o + 4] = ev.d
+        out[o + 5] = ev.e
+        out[o + 6] = ev.f
+        out[o + 7] = ev.g
+    }
+    OUT_LEN.to_u32()
+}
+
+@export("game_new")
+pub fn game_new(seed: u32) -> u64 {
+    let g = new_game(seed)
+    match std.hot.try_box_new(move g) {
+        .Ok(h) => h,
+        .Err(_) => 0,
+    }
+}
+
+@export("game_free")
+pub fn game_free(handle: u64) -> i32 {
+    if std.hot.try_box_drop<Game>(handle) { 1 } else { 0 }
+}
+
+@export("game_snapshot")
+pub fn game_snapshot(handle: u64, mut out: [f64]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return 0 }
+    let n = write_snapshot(g, mut out)
+    let _ = std.hot.try_box_put<Game>(handle, move g)
+    n
+}
+
+@export("game_clear_events")
+pub fn game_clear_events(handle: u64) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g =>
+        g.events.clear()
+        1
+    } ?? 0
+}
+
+@export("game_reset")
+pub fn game_reset(handle: u64, seed: u32, start_world: u32, daily: u32, daily_rule: u32, house_rules: u32, perk_core: i32, perk_tilt: i32, perk_lens: i32, perk_twin: i32, perk_gate: i32, perk_boost: i32, perk_broker: i32, perk_spark: i32, tutorial: u32) -> i32 {
+    let perks = Perks {
+        core: perk_core.to_i64(),
+        tilt: perk_tilt.to_i64(),
+        lens: perk_lens.to_i64(),
+        twin: perk_twin.to_i64(),
+        gate: perk_gate.to_i64(),
+        boost: perk_boost.to_i64(),
+        broker: perk_broker.to_i64(),
+        spark: perk_spark.to_i64(),
+    }
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g =>
+        reset_run(mut g, seed, start_world.to_u64(), daily != 0, daily_rule.to_u64(), house_rules.to_u64(), perks, tutorial != 0)
+        1
+    } ?? 0
+}
+
+@export("game_aim")
+pub fn game_aim(handle: u64, x: f64) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g => aim(mut g, x); 1 } ?? 0
+}
+
+@export("game_aim_by")
+pub fn game_aim_by(handle: u64, dx: f64) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g => aim_by(mut g, dx); 1 } ?? 0
+}
+
+@export("game_drop")
+pub fn game_drop(handle: u64) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g => drop(mut g); 1 } ?? 0
+}
+
+@export("game_nudge")
+pub fn game_nudge(handle: u64) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g => nudge(mut g); 1 } ?? 0
+}
+
+@export("game_mab")
+pub fn game_mab(handle: u64) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g => mab(mut g); 1 } ?? 0
+}
+
+@export("game_toggle_wager")
+pub fn game_toggle_wager(handle: u64) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g => toggle_wager(mut g); 1 } ?? 0
+}
+
+@export("game_tick")
+pub fn game_tick(handle: u64, dt: f64) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g => tick(mut g, dt); g.mode.to_i32() } ?? -1
+}
+
+@export("game_slot_paid")
+pub fn game_slot_paid(handle: u64) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g => slot_paid(mut g); 1 } ?? 0
+}
+
+@export("game_slot_done")
+pub fn game_slot_done(handle: u64) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g => slot_done(mut g); 1 } ?? 0
+}
+
+@export("game_pick_upgrade")
+pub fn game_pick_upgrade(handle: u64, card_id: u32) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g => pick_upgrade(mut g, card_id.to_u64()); 1 } ?? 0
+}
+
+@export("game_reroll_draft")
+pub fn game_reroll_draft(handle: u64) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g => reroll_draft(mut g); 1 } ?? 0
+}
+
+@export("game_skip_draft")
+pub fn game_skip_draft(handle: u64) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g => skip_draft(mut g); 1 } ?? 0
+}
+
+@export("game_show_title")
+pub fn game_show_title(handle: u64) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g => show_title(mut g); 1 } ?? 0
+}
+
+@export("game_abandon")
+pub fn game_abandon(handle: u64) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g => abandon_run(mut g); 1 } ?? 0
+}
+
+@export("game_debug_jump")
+pub fn game_debug_jump(handle: u64, stage_index: u32, anomaly: i32) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g => debug_jump(mut g, stage_index.to_u64(), anomaly.to_i8()); 1 } ?? 0
+}
+
+@export("game_debug_clear")
+pub fn game_debug_clear(handle: u64) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g => debug_clear(mut g); 1 } ?? 0
+}
+
+@export("game_debug_over")
+pub fn game_debug_over(handle: u64) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g => debug_over(mut g); 1 } ?? 0
+}
+
+@export("game_debug_hit")
+pub fn game_debug_hit(handle: u64, peg_index: u32) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g => debug_hit(mut g, peg_index.to_u64()); 1 } ?? 0
+}
+
+@export("game_debug_hot")
+pub fn game_debug_hot(handle: u64) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g => debug_hot(mut g); 1 } ?? 0
+}
+
+@export("game_add_pearls")
+pub fn game_add_pearls(handle: u64, n: i32) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g =>
+        let overflow = add_pearls(mut g, n.to_i64(), false)
+        overflow.to_i32()
+    } ?? 0
+}
+
+@export("game_debug_set")
+pub fn game_debug_set(handle: u64, key: u32, value: f64) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g =>
+        if key == 1 { g.score = value }
+        else if key == 2 { g.comets = std.f64.max(0.0, value).to_u64() }
+        else if key == 3 { g.nudges = value.to_i64() }
+        else if key == 4 { g.gate_catches = value.to_i64() }
+        else if key == 5 { g.gate_x = value }
+        else if key == 6 { g.drop_score = value }
+        else if key == 7 { g.drop_hits = std.f64.max(0.0, value).to_u64() }
+        else if key == 8 { g.drop_ward_hit = value != 0.0 }
+        else if key == 9 { g.stage_index = std.f64.max(1.0, value).to_u64() }
+        else if key == 10 { g.mods.triple_shot = value != 0.0 }
+        else if key == 11 { g.mods.multiball = value }
+        else if key == 12 { g.mode = MODE_DROP }
+        else if key == 13 { g.score += value }
+        else if key == 14 { g.jackpot = value }
+        else if key == 15 { g.drop_ward_break = value != 0.0 }
+        else if key == 16 { g.gate_phase = value }
+        1
+    } ?? 0
+}
+
+@export("game_debug_set_peg")
+pub fn game_debug_set_peg(handle: u64, index: u32, hp: i32, alive: u32, shielded: u32) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g =>
+        let i = index.to_u64()
+        if i < g.stage.pegs.len() {
+            g.stage.pegs[i].hp = hp.to_i64()
+            g.stage.pegs[i].alive = alive != 0
+            g.stage.pegs[i].shielded = shielded != 0
+            1
+        } else { 0 }
+    } ?? 0
+}
+
+@export("game_debug_spawn_ball")
+pub fn game_debug_spawn_ball(handle: u64, x: f64, y: f64, age: f64) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g =>
+        g.balls.clear()
+        let b = create_ball(x, y, 0.0, -4.0, 0.18)
+        let nb = Ball { x: b.x, y: b.y, vx: b.vx, vy: b.vy, r: b.r, alive: true, age, stuck: 0.0, near_drain: true }
+        g.balls.push(nb)
+        g.mode = MODE_DROP
+        g.acc = 0.0
+        1
+    } ?? 0
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("abyssfall blood\n")?
+}

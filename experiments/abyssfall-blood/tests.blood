@@ -1,0 +1,58 @@
+namespace abyssfall_blood
+
+test "mulberry32 matches the JS generator for seed 7" {
+    let r = Mulberry32.new(7)
+    let a = r.next()
+    let b = r.next()
+    let c = r.next()
+    let d = r.next()
+    assert std.f64.abs(a - 0.01170475315302610) < 1e-15
+    assert std.f64.abs(b - 0.06195825757458806) < 1e-15
+    assert std.f64.abs(c - 0.97690763277933002) < 1e-15
+    assert std.f64.abs(d - 0.69902870571240783) < 1e-15
+}
+
+test "stage generation matches resolved JS parity snapshots" {
+    // First peg coordinates for stage 1, seed 7 (grid pattern).
+    let s1 = generate_stage(1, mut Mulberry32.new(7), 0)
+    assert s1.pegs.len() == 53
+    assert s1.anomaly is .None
+    assert !s1.boss
+    assert s1.pegs[0].kind is .Peg
+    assert std.f64.abs(s1.pegs[0].x - 1.156471) < 1e-6
+    assert std.f64.abs(s1.pegs[0].y - 0.131351) < 1e-6
+    // Boss + anomaly fields for stage 5 / seed 7.
+    let s5 = generate_stage(5, mut Mulberry32.new(7), 0)
+    assert s5.boss
+    assert s5.boss_kind is .Eye
+    assert s5.anomaly is .TwinMoons
+    assert s5.pegs.len() == 22
+    // Lapped boss stage 30 / seed 12345.
+    let s30 = generate_stage(30, mut Mulberry32.new(12345), 0)
+    assert s30.boss_kind is .Collector
+    assert s30.anomaly is .CrystalBloom
+    assert s30.payout == 0.85
+    assert s30.pegs.len() == 37
+}
+
+test "first benchmark drop matches the JS balance trace" {
+    let trace = trial_trace(1, 0, 1)
+    assert trace.starts_with("d0 aim=-3.073842 hits=11 wards=1 crystals=0 time=2.20 score=410.00")
+}
+
+test "ward hit breaks the ward and clears the stage in the reference trace" {
+    let trace = trial_trace(1, 0, 6)
+    assert trace.contains("hits=3 wards=1 crystals=0 time=1.60 score=130.00 cleared")
+}
+
+test "all ten benchmark stages produce finite summaries" {
+    let rng = Mulberry32.new(7)
+    let _ = rng
+    for stage in 1..=10 {
+        let r = simulate_stage(stage, 2, 2)
+        assert r.stage == stage
+        assert r.clear_rate <= 100
+        assert r.hits_per_drop >= 0.0
+        assert r.score_per_drop > 0
+    }
+}

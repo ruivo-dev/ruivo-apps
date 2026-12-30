@@ -1,0 +1,1394 @@
+namespace abyssfall
+
+// Event stream codes shared with the browser host.
+pub const EV_STAGE_START: u64 = 1
+pub const EV_HIT: u64 = 2
+pub const EV_KILL: u64 = 3
+pub const EV_JACKPOT: u64 = 4
+pub const EV_DRAIN: u64 = 5
+pub const EV_BOSS_PHASE: u64 = 6
+pub const EV_WAGER: u64 = 7
+pub const EV_UPDRAFT: u64 = 8
+pub const EV_MAB: u64 = 9
+pub const EV_STAGE_CLEAR: u64 = 10
+pub const EV_WORLD_UNLOCK: u64 = 11
+pub const EV_SLOT_READY: u64 = 12
+pub const EV_SLOT_PAID: u64 = 13
+pub const EV_GAME_OVER: u64 = 14
+pub const EV_BANNER: u64 = 15
+pub const EV_TOAST: u64 = 16
+pub const EV_AWARD: u64 = 17
+pub const EV_TUTORIAL: u64 = 18
+pub const EV_CHARGE: u64 = 19
+pub const EV_EXPLODE: u64 = 20
+pub const EV_BURST: u64 = 21
+pub const EV_DROP: u64 = 22
+pub const EV_REROLL: u64 = 23
+pub const EV_UPGRADE: u64 = 24
+pub const EV_SKIP: u64 = 25
+pub const EV_BOSS_BLINK: u64 = 26
+
+// Banner payload codes (EV_BANNER.a)
+pub const BAN_COMBO: u64 = 1
+pub const BAN_STAGE_CLEAR: u64 = 2
+pub const BAN_WARDEN: u64 = 3
+pub const BAN_JACKPOT: u64 = 4
+pub const BAN_WIN: u64 = 5
+pub const BAN_VAULT_OVERFLOW: u64 = 6
+
+// Toast payload codes (EV_TOAST.a)
+pub const TOAST_BANK_FULL: u64 = 1
+pub const TOAST_GATE: u64 = 2
+pub const TOAST_PRISM: u64 = 3
+pub const TOAST_HEART: u64 = 4
+pub const TOAST_LUCKY: u64 = 5
+pub const TOAST_JACKPOT_CLOSE: u64 = 6
+pub const TOAST_SECOND_WIND: u64 = 7
+pub const TOAST_MAB_WAIT: u64 = 8
+pub const TOAST_UPGRADE: u64 = 9
+pub const TOAST_SKIP: u64 = 10
+pub const TOAST_AREA: u64 = 11
+pub const TOAST_HOUSE: u64 = 12
+pub const TOAST_TUTORIAL_DONE: u64 = 13
+pub const TOAST_VAULT_MAX: u64 = 14
+pub const TOAST_PIP_ON: u64 = 15
+pub const TOAST_PIP_OFF: u64 = 16
+pub const TOAST_PIP_PAY_PEARL: u64 = 17
+pub const TOAST_PIP_PAY_SCORE: u64 = 18
+pub const TOAST_PIP_LOSE_PEARL: u64 = 19
+pub const TOAST_PIP_SLIDE: u64 = 20
+pub const TOAST_PIP_LOSE_SCORE: u64 = 21
+
+// Award codes (EV_AWARD.a)
+pub const AWARD_COMBO_5: u64 = 1
+pub const AWARD_COMBO_10: u64 = 2
+pub const AWARD_WARDEN: u64 = 3
+pub const AWARD_JACKPOT: u64 = 4
+pub const AWARD_STAGE_10: u64 = 5
+pub const AWARD_STAGE_20: u64 = 6
+pub const AWARD_BOSS_3: u64 = 7
+
+@derive(Copy)
+pub struct Event {
+    code: u64
+    a: f64
+    b: f64
+    c: f64
+    d: f64
+    e: f64
+    f: f64
+    g: f64
+}
+
+pub struct Game {
+    mode: u64
+    world: u64
+    stage_index: u64
+    stage: Stage
+    balls: Vec<Ball>
+    comets: u64
+    score: f64
+    combo: u64
+    mult: f64
+    best_combo: f64
+    jackpot: f64
+    nudges: i64
+    prism: f64
+    mods: Mods
+    owned: Vec<u64>
+    hit_count: u64
+    aim_x: f64
+    rng: Mulberry32
+    daily: bool
+    daily_rule: u64
+    draft_luck: i64
+    draft_rerolled: bool
+    gate_x: f64
+    gate_phase: f64
+    gate_catches: i64
+    drop_plan: DropPlan
+    time_scale: f64
+    hit_stop: f64
+    drop_score: f64
+    jackpot_at_drop: f64
+    tier_seen: i64
+    record_beat: bool
+    slot: Slot
+    slot_shown: bool
+    slot_pending: bool
+    acc: f64
+    clear_timer: f64
+    second_wind_used: bool
+    drop_ward_break: bool
+    house_rules: u64
+    bosses_broken: u64
+    drop_hits: u64
+    drop_ward_hit: bool
+    tutorial: bool
+    tutorial_step: u64
+    tutorial_drops: u64
+    wager: Wager
+    mab_charges: u64
+    mab_max: u64
+    draft_exclude: Vec<u8>
+    draft_hand: Vec<u8>
+    events: Vec<Event>
+    perks: Perks
+}
+
+pub fn new_game(seed: u32) -> Game {
+    let rng = Mulberry32.new(seed)
+    let stage = generate_stage(1, mut Mulberry32.new(1), 0, -1)
+    Game {
+        mode: MODE_TITLE,
+        world: 1,
+        stage_index: 1,
+        stage,
+        balls: Vec.new<Ball>(),
+        comets: 5,
+        score: 0.0,
+        combo: 0,
+        mult: 1.0,
+        best_combo: 1.0,
+        jackpot: 0.0,
+        nudges: 2,
+        prism: 0.0,
+        mods: base_mods(Perks {}),
+        owned: Vec.filled(CARD_COUNT, 0u64),
+        hit_count: 0,
+        aim_x: 0.0,
+        rng,
+        daily: false,
+        daily_rule: DAILY_NONE,
+        draft_luck: 0,
+        draft_rerolled: false,
+        gate_x: 0.0,
+        gate_phase: 0.0,
+        gate_catches: 0,
+        drop_plan: DropPlan.none(),
+        time_scale: 1.0,
+        hit_stop: 0.0,
+        drop_score: 0.0,
+        jackpot_at_drop: 0.0,
+        tier_seen: 0,
+        record_beat: false,
+        slot: Slot.none(),
+        slot_shown: false,
+        slot_pending: false,
+        acc: 0.0,
+        clear_timer: 0.0,
+        second_wind_used: false,
+        drop_ward_break: false,
+        house_rules: 0,
+        bosses_broken: 0,
+        drop_hits: 0,
+        drop_ward_hit: false,
+        tutorial: false,
+        tutorial_step: 9,
+        tutorial_drops: 0,
+        wager: Wager.none(),
+        mab_charges: 0,
+        mab_max: 1,
+        draft_exclude: Vec.new<u8>(),
+        draft_hand: Vec.new<u8>(),
+        events: Vec.new<Event>(),
+        perks: Perks {},
+    }
+}
+
+pub fn push_event(mut g: Game, code: u64, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, gv: f64) {
+    g.events.push(Event { code, a, b, c, d, e, f, g: gv })
+}
+
+pub fn base_score(k: PegType) -> f64 {
+    match k {
+        .Peg => 20.0,
+        .Ward => 90.0,
+        .Warden => 160.0,
+        .Guard => 30.0,
+        .Crystal => 110.0,
+        .Lucky => 150.0,
+        .Bomb => 80.0,
+        .Prism => 65.0,
+        .Heart => 55.0,
+    }
+}
+
+pub fn mult_now(g: Game) -> f64 {
+    std.f64.min(15.0, 1.0 + std.f64.floor(g.combo.to_f64() / 4.0) * 0.5) * (if g.prism > 0.0 { 2.0 } else { 1.0 })
+}
+
+pub fn fever_now(g: Game) -> bool {
+    mult_now(g) >= g.mods.fever_at
+}
+
+pub fn add_pearls(mut g: Game, n: i64, silent: bool) -> i64 {
+    let gain = std.num.max(0, n)
+    if gain == 0 { return 0 }
+    let before = g.comets.to_i64()
+    let after = std.num.min(PEARL_CAP.to_i64(), before + gain)
+    g.comets = after.to_u64()
+    let overflow = before + gain - after
+    if overflow > 0 {
+        let bonus = overflow.to_f64() * (150.0 + g.stage_index.to_f64() * 40.0)
+        g.score += bonus
+        if !silent {
+            push_event(mut g, EV_TOAST, TOAST_BANK_FULL.to_f64(), bonus, 0.0, 0.0, 0.0, 0.0, 0.0)
+        }
+    }
+    overflow
+}
+
+pub fn complete_tutorial(mut g: Game) {
+    if !g.tutorial { return }
+    g.tutorial = false
+    g.tutorial_step = 9
+    push_event(mut g, EV_TUTORIAL, 9.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+}
+
+fn show_tutorial_step(mut g: Game, step: u64) {
+    g.tutorial_step = step
+    push_event(mut g, EV_TUTORIAL, step.to_f64(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+}
+
+pub fn roll_drop_plan(mut rng: Mulberry32, mods: Mods, anomaly: Anomaly) -> DropPlan {
+    if mods.triple_shot {
+        return DropPlan {
+            count: 3,
+            lanes: [
+                Lane { dx: -0.32, vx: -1.0, vy: -1.5 },
+                Lane { dx: 0.0, vx: 0.0, vy: -1.5 },
+                Lane { dx: 0.32, vx: 1.0, vy: -1.5 },
+            ],
+        }
+    }
+    if anomaly_twin(anomaly) || rng.next() < mods.multiball {
+        return DropPlan {
+            count: 2,
+            lanes: [
+                Lane { dx: -0.26, vx: -0.9, vy: -1.5 },
+                Lane { dx: 0.26, vx: 0.9, vy: -1.5 },
+                Lane { dx: 0.0, vx: 0.0, vy: -1.6 },
+            ],
+        }
+    }
+    DropPlan {
+        count: 1,
+        lanes: [
+            Lane { dx: 0.0, vx: (rng.next() - 0.5) * 0.35, vy: -1.6 },
+            Lane { dx: 0.0, vx: 0.0, vy: -1.6 },
+            Lane { dx: 0.0, vx: 0.0, vy: -1.6 },
+        ],
+    }
+}
+
+fn make_wager(mut g: Game) -> Wager {
+    let stage = g.stage_index
+    if g.rng.next() < 0.5 {
+        return Wager { id: 1, accepted: false, done: false, win: 0.0, loss: 0.0 }
+    }
+    let win = 1400.0 + stage.to_f64() * 320.0
+    let loss = 500.0 + stage.to_f64() * 100.0
+    Wager { id: 2, accepted: false, done: false, win, loss }
+}
+
+pub fn toggle_wager(mut g: Game) {
+    if g.wager.id == 0 || g.wager.done || g.mode != MODE_AIM { return }
+    g.wager.accepted = !g.wager.accepted
+    push_event(mut g, EV_WAGER, if g.wager.accepted { 1.0 } else { 2.0 }, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+}
+
+fn resolve_wager(mut g: Game) {
+    if g.wager.id == 0 || !g.wager.accepted || g.wager.done { return }
+    g.wager.done = true
+    let id = g.wager.id
+    let won = if id == 1 { g.drop_ward_hit } else { g.drop_hits >= 6 }
+    if won {
+        if id == 1 {
+            let _ = add_pearls(mut g, 1, true)
+            push_event(mut g, EV_WAGER, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        } else {
+            g.score += g.wager.win
+            push_event(mut g, EV_WAGER, 4.0, g.wager.win, 0.0, 0.0, 0.0, 0.0, 0.0)
+        }
+    } else if id == 1 {
+        if g.comets > 1 {
+            g.comets -= 1
+            push_event(mut g, EV_WAGER, 5.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        } else {
+            push_event(mut g, EV_WAGER, 6.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        }
+    } else {
+        g.score = std.f64.max(0.0, g.score - g.wager.loss)
+        push_event(mut g, EV_WAGER, 7.0, g.wager.loss, 0.0, 0.0, 0.0, 0.0, 0.0)
+    }
+}
+
+pub fn charge_jackpot(mut g: Game, base: f64, has_pos: bool, x: f64, y: f64) -> f64 {
+    let amount = std.f64.round(base * g.mods.jackpot_gain * (if fever_now(g) { 1.25 } else { 1.0 }))
+    if amount <= 0.0 { return 0.0 }
+    let before = g.jackpot
+    g.jackpot = std.f64.min(100.0, g.jackpot + amount)
+    let gained = std.f64.round(g.jackpot - before)
+    if gained > 0.0 && has_pos {
+        push_event(mut g, EV_CHARGE, gained, x, y, 0.0, 0.0, 0.0, 0.0)
+    }
+    gained
+}
+
+fn check_jackpot(mut g: Game) {
+    if g.jackpot < 100.0 { return }
+    g.jackpot = 0.0
+    let gain = std.f64.round(jackpot_base(g.stage_index) * mult_now(g))
+    g.score += gain
+    push_event(mut g, EV_JACKPOT, gain, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    push_event(mut g, EV_AWARD, AWARD_JACKPOT.to_f64(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    // Preserve the RNG stream consumed by the original confetti bursts.
+    for _i in 0..14 {
+        let _a = g.rng.next()
+        let _b = g.rng.next()
+    }
+}
+
+fn arena_has_live_guard(g: Game) -> bool {
+    for p in g.stage.pegs {
+        if p.alive && p.kind is .Guard { return true }
+    }
+    false
+}
+
+fn find_live_warden(g: Game) -> i64 {
+    for i in 0..g.stage.pegs.len() {
+        let p = g.stage.pegs[i]
+        if p.alive && p.kind is .Warden { return i.to_i64() }
+    }
+    -1
+}
+
+fn explode(mut g: Game, peg_idx: u64, depth: i64) {
+    let src = g.stage.pegs[peg_idx]
+    let sx = src.x
+    let sy = src.y
+    push_event(mut g, EV_EXPLODE, sx, sy, 0.0, 0.0, 0.0, 0.0, 0.0)
+    let n = g.stage.pegs.len()
+    for j in 0..n {
+        let other = g.stage.pegs[j]
+        if !other.alive || j == peg_idx { continue }
+        if std.f64.hypot(other.x - sx, other.y - sy) > 2.05 { continue }
+        let hp = g.stage.pegs[j].hp - 1
+        g.stage.pegs[j].hp = hp
+        if hp <= 0 {
+            kill_peg(mut g, j, depth + 1)
+        }
+    }
+}
+
+fn nearest_live_peg(g: Game, from_x: f64, from_y: f64, skip_idx: i64) -> i64 {
+    let mut_best: i64 = -1
+    let mut_best_d: f64 = 1e30
+    for j in 0..g.stage.pegs.len() {
+        let p = g.stage.pegs[j]
+        if !p.alive { continue }
+        if skip_idx >= 0 && j.to_i64() == skip_idx { continue }
+        let d = std.f64.hypot(p.x - from_x, p.y - from_y)
+        if d < mut_best_d {
+            mut_best_d = d
+            mut_best = j.to_i64()
+        }
+    }
+    mut_best
+}
+
+fn ward_chain_zap(mut g: Game, from_idx: u64, depth: i64) {
+    let src = g.stage.pegs[from_idx]
+    let sx = src.x
+    let sy = src.y
+    let n = g.mods.ward_chain
+    let k = 0
+    while k < n {
+        let next = nearest_live_peg(g, sx, sy, from_idx.to_i64())
+        if next < 0 { break }
+        let ni = next.to_u64()
+        let hp = g.stage.pegs[ni].hp - 1
+        g.stage.pegs[ni].hp = hp
+        push_event(mut g, EV_BURST, g.stage.pegs[ni].x, g.stage.pegs[ni].y, 2.0, 6.0, 0.0, 0.0, 0.0)
+        if hp <= 0 && depth < 2 {
+            kill_peg(mut g, ni, depth + 1)
+        }
+        k += 1
+    }
+}
+
+pub fn kill_peg(mut g: Game, peg_idx: u64, depth: i64) {
+    let peg = g.stage.pegs[peg_idx]
+    if !peg.alive { return }
+    g.stage.pegs[peg_idx].alive = false
+    g.stage.pegs[peg_idx].hp = 0
+    let x = peg.x
+    let y = peg.y
+    let kind = peg.kind
+    let code = peg_type_code(kind)
+    push_event(mut g, EV_KILL, peg_idx.to_f64(), x, y, code.to_f64(), depth.to_f64(), 0.0, 0.0)
+
+    let bonus = std.f64.round(base_score(kind) * 3.0 * mult_now(g) * g.stage.payout)
+    g.score += bonus
+
+    if kind is .Crystal {
+        let _ = charge_jackpot(mut g, 8.0, true, x, y)
+        check_jackpot(mut g)
+    } else if kind is .Prism {
+        g.prism = 6.0 + g.mods.prism_time
+        push_event(mut g, EV_TOAST, TOAST_PRISM.to_f64(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    } else if kind is .Heart {
+        let _ = add_pearls(mut g, 1, false)
+        push_event(mut g, EV_TOAST, TOAST_HEART.to_f64(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    } else if kind is .Lucky {
+        g.score += std.f64.round(300.0 * mult_now(g))
+        let _ = charge_jackpot(mut g, 10.0, true, x, y)
+        check_jackpot(mut g)
+        push_event(mut g, EV_TOAST, TOAST_LUCKY.to_f64(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    } else if kind is .Bomb && depth < 3 {
+        explode(mut g, peg_idx, depth)
+    } else if kind is .Guard {
+        let eye = find_live_warden(g)
+        if eye >= 0 {
+            let ei = eye.to_u64()
+            let hp = g.stage.pegs[ei].hp - 2
+            g.stage.pegs[ei].hp = hp
+            if hp <= 0 { kill_peg(mut g, ei, depth + 1) }
+        }
+    } else if kind is .Ward {
+        g.drop_ward_break = true
+        let _ = charge_jackpot(mut g, 2.0, true, x, y)
+        check_jackpot(mut g)
+        if g.mods.ward_chain > 0 && depth < 2 { ward_chain_zap(mut g, peg_idx, depth) }
+    } else if kind is .Warden {
+        g.drop_ward_break = true
+        g.score += std.f64.round(2000.0 * mult_now(g))
+        let _ = charge_jackpot(mut g, 15.0, true, x, y)
+        check_jackpot(mut g)
+        push_event(mut g, EV_BANNER, BAN_WARDEN.to_f64(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        push_event(mut g, EV_AWARD, AWARD_WARDEN.to_f64(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        if g.mods.ward_chain > 0 && depth < 2 { ward_chain_zap(mut g, peg_idx, depth) }
+    }
+}
+
+fn chain_zap(mut g: Game, from_idx: u64) {
+    let strikes = std.num.max(1, g.mods.chain).to_u64()
+    let src = g.stage.pegs[from_idx]
+    let from_x = src.x
+    let from_y = src.y
+    let picked = Vec.new<u64>()
+    let attempts: u64 = 0
+    while picked.len() < strikes && attempts < 4096 {
+        let next = nearest_live_peg(g, from_x, from_y, from_idx.to_i64())
+        let victim: i64 = -1
+        // Choose nearest not yet picked.
+        let best_i: i64 = -1
+        let best_d: f64 = 1e30
+        for j in 0..g.stage.pegs.len() {
+            let p = g.stage.pegs[j]
+            if !p.alive || j == from_idx || picked.contains(j) { continue }
+            let d = std.f64.hypot(p.x - from_x, p.y - from_y)
+            if d < best_d {
+                best_d = d
+                best_i = j.to_i64()
+            }
+        }
+        if best_i < 0 { break }
+        let bi = best_i.to_u64()
+        picked.push(bi)
+        let hp = g.stage.pegs[bi].hp - 1
+        g.stage.pegs[bi].hp = hp
+        g.score += std.f64.round(30.0 * mult_now(g) * g.mods.score_mult * g.stage.payout)
+        push_event(mut g, EV_BURST, g.stage.pegs[bi].x, g.stage.pegs[bi].y, 3.0, 8.0, 0.0, 0.0, 0.0)
+        if hp <= 0 { kill_peg(mut g, bi, 0) }
+        let _ = victim
+        let _ = next
+        attempts += 1
+    }
+}
+
+pub fn hit_peg(mut g: Game, peg_idx: u64, x: f64, y: f64, speed: f64) {
+    let peg = g.stage.pegs[peg_idx]
+    if !peg.alive { return }
+    let crit = g.rng.next() < g.mods.crit
+    let wardish = peg.kind is .Ward | .Warden | .Guard
+    let shielded = peg.kind is .Warden && g.stage.boss_kind is .Vault && arena_has_live_guard(g)
+    let damage = if shielded { 0 } else { 1 + (if wardish { g.mods.ward_damage } else { 0 }) }
+    let new_hp = peg.hp - damage
+    g.stage.pegs[peg_idx].hp = new_hp
+    g.drop_hits += 1
+    if peg.kind is .Ward | .Warden { g.drop_ward_hit = true }
+
+    g.combo += 1
+    g.hit_count += 1
+    let m = mult_now(g)
+    g.mult = m
+    if m > g.best_combo { g.best_combo = m }
+    let tier = combo_tier_at(m)
+    if tier > g.tier_seen {
+        g.tier_seen = tier
+        if combo_tier_big(tier) {
+            push_event(mut g, EV_BANNER, BAN_COMBO.to_f64(), m, tier.to_f64(), 0.0, 0.0, 0.0, 0.0)
+        }
+    }
+    if m >= 5.0 { push_event(mut g, EV_AWARD, AWARD_COMBO_5.to_f64(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) }
+    if m >= 10.0 { push_event(mut g, EV_AWARD, AWARD_COMBO_10.to_f64(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) }
+
+    let pay = g.stage.payout
+    let base = base_score(peg.kind)
+    let gain = std.f64.round(base * mult_now(g) * g.mods.score_mult * (if crit { 3.0 } else { 1.0 }) * pay)
+    g.score += gain
+    push_event(mut g, EV_HIT, peg_idx.to_f64(), x, y, gain, peg_type_code(peg.kind).to_f64(), if crit { 1.0 } else { 0.0 }, if shielded { 1.0 } else { 0.0 })
+
+    if peg.kind is .Crystal {
+        let _ = charge_jackpot(mut g, 5.0, true, x, y)
+        check_jackpot(mut g)
+    } else if peg.kind is .Lucky {
+        let _ = charge_jackpot(mut g, 4.0, true, x, y)
+        check_jackpot(mut g)
+    }
+
+    if g.mods.chain > 0 && g.hit_count % 6 == 0 { chain_zap(mut g, peg_idx) }
+
+    if g.mods.echo > 0.0 && g.rng.next() < g.mods.echo {
+        g.score += std.f64.round(gain * 0.6)
+    }
+
+    if new_hp <= 0 { kill_peg(mut g, peg_idx, 0) }
+
+    if g.mods.bomb_drop > 0.0 && (peg.kind is .Ward | .Warden) && g.rng.next() < g.mods.bomb_drop {
+        explode(mut g, peg_idx, 0)
+    }
+    let _ = speed
+}
+
+pub fn updraft_ball(mut b: Ball, aim_x: f64) {
+    let dx = aim_x - b.x
+    b.vy = std.f64.max(b.vy, 7.5)
+    let steer = std.f64.clamp(dx * 2.4, -3.4, 3.4)
+    let sign = if dx > 0.0 { 1.0 } else if dx < 0.0 { -1.0 } else { 0.0 }
+    b.vx += steer + sign * 0.5
+}
+
+pub fn nudge(mut g: Game) {
+    if g.mode != MODE_DROP || g.nudges <= 0 { return }
+    let live_count: u64 = 0
+    let first_live: i64 = -1
+    for i in 0..g.balls.len() {
+        if g.balls[i].alive {
+            if first_live < 0 { first_live = i.to_i64() }
+            let _ = live_count
+        }
+    }
+    if first_live < 0 { return }
+    g.nudges -= 1
+    let aim = g.aim_x
+    for i in 0..g.balls.len() {
+        if g.balls[i].alive {
+            let mut_ball = g.balls[i]
+            updraft_ball(mut mut_ball, aim)
+            g.balls[i] = mut_ball
+        }
+    }
+    if g.mods.blast > 0 && first_live >= 0 {
+        let lead = g.balls[first_live.to_u64()]
+        let cx = lead.x
+        let cy = lead.y
+        let n = g.stage.pegs.len()
+        let mut_i = 0
+        while mut_i < n {
+            let p = g.stage.pegs[mut_i]
+            if p.alive && std.f64.hypot(p.x - cx, p.y - cy) <= 1.75 {
+                if !(p.kind is .Warden && arena_has_live_guard(g)) {
+                    let hp = p.hp - g.mods.blast
+                    g.stage.pegs[mut_i].hp = hp
+                    if hp <= 0 { kill_peg(mut g, mut_i, 0) }
+                }
+            }
+            mut_i += 1
+        }
+    }
+    if g.tutorial { complete_tutorial(mut g) }
+    g.hit_stop = std.f64.max(g.hit_stop, 0.18)
+    let lead = g.balls[first_live.to_u64()]
+    push_event(mut g, EV_UPDRAFT, lead.x, lead.y, 0.0, 0.0, 0.0, 0.0, 0.0)
+}
+
+pub fn mab(mut g: Game) {
+    if g.mode != MODE_DROP || g.mab_charges <= 0 { return }
+    let best_i: i64 = -1
+    let best_y: f64 = 1e30
+    for i in 0..g.balls.len() {
+        if g.balls[i].alive && g.balls[i].y < best_y {
+            best_y = g.balls[i].y
+            best_i = i.to_i64()
+        }
+    }
+    if best_i < 0 { return }
+    let bi = best_i.to_u64()
+    if best_y > -3.4 {
+        push_event(mut g, EV_MAB, 0.0, g.balls[bi].x, g.balls[bi].y, 0.0, 0.0, 0.0, 0.0)
+        return
+    }
+    g.mab_charges -= 1
+    let dx = g.aim_x - g.balls[bi].x
+    let mut_b = g.balls[bi]
+    mut_b.vy = std.f64.max(6.4, std.f64.abs(mut_b.vy) * 0.75 + 5.4)
+    mut_b.vx = std.f64.clamp(mut_b.vx * 0.45 + dx * 2.6, -8.5, 8.5)
+    mut_b.stuck = 0.0
+    g.balls[bi] = mut_b
+    g.hit_stop = std.f64.max(g.hit_stop, 0.08)
+    push_event(mut g, EV_MAB, 1.0, mut_b.x, mut_b.y, 0.0, 0.0, 0.0, 0.0)
+}
+
+pub fn aim(mut g: Game, x: f64) {
+    g.aim_x = std.f64.max(BOARD_MIN_X + 0.45, std.f64.min(BOARD_MAX_X - 0.45, x))
+    if g.tutorial && g.mode == MODE_AIM && g.tutorial_step == 0 {
+        show_tutorial_step(mut g, 1)
+    }
+}
+
+pub fn aim_by(mut g: Game, dx: f64) {
+    aim(mut g, g.aim_x + dx)
+}
+
+pub fn drop(mut g: Game) {
+    if g.mode != MODE_AIM { return }
+    g.mode = MODE_DROP
+    g.drop_hits = 0
+    g.drop_ward_hit = false
+    if g.tutorial {
+        g.tutorial_drops += 1
+        if g.tutorial_step <= 1 { show_tutorial_step(mut g, 2) }
+    }
+    g.drop_score = g.score
+    g.drop_ward_break = false
+    g.jackpot_at_drop = g.jackpot
+    g.comets = if g.comets > 0 { g.comets - 1 } else { 0 }
+    if g.drop_plan.count == 0 {
+        g.drop_plan = roll_drop_plan(mut g.rng, g.mods, g.stage.anomaly)
+    }
+    let r = BALL_R * g.mods.radius
+    g.balls.clear()
+    let plan = g.drop_plan
+    for i in 0..plan.count {
+        let lane = plan.lanes[i]
+        g.balls.push(create_ball(g.aim_x + lane.dx, BOARD_SPAWN_Y, lane.vx, lane.vy, r))
+    }
+    g.acc = 0.0
+    push_event(mut g, EV_DROP, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+}
+
+pub fn drain_ball(mut g: Game, ball_idx: u64) {
+    let ball = g.balls[ball_idx]
+    let at_mouth = ball.y < BOARD_MIN_Y + 0.6
+    let gap = std.f64.abs(ball.x - g.gate_x)
+    let in_gate = gap < 1.35
+    if at_mouth && in_gate && g.gate_catches > 0 {
+        g.gate_catches -= 1
+        let _ = add_pearls(mut g, 1, true)
+        g.score += 150.0
+        let _ = charge_jackpot(mut g, 3.0, false, 0.0, 0.0)
+        if g.jackpot >= 100.0 { check_jackpot(mut g) }
+        push_event(mut g, EV_DRAIN, ball.x, ball.y, 1.0, gap, 0.0, 0.0, 0.0)
+        return
+    }
+    let mut_flags: f64 = if at_mouth { 16.0 } else { 0.0 }
+    if at_mouth {
+        if g.gate_catches <= 0 && gap < 1.9 { mut_flags += 2.0 }
+        else if gap < 2.9 { mut_flags += 4.0 }
+        if g.mods.second_wind && !g.second_wind_used && !g.drop_ward_break {
+            g.second_wind_used = true
+            let _ = add_pearls(mut g, 1, true)
+            mut_flags += 8.0
+        }
+    }
+    push_event(mut g, EV_DRAIN, ball.x, ball.y, mut_flags, gap, 0.0, 0.0, 0.0)
+}
+
+fn step_ball_game(mut g: Game, ball_idx: u64, dt: f64) {
+    if !g.balls[ball_idx].alive { return }
+    let mut_b = g.balls[ball_idx]
+    mut_b.age += dt
+
+    // Magnetism.
+    for i in 0..g.stage.pegs.len() {
+        let peg = g.stage.pegs[i]
+        if !peg.alive { continue }
+        let dx = peg.x - mut_b.x
+        let dy = peg.y - mut_b.y
+        let d2 = dx * dx + dy * dy
+        if d2 < 0.0001 { continue }
+        let wardish = peg.kind is .Ward | .Warden
+        let range: f64 = if wardish { 2.8 } else { 1.9 }
+        if d2 >= range * range { continue }
+        let d = std.f64.sqrt(d2)
+        let base_pull: f64 = if wardish { 10.0 } else { g.mods.pull + g.mods.magnet.to_f64() * 3.0 }
+        let strength = base_pull * (1.0 - d / range)
+        if strength <= 0.0 { continue }
+        mut_b.vx += (dx / d) * strength * dt
+        mut_b.vy += (dy / d) * strength * dt
+    }
+
+    mut_b.vy += GRAVITY * dt
+    mut_b.x += mut_b.vx * dt
+    mut_b.y += mut_b.vy * dt
+
+    // Peg collisions.
+    let n = g.stage.pegs.len()
+    for i in 0..n {
+        if !g.stage.pegs[i].alive { continue }
+        let peg = g.stage.pegs[i]
+        let dx = mut_b.x - peg.x
+        let dy = mut_b.y - peg.y
+        let rr = mut_b.r + peg.r
+        let d2 = dx * dx + dy * dy
+        if d2 >= rr * rr { continue }
+        let d0 = std.f64.sqrt(d2)
+        let d = if d0 == 0.0 { 0.0001 } else { d0 }
+        let nx = dx / d
+        let ny = dy / d
+        mut_b.x += nx * (rr - d)
+        mut_b.y += ny * (rr - d)
+        let vn = mut_b.vx * nx + mut_b.vy * ny
+        if vn < 0.0 {
+            let e = std.f64.min(0.96, 0.88 * g.mods.bounce)
+            mut_b.vx -= (1.0 + e) * vn * nx
+            mut_b.vy -= (1.0 + e) * vn * ny
+            let kick = 1.15 * std.f64.min(1.2, g.mods.bounce)
+            mut_b.vx += nx * kick
+            mut_b.vy += ny * kick
+            mut_b.vx *= 0.996
+            mut_b.vy *= 0.996
+        }
+        if g.stage.pegs[i].cool <= 0.0 {
+            g.stage.pegs[i].cool = 0.085
+            let speed = std.f64.hypot(mut_b.vx, mut_b.vy)
+            // Write the ball back before hit logic in case events read the snapshot.
+            g.balls[ball_idx] = mut_b
+            hit_peg(mut g, i, mut_b.x, mut_b.y, speed)
+        }
+    }
+
+    // Walls.
+    let left = BOARD_MIN_X + mut_b.r
+    let right = BOARD_MAX_X - mut_b.r
+    if mut_b.x < left {
+        mut_b.x = left
+        if mut_b.vx < 0.0 { mut_b.vx *= -0.56 }
+    } else if mut_b.x > right {
+        mut_b.x = right
+        if mut_b.vx > 0.0 { mut_b.vx *= -0.56 }
+    }
+    let top = BOARD_MAX_Y - mut_b.r
+    if mut_b.y > top {
+        mut_b.y = top
+        if mut_b.vy > 0.0 { mut_b.vy *= -0.35 }
+        mut_b.vy -= 0.5
+    }
+
+    let speed = std.f64.sqrt(mut_b.vx * mut_b.vx + mut_b.vy * mut_b.vy)
+    if speed < 0.55 && mut_b.y < BOARD_MAX_Y - 1.0 {
+        mut_b.stuck += dt
+        if mut_b.stuck > 0.65 {
+            mut_b.stuck = 0.0
+            let seed = std.f64.sin(mut_b.age * 12.9898 + mut_b.x * 78.233 + mut_b.y * 37.719) * 43758.5453
+            let jitter = seed - std.f64.floor(seed)
+            mut_b.vx += (jitter - 0.5) * 7.0
+            mut_b.vy += 2.4
+        }
+    } else {
+        mut_b.stuck = 0.0
+    }
+    mut_b.near_drain = mut_b.y < BOARD_MIN_Y + 1.6
+    if mut_b.age > 12.0 { mut_b.vy -= 9.0 * dt }
+    if mut_b.age > 22.0 {
+        mut_b.alive = false
+        g.balls[ball_idx] = mut_b
+        drain_ball(mut g, ball_idx)
+        return
+    }
+    let sp = std.f64.sqrt(mut_b.vx * mut_b.vx + mut_b.vy * mut_b.vy)
+    if sp > 30.0 {
+        let scale = 30.0 / sp
+        mut_b.vx *= scale
+        mut_b.vy *= scale
+    }
+    g.balls[ball_idx] = mut_b
+    if g.balls[ball_idx].y < BOARD_DRAIN_Y - g.balls[ball_idx].r {
+        g.balls[ball_idx].alive = false
+        drain_ball(mut g, ball_idx)
+    }
+}
+
+pub fn wards_left(g: Game) -> u64 {
+    let n: u64 = 0
+    for p in g.stage.pegs {
+        if p.alive && (p.kind is .Ward | .Warden) { n += 1 }
+    }
+    n
+}
+
+fn add_guard_at(mut g: Game, x: f64, y: f64, hp: i64) {
+    let id = g.stage.pegs.len()
+    let mut_guard = Peg.basic(id, x, y)
+    g.stage.pegs.push(mut_guard)
+    let idx = g.stage.pegs.len() - 1
+    g.stage.pegs[idx].kind = .Guard
+    g.stage.pegs[idx].r = PEG_R * 1.15
+    g.stage.pegs[idx].hp = hp
+    g.stage.pegs[idx].max_hp = hp
+    g.stage.pegs[idx].alive = true
+    g.stage.pegs[idx].cool = 0.0
+}
+
+fn reinforce_guards(mut g: Game, eye_idx: u64, count: i64) -> i64 {
+    let added: i64 = 0
+    let n = g.stage.pegs.len()
+    for i in 0..n {
+        if added >= count { break }
+        let p = g.stage.pegs[i]
+        if p.kind is .Guard && !p.alive {
+            g.stage.pegs[i].alive = true
+            g.stage.pegs[i].hp = 2
+            g.stage.pegs[i].max_hp = 2
+            g.stage.pegs[i].cool = 0.0
+            added += 1
+        }
+    }
+    while added < count && g.stage.boss_reserve.len() > 0 {
+        let spot = g.stage.boss_reserve.try_remove(0) ?? Point { x: -4.0, y: 2.6 }
+        let blocked = false
+        for p in g.stage.pegs {
+            if p.alive && p.kind is .Guard && std.f64.hypot(p.x - spot.x, p.y - spot.y) < p.r + PEG_R * 1.15 + 0.05 {
+                blocked = true
+                break
+            }
+        }
+        if blocked { continue }
+        add_guard_at(mut g, spot.x, spot.y, 2)
+        added += 1
+    }
+    if added < count {
+        for i in 0..g.stage.pegs.len() {
+            if added >= count { break }
+            let p = g.stage.pegs[i]
+            if p.kind is .Guard && p.alive {
+                g.stage.pegs[i].max_hp += 1
+                g.stage.pegs[i].hp += 1
+                added += 1
+            }
+        }
+    }
+    let _ = eye_idx
+    added
+}
+
+fn boss_phase_up(mut g: Game, eye_idx: u64, phase: i64) {
+    g.stage.pegs[eye_idx].phase = phase
+    let kind = g.stage.boss_kind
+    let x = g.stage.pegs[eye_idx].x
+    let y = g.stage.pegs[eye_idx].y
+    let mut_amt: i64 = 0
+    if kind is .Eye {
+        g.stage.pegs[eye_idx].sweep_amp = g.stage.pegs[eye_idx].sweep_max
+        if phase == 3 {
+            g.stage.pegs[eye_idx].sweep_mode = 1
+            g.stage.pegs[eye_idx].blink_k = std.f64.floor(g.stage.boss_t / 2.4).to_i64()
+        }
+    } else if kind is .Maw {
+        mut_amt = reinforce_guards(mut g, eye_idx, 2)
+    } else if kind is .Angler {
+        g.stage.payout = std.f64.max(0.45, std.f64.round((0.75 - (phase - 1).to_f64() * 0.15) * 100.0) / 100.0)
+        g.stage.pegs[eye_idx].magnet = phase - 1
+        let skim: i64 = if g.comets > 1 { 1 } else { 0 }
+        g.comets -= skim.to_u64()
+        mut_amt = skim
+    } else if kind is .Shark {
+        g.stage.pegs[eye_idx].sweep_amp = g.stage.pegs[eye_idx].sweep_max
+        if phase == 2 {
+            g.stage.payout = 0.75
+            mut_amt = reinforce_guards(mut g, eye_idx, 1)
+        } else {
+            g.stage.pegs[eye_idx].sweep_mode = 1
+            g.stage.pegs[eye_idx].blink_k = std.f64.floor(g.stage.boss_t / 2.4).to_i64()
+            g.stage.payout = 0.6
+            mut_amt = reinforce_guards(mut g, eye_idx, 2)
+        }
+    } else if kind is .Vault {
+        mut_amt = reinforce_guards(mut g, eye_idx, 2)
+        g.stage.pegs[eye_idx].shielded = true
+    } else if kind is .Collector {
+        g.stage.payout = if phase == 2 { 0.7 } else { 0.55 }
+        let skim: i64 = if g.nudges > 0 { 1 } else { 0 }
+        g.nudges -= skim
+        if phase == 3 { mut_amt = reinforce_guards(mut g, eye_idx, 1) }
+        mut_amt = if skim > 0 { mut_amt + 100 } else { mut_amt }
+    }
+    push_event(mut g, EV_BOSS_PHASE, boss_kind_code(kind).to_f64(), phase.to_f64(), mut_amt.to_f64(), x, y, 0.0, 0.0)
+}
+
+fn update_boss(mut g: Game, dt: f64) {
+    if !g.stage.boss { return }
+    let eye = find_live_warden(g)
+    if eye < 0 { return }
+    let ei = eye.to_u64()
+    let phase = g.stage.pegs[ei].phase
+    let rush = if phase >= 3 { 1.95 } else if phase == 2 { 1.45 } else { 1.0 }
+    g.stage.boss_t += dt * rush
+    let sweep_axis = g.stage.pegs[ei].sweep_axis
+    if sweep_axis >= 0 {
+        let mut_pos: f64 = 0.0
+        if g.stage.pegs[ei].sweep_mode == 1 {
+            let k = std.f64.floor(g.stage.boss_t / 2.4).to_i64()
+            if k != g.stage.pegs[ei].blink_k {
+                g.stage.pegs[ei].blink_k = k
+                if k > 0 {
+                    push_event(mut g, EV_BOSS_BLINK, g.stage.pegs[ei].x, g.stage.pegs[ei].y, 0.0, 0.0, 0.0, 0.0, 0.0)
+                }
+            }
+            let side: f64 = if k % 2 == 0 { 1.0 } else { -1.0 }
+            let base = if sweep_axis == 0 { g.stage.pegs[ei].base_x } else { g.stage.pegs[ei].base_y }
+            mut_pos = base + side * g.stage.pegs[ei].sweep_amp + std.f64.sin(g.stage.boss_t * 2.2) * 0.25
+        } else {
+            let base = if sweep_axis == 0 { g.stage.pegs[ei].base_x } else { g.stage.pegs[ei].base_y }
+            mut_pos = base + std.f64.sin(g.stage.boss_t * 0.85) * g.stage.pegs[ei].sweep_amp
+        }
+        if sweep_axis == 0 { g.stage.pegs[ei].x = mut_pos } else { g.stage.pegs[ei].y = mut_pos }
+    }
+    let ex = g.stage.pegs[ei].x
+    let ey = g.stage.pegs[ei].y
+    for i in 0..g.stage.pegs.len() {
+        let p = g.stage.pegs[i]
+        if p.kind is .Guard && p.alive && p.orbit {
+            let angle = p.orbit_angle + dt * 0.4 * rush
+            g.stage.pegs[i].orbit_angle = angle
+            g.stage.pegs[i].x = ex + std.f64.cos(angle) * p.orbit_rx
+            g.stage.pegs[i].y = ey + std.f64.sin(angle) * p.orbit_ry
+        }
+    }
+    g.stage.pegs[ei].orbit = true
+    g.stage.pegs[ei].shielded = g.stage.boss_kind is .Vault && arena_has_live_guard(g)
+    if g.stage.boss_kind is .Angler && g.stage.pegs[ei].magnet > 0 && g.mode == MODE_DROP {
+        let pull = 8.0 + g.stage.pegs[ei].magnet.to_f64() * 5.0
+        let range = 4.5
+        for i in 0..g.balls.len() {
+            if !g.balls[i].alive { continue }
+            let dx = ex - g.balls[i].x
+            let dy = ey - g.balls[i].y
+            let d = std.f64.hypot(dx, dy)
+            if d > range || d < 0.01 { continue }
+            let a = pull * (1.0 - d / range) * dt
+            g.balls[i].vx += (dx / d) * a
+            g.balls[i].vy += (dy / d) * a
+        }
+    }
+    let want = boss_phase_for(g.stage.pegs[ei].hp, g.stage.pegs[ei].max_hp)
+    let guard: u64 = 0
+    while g.stage.pegs[ei].phase < want && guard < 4 {
+        let nextp = g.stage.pegs[ei].phase + 1
+        boss_phase_up(mut g, ei, nextp)
+        guard += 1
+    }
+}
+
+fn physics_step(mut g: Game, dt: f64) {
+    for i in 0..g.stage.pegs.len() {
+        let c = g.stage.pegs[i].cool
+        if c > 0.0 { g.stage.pegs[i].cool = std.f64.max(0.0, c - dt) }
+    }
+    for i in 0..g.balls.len() {
+        if g.balls[i].alive { step_ball_game(mut g, i, dt) }
+    }
+}
+
+fn update_drop(mut g: Game, dt: f64) {
+    let mut_danger = false
+    if g.mods.slow_drain {
+        for b in g.balls {
+            if b.alive && b.near_drain { mut_danger = true; break }
+        }
+    }
+    let mut_stale = false
+    for b in g.balls {
+        if b.alive && b.age > 10.0 { mut_stale = true; break }
+    }
+    let target: f64 = if g.hit_stop > 0.0 { 0.08 } else if mut_danger { 0.35 } else if mut_stale { 2.1 } else { 1.0 }
+    g.hit_stop = std.f64.max(0.0, g.hit_stop - dt)
+    g.time_scale += (target - g.time_scale) * std.f64.min(1.0, dt * 14.0)
+    g.acc += dt * g.time_scale
+    let steps: u64 = 0
+    let step_dt = 1.0 / 120.0
+    while g.acc >= step_dt && steps < 12 {
+        physics_step(mut g, step_dt)
+        g.acc -= step_dt
+        steps += 1
+    }
+    if steps == 12 { g.acc = 0.0 }
+    if wards_left(g) == 0 {
+        stage_cleared(mut g)
+        return
+    }
+    let any_alive = false
+    for b in g.balls {
+        if b.alive { any_alive = true; break }
+    }
+    if !any_alive { end_shot(mut g) }
+}
+
+fn stage_cleared(mut g: Game) {
+    if g.mode != MODE_DROP { return }
+    g.mode = MODE_CLEAR
+    g.clear_timer = 1.3
+    if g.tutorial { complete_tutorial(mut g) }
+    let bonus = 500.0 + g.stage_index.to_f64() * 250.0 + g.comets.to_f64() * 80.0
+    g.score += bonus
+    let _ = add_pearls(mut g, 1, true)
+    for i in 0..g.balls.len() {
+        if g.balls[i].alive {
+            push_event(mut g, EV_BURST, g.balls[i].x, g.balls[i].y, 1.0, 20.0, 0.0, 0.0, 0.0)
+            g.balls[i].alive = false
+        }
+    }
+    let is_boss = is_world_boss(g.stage_index)
+    if is_boss {
+        let _ = add_pearls(mut g, 1 + g.mods.comet_heal, false)
+        let cleared = world_for_stage(g.stage_index)
+        push_event(mut g, EV_WORLD_UNLOCK, cleared.to_f64(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        g.bosses_broken += 1
+        if g.bosses_broken >= 3 { push_event(mut g, EV_AWARD, AWARD_BOSS_3.to_f64(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) }
+    }
+    g.slot = roll_slot(mut g.rng)
+    g.slot_shown = false
+    g.slot_pending = false
+    g.clear_timer = 1.5
+    push_event(mut g, EV_STAGE_CLEAR, bonus, if is_boss { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0, 0.0, 0.0)
+}
+
+fn apply_slot(mut g: Game) {
+    let slot = g.slot
+    if slot.match_id < 0 {
+        let gain = slot_dud(g.stage_index)
+        g.score += gain
+        push_event(mut g, EV_SLOT_PAID, -1.0, 0.0, 0.0, gain, 0.0, 0.0, 0.0)
+        return
+    }
+    let times: u64 = if slot.count == 3 {
+        if g.mods.slot_boost != 0 { g.mods.slot_boost.to_u64() } else { 3 }
+    } else {
+        1 + g.mods.pair_boost.to_u64()
+    }
+    let mid = slot.match_id.to_u64()
+    if mid == SYM_JACKPOT {
+        let _ = charge_jackpot(mut g, (SLOT_JACKPOT_CHARGE * times.to_i64()).to_f64(), false, 0.0, 0.0)
+    } else {
+        let t = 0
+        while t < times {
+            if mid == SYM_CHERRY {
+                let _ = add_pearls(mut g, 1, false)
+            } else if mid == SYM_BELL {
+                g.score += 1500.0 + g.stage_index.to_f64() * 450.0
+            } else if mid == SYM_LEMON {
+                g.nudges += 1
+            } else if mid == SYM_CLOVER {
+                g.jackpot = std.f64.min(100.0, g.jackpot + 10.0)
+            } else if mid == SYM_DIAMOND {
+                g.jackpot = std.f64.min(100.0, g.jackpot + 15.0)
+            } else if mid == SYM_BAR {
+                g.mods.nudge_max += 1
+                g.nudges += 1
+            }
+            t += 1
+        }
+    }
+    if g.jackpot >= 100.0 { check_jackpot(mut g) }
+    push_event(mut g, EV_SLOT_PAID, slot.match_id.to_f64(), slot.count.to_f64(), times.to_f64(), 0.0, 0.0, 0.0, 0.0)
+}
+
+pub fn slot_paid(mut g: Game) {
+    apply_slot(mut g)
+}
+
+pub fn slot_done(mut g: Game) {
+    g.slot_pending = false
+}
+
+fn start_stage(mut g: Game, force_anomaly: i8) {
+    let hr = g.house_rules.to_i64()
+    g.stage = generate_stage(g.stage_index, mut g.rng, hr, force_anomaly)
+    g.balls.clear()
+    g.gate_catches = if g.stage.seal_gate { 0 } else { 1 + g.mods.gate_bonus }
+    g.gate_phase = g.stage_index.to_f64() * 1.7
+    g.gate_x = std.f64.sin(g.gate_phase) * 3.3
+    g.mab_charges = 1
+    g.mab_max = 1
+    g.drop_hits = 0
+    g.drop_ward_hit = false
+    let anomaly = g.stage.anomaly
+    g.wager = make_wager(mut g)
+    g.nudges = g.mods.nudge_max + anomaly_nudge_bonus(anomaly)
+    g.prism = 0.0
+    g.combo = 0
+    g.mult = 1.0
+    g.tier_seen = 0
+    if g.stage_index > 1 {
+        let _ = add_pearls(mut g, g.mods.extra_comets, true)
+    }
+    let cb = anomaly_comet_bonus(anomaly)
+    if cb > 0 { let _ = add_pearls(mut g, cb, false) }
+    if g.stage_index >= 10 { push_event(mut g, EV_AWARD, AWARD_STAGE_10.to_f64(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) }
+    if g.stage_index >= 20 { push_event(mut g, EV_AWARD, AWARD_STAGE_20.to_f64(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) }
+    g.mode = MODE_AIM
+    g.acc = 0.0
+    g.time_scale = 1.0
+    g.drop_plan = roll_drop_plan(mut g.rng, g.mods, anomaly)
+    push_event(mut g, EV_STAGE_START, g.stage_index.to_f64(), anomaly_code(anomaly).to_f64(), boss_kind_code(g.stage.boss_kind).to_f64(), 0.0, 0.0, 0.0, 0.0)
+    // Mirrors the original startStage() calling aim(state.aimX): the aim step
+    // advances the first tutorial beat from "Aim" to "Drop" on stage start.
+    if g.tutorial && g.mode == MODE_AIM && g.tutorial_step == 0 {
+        show_tutorial_step(mut g, 1)
+    }
+}
+
+fn deal_draft(mut g: Game) {
+    let owned_copy = g.owned.clone()
+    let exclude = g.draft_exclude.clone()
+    let luck_bonus = g.draft_luck
+    let luck = g.mods.luck
+    let cards = draft_cards(owned_copy, luck, mut g.rng, luck_bonus, exclude)
+    g.draft_exclude.clear()
+    g.draft_hand.clear()
+    for c in cards { g.draft_hand.push(c) }
+    if g.draft_hand.len() == 0 {
+        let windfall = 500.0 * g.stage_index.to_f64()
+        g.score += windfall
+        let _ = add_pearls(mut g, 2, false)
+        g.stage_index += 1
+        push_event(mut g, EV_BANNER, BAN_VAULT_OVERFLOW.to_f64(), windfall, 2.0, 0.0, 0.0, 0.0, 0.0)
+        push_event(mut g, EV_TOAST, TOAST_VAULT_MAX.to_f64(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        start_stage(mut g, -1)
+        return
+    }
+    g.mode = MODE_DRAFT
+}
+
+fn show_draft(mut g: Game) {
+    g.draft_luck = if g.stage.boss { 2 } else { 0 }
+    g.draft_rerolled = false
+    g.draft_exclude.clear()
+    g.draft_hand.clear()
+    deal_draft(mut g)
+}
+
+pub fn reroll_draft(mut g: Game) {
+    if g.draft_rerolled || g.comets == 0 { return }
+    g.draft_rerolled = true
+    g.comets -= 1
+    g.draft_luck += 1
+    g.draft_exclude.clear()
+    for c in g.draft_hand { g.draft_exclude.push(c) }
+    push_event(mut g, EV_REROLL, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    deal_draft(mut g)
+}
+
+pub fn pick_upgrade(mut g: Game, card_id: u64) {
+    apply_card(mut g.mods, card_id)
+    if card_id < CARD_COUNT { g.owned[card_id] += 1 }
+    if card_id == 23 { let _ = add_pearls(mut g, 1, false) }
+    g.stage_index += 1
+    push_event(mut g, EV_UPGRADE, card_id.to_f64(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    start_stage(mut g, -1)
+}
+
+pub fn skip_draft(mut g: Game) {
+    if g.mode != MODE_DRAFT { return }
+    let _ = add_pearls(mut g, 1, false)
+    g.stage_index += 1
+    push_event(mut g, EV_SKIP, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    start_stage(mut g, -1)
+}
+
+fn announce_win(mut g: Game, gained: f64) {
+    let level: u64 = if gained >= 100000.0 { 3 } else if gained >= 40000.0 { 2 } else if gained >= 15000.0 { 1 } else { 0 }
+    if level > 0 {
+        push_event(mut g, EV_BANNER, BAN_WIN.to_f64(), level.to_f64(), gained, 0.0, 0.0, 0.0, 0.0)
+    }
+}
+
+fn end_shot(mut g: Game) {
+    let keep = std.f64.min(1.0, 0.5 + g.mods.combo_keep)
+    g.combo = std.f64.floor(g.combo.to_f64() * keep).to_u64()
+    g.mult = mult_now(g)
+    g.balls.clear()
+    g.time_scale = 1.0
+    if g.jackpot >= 85.0 && g.jackpot < 100.0 && g.jackpot > g.jackpot_at_drop {
+        push_event(mut g, EV_TOAST, TOAST_JACKPOT_CLOSE.to_f64(), g.jackpot, 0.0, 0.0, 0.0, 0.0, 0.0)
+    }
+    resolve_wager(mut g)
+    if g.comets == 0 {
+        game_over(mut g)
+        return
+    }
+    if g.tutorial && g.tutorial_step == 2 && g.tutorial_drops >= 2 { complete_tutorial(mut g) }
+    let gained = g.score - g.drop_score
+    announce_win(mut g, gained)
+    g.mode = MODE_AIM
+    g.drop_plan = roll_drop_plan(mut g.rng, g.mods, g.stage.anomaly)
+    push_event(mut g, EV_STAGE_START, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+}
+
+pub fn game_over(mut g: Game) {
+    if g.mode == MODE_OVER { return }
+    if g.tutorial { complete_tutorial(mut g) }
+    g.mode = MODE_OVER
+    g.balls.clear()
+    push_event(mut g, EV_GAME_OVER, g.score, g.stage_index.to_f64(), g.best_combo, g.house_rules.to_f64(), 0.0, 0.0, 0.0)
+}
+
+pub fn reset_run(mut g: Game, seed: u32, start_world: u64, daily: bool, daily_rule: u64, house_rules: u64, perks: Perks, tutorial_active: bool) {
+    g.mode = MODE_AIM
+    let world = if start_world < 1 { 1 } else if start_world > WORLD_COUNT { WORLD_COUNT } else { start_world }
+    g.world = world
+    g.stage_index = (world - 1) * STAGES_PER_WORLD + 1
+    g.score = 0.0
+    g.combo = 0
+    g.mult = 1.0
+    g.best_combo = 1.0
+    g.jackpot = 0.0
+    g.prism = 0.0
+    g.tier_seen = 0
+    g.record_beat = false
+    g.draft_exclude.clear()
+    g.draft_hand.clear()
+    g.second_wind_used = false
+    g.drop_ward_break = false
+    g.slot = Slot.none()
+    g.slot_shown = false
+    g.slot_pending = false
+    g.jackpot_at_drop = 0.0
+    g.hit_count = 0
+    g.owned.clear()
+    for _i in 0..CARD_COUNT { g.owned.push(0) }
+    g.mods = base_mods(perks)
+    g.daily = daily
+    g.daily_rule = if daily { daily_rule } else { DAILY_NONE }
+    g.house_rules = if daily { 0 } else { std.num.min(3, house_rules) }
+    g.bosses_broken = 0
+    if g.daily_rule == DAILY_HOT { g.mods.jackpot_gain *= 1.5 }
+    if g.daily_rule == DAILY_TRIPLE { g.mods.slot_boost = std.num.max(g.mods.slot_boost, 5) }
+    if g.daily_rule == DAILY_DICE { g.mods.nudge_max += 1 }
+    if g.daily_rule == DAILY_FUSE { g.mods.fever_at = std.f64.min(g.mods.fever_at, 2.5) }
+    let base_pearls: i64 = 5 + perks.core + (if g.daily_rule == DAILY_POCKETS { 2 } else { 0 })
+    g.comets = std.num.min(9, base_pearls).to_u64()
+    g.time_scale = 1.0
+    g.acc = 0.0
+    g.clear_timer = 0.0
+    g.rng = Mulberry32.new(seed)
+    g.perks = perks
+    g.tutorial = tutorial_active
+    g.tutorial_step = 9
+    g.tutorial_drops = 0
+    let head_start = if daily { 0 } else { head_start_picks(world) }
+    if head_start > 0 { let _ = add_pearls(mut g, std.num.min(4, head_start.to_i64()), true) }
+    let i: u64 = 0
+    while i < head_start {
+        let owned_copy = g.owned.clone()
+        let cards = draft_cards(owned_copy, g.mods.luck, mut g.rng, 0, Vec.new<u8>())
+        if cards.len() == 0 { break }
+        let cid = cards[0].to_u64()
+        apply_card(mut g.mods, cid)
+        g.owned[cid] += 1
+        if g.owned[cid] < card_max(cid) {
+            apply_card(mut g.mods, cid)
+            g.owned[cid] += 1
+        }
+        i += 1
+    }
+    start_stage(mut g, -1)
+    if tutorial_active {
+        g.tutorial_step = 0
+        g.tutorial_drops = 0
+        push_event(mut g, EV_TUTORIAL, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    }
+}
+
+pub fn tick(mut g: Game, dt: f64) {
+    let step = std.f64.min(0.05, dt)
+    let was_aim_or_drop = g.mode == MODE_AIM || g.mode == MODE_DROP
+    if was_aim_or_drop {
+        let mut_gate_slow = false
+        if g.mode == MODE_DROP {
+            for b in g.balls {
+                if b.alive && b.y < -5.0 { mut_gate_slow = true; break }
+            }
+        }
+        g.gate_phase += step * (if mut_gate_slow { 0.55 } else { 1.05 })
+        g.gate_x = std.f64.sin(g.gate_phase) * 3.3
+        update_boss(mut g, step)
+    }
+    let mode_now = g.mode
+    if mode_now == MODE_DROP {
+        update_drop(mut g, step)
+    } else if mode_now == MODE_CLEAR {
+        g.clear_timer -= step
+        if !g.slot_shown && g.clear_timer <= 0.0 {
+            g.slot_shown = true
+            g.slot_pending = true
+            push_event(mut g, EV_SLOT_READY, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        }
+        if g.clear_timer <= 0.0 && !g.slot_pending {
+            show_draft(mut g)
+        }
+    }
+    if g.prism > 0.0 { g.prism = std.f64.max(0.0, g.prism - step) }
+}
+
+pub fn debug_jump(mut g: Game, stage_index: u64, anomaly_code_i: i8) {
+    g.stage_index = if stage_index < 1 { 1 } else { stage_index }
+    g.comets = 99
+    start_stage(mut g, anomaly_code_i)
+}
+
+pub fn debug_clear(mut g: Game) {
+    if g.mode == MODE_OVER || g.mode == MODE_DRAFT { return }
+    for i in 0..g.stage.pegs.len() {
+        let p = g.stage.pegs[i]
+        if p.kind is .Ward | .Warden {
+            g.stage.pegs[i].alive = false
+            g.stage.pegs[i].hp = 0
+        }
+    }
+    g.mode = MODE_DROP
+    stage_cleared(mut g)
+}
+
+pub fn debug_over(mut g: Game) {
+    if g.mode != MODE_OVER {
+        g.comets = 0
+        game_over(mut g)
+    }
+}
+
+pub fn debug_hit(mut g: Game, peg_idx: u64) {
+    if peg_idx < g.stage.pegs.len() {
+        let p = g.stage.pegs[peg_idx]
+        hit_peg(mut g, peg_idx, p.x, p.y, 6.0)
+    }
+}
+
+pub fn debug_hot(mut g: Game) {
+    if g.combo < 16 { g.combo = 16 }
+    g.mult = mult_now(g)
+    g.tier_seen = 0
+}
+
+pub fn show_title(mut g: Game) {
+    g.mode = MODE_TITLE
+    g.balls.clear()
+}
+
+pub fn abandon_run(mut g: Game) {
+    game_over(mut g)
+}

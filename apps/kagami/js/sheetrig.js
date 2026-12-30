@@ -108,9 +108,9 @@ const ACTORS = {
 
 // Boss moveId -> which attack sheet carries the wind-up (tell) and strike.
 const BOSS_MOVES = {
-  bell_widow: { 0: 'attack', 1: 'attack', 2: 'attack', 3: 'attack', 4: 'attack', 5: 'attack' },
-  ink_crane: { 0: 'attack_a', 1: 'attack_b', 2: 'special', 3: 'attack_a', 4: 'special', 5: 'special' },
-  thief: { 0: 'attack_a', 1: 'attack_a', 2: 'attack_b', 3: 'idle', 4: 'attack_a', 5: 'special' },
+  bell_widow: { 0: 'attack', 1: 'attack', 2: 'attack', 3: 'attack', 4: 'attack', 5: 'attack', 6: 'attack' },
+  ink_crane: { 0: 'attack_a', 1: 'attack_b', 2: 'special', 3: 'attack_a', 4: 'special', 5: 'special', 6: 'special' },
+  thief: { 0: 'attack_a', 1: 'attack_a', 2: 'attack_b', 3: 'idle', 4: 'attack_a', 5: 'special', 6: 'attack_a' },
 };
 
 const OFFHAND = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };

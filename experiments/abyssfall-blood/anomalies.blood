@@ -1,0 +1,88 @@
+namespace abyssfall_blood
+
+pub fn anomaly_weight(a: Anomaly) -> u64 {
+    match a {
+        .CrystalBloom => 3,
+        .CometRain => 3,
+        .WardSurge => 2,
+        .HollowVault => 2,
+        .DenseVault => 2,
+        .TwinMoons => 2,
+        .None => 0,
+    }
+}
+
+pub fn anomaly_min_stage(a: Anomaly) -> u64 {
+    match a {
+        .CrystalBloom => 2,
+        .CometRain => 2,
+        .WardSurge => 3,
+        .HollowVault => 3,
+        .DenseVault => 4,
+        .TwinMoons => 4,
+        .None => 99,
+    }
+}
+
+pub fn anomaly_boss_ok(a: Anomaly) -> bool {
+    match a {
+        .CrystalBloom => true,
+        .CometRain => true,
+        .WardSurge => false,
+        .HollowVault => false,
+        .DenseVault => false,
+        .TwinMoons => true,
+        .None => true,
+    }
+}
+
+pub fn anomaly_crystal_bonus(a: Anomaly) -> i64 {
+    match a { .CrystalBloom => 4, _ => 0 }
+}
+
+pub fn anomaly_ward_hp_bonus(a: Anomaly) -> i64 {
+    match a { .WardSurge => 1, _ => 0 }
+}
+
+pub fn anomaly_thin(a: Anomaly) -> f64 {
+    match a { .HollowVault => 0.32, _ => 0.0 }
+}
+
+pub fn anomaly_extra_pegs(a: Anomaly) -> i64 {
+    match a { .DenseVault => 24, _ => 0 }
+}
+
+pub fn anomaly_twin(a: Anomaly) -> bool {
+    match a { .TwinMoons => true, _ => false }
+}
+
+pub fn anomaly_crystal_bonus_count(a: Anomaly) -> u64 {
+    anomaly_crystal_bonus(a).to_u64()
+}
+
+/// Weighted anomaly roll, matching apps/cometfall/anomalies.js.
+pub fn roll_anomaly(stage: u64, mut rand: Mulberry32, boss: bool) -> Anomaly {
+    if stage < 2 {
+        return .None
+    }
+    let all = [Anomaly.CrystalBloom, Anomaly.CometRain, Anomaly.WardSurge, Anomaly.HollowVault, Anomaly.DenseVault, Anomaly.TwinMoons]
+    let pool = Vec.with_capacity(6)
+    let total: u64 = 0
+    for a in all {
+        if stage >= anomaly_min_stage(a) && (anomaly_boss_ok(a) || !boss) {
+            pool.push(a)
+            total += anomaly_weight(a)
+        }
+    }
+    if pool.len() == 0 {
+        return .None
+    }
+    let roll = rand.next() * total.to_f64()
+    for a in pool {
+        roll -= anomaly_weight(a).to_f64()
+        if roll < 0.0 {
+            return a
+        }
+    }
+    pool[pool.len() - 1]
+}

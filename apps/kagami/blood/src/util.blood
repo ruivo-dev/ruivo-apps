@@ -80,6 +80,13 @@ priv fn skill_lv(w: World, id: u32) -> u32 {
     if id < SK_MAX { w.levels[id] } else { 0 }
 }
 
+// Round 17: single rank-cap rule shared by drafts, shop, spirit, events and
+// debug grants (0..28 rank 3, duos 29..31 and verb boons 32..40 rank 1,
+// magick/verb boons 41..47 rank 2).
+priv fn skill_cap(id: u32) -> u32 {
+    if id >= 41 && id < SK_MAX { 2 } else if id >= 29 { 1 } else { 3 }
+}
+
 priv fn skill_has(w: World, id: u32) -> bool {
     skill_lv(w, id) > 0
 }
@@ -160,11 +167,17 @@ priv fn fan_light_slow(w: World) -> f32 {
     if w.weapon == 1 { 0.8 } else { 0.0 }
 }
 
-// Moonfall (flags bit 2 = value 4): enemy hp ×1.25, move speed ×1.05, boss hp ×1.25.
-priv fn moonfall_on(w: World) -> bool { (w.flags & 4) != 0 }
+// Moonfall / Pact tiers (flags bits 2-3, value (pact << 2), pact 0..3):
+// each tier adds +25% enemy/boss HP, +5% enemy move speed; the host pays
+// +25% Moon per tier. pact 1 == the old single Moonfall toggle.
+priv fn pact_of(w: World) -> u32 { (w.flags >> 2) & 3 }
+
+priv fn moonfall_on(w: World) -> bool { pact_of(w) > 0 }
+
+priv fn pact_hp_mul(w: World) -> f32 { 1.0 + 0.25 * pact_of(w).to_f32() }
 
 priv fn enemy_speed_mul(w: World) -> f32 {
-    if moonfall_on(w) { 1.05 } else { 1.0 }
+    1.0 + 0.04 * w.region_idx.to_f32() + 0.05 * pact_of(w).to_f32()
 }
 
 priv fn style_rank_of(score: f32) -> u32 {
@@ -262,6 +275,14 @@ priv fn atk_def_w(w: World, kind: u32) -> AtkDef {
         d.act0 += 0.02
         d.act1 *= 1.08
         d.lunge *= 0.80
+    }
+    // Round 18 weapon Ω identities: Tessen spins a full 360° petal sweep
+    // (wider, slightly weaker per hit); Odachi fires a crescent wave on each
+    // Ω cleave (see player.blood); Katana keeps the balanced arc + parry bonus.
+    if w.weapon == 1 && kind == AK_CLEAVE {
+        d.arc = 6.2831853
+        d.range *= 1.12
+        d.dmg *= 0.82
     }
     d
 }
@@ -462,52 +483,130 @@ priv fn nearest_target_index(w: World, px: f32, py: f32, max_range: f32, picked_
 }
 
 // Region / wave enemy lists. Entry = kind | (0x100 if elite).
-priv fn wave_len(region_idx: u32, wave: u32) -> u64 {
-    // Round 11: 5/6/6 = 17 kills per chamber (was 25-27 mosh pit).
-    if wave == 0 { 5 } else { 6 }
+priv fn wave_len(region_idx: u32, wave: u32, variant: u32) -> u64 {
+    // Round 18: three chamber variants per biome. Variant 0 keeps the original
+    // 5/6/6 waves; variants 1-2 are 6/7/7 with different elite mixes.
+    if variant == 0 {
+        let _ = region_idx
+        if wave == 0 { 5 } else { 6 }
+    } else {
+        if wave == 0 { 6 } else { 7 }
+    }
 }
 
-priv fn wave_entry(region_idx: u32, wave: u32, i: u64) -> u32 {
-    if region_idx == 0 {
-        if wave == 0 {
-            let a: [u32; 5] = [1, 0, 0, 1, 5]
-            a[i]
-        } else if wave == 1 {
-            let a: [u32; 6] = [0x102, 1, 0, 0, 5, 0x105]
-            a[i]
+priv fn wave_entry(region_idx: u32, wave: u32, variant: u32, i: u64) -> u32 {
+    if variant == 1 {
+        if region_idx == 0 {
+            if wave == 0 {
+                let a: [u32; 6] = [5, 0, 1, 5, 0, 1]
+                a[i]
+            } else if wave == 1 {
+                let a: [u32; 7] = [0x105, 0, 0, 1, 2, 5, 1]
+                a[i]
+            } else {
+                let a: [u32; 7] = [4, 0x101, 0x100, 5, 2, 1, 0x105]
+                a[i]
+            }
+        } else if region_idx == 1 {
+            if wave == 0 {
+                let a: [u32; 6] = [6, 3, 5, 5, 0, 2]
+                a[i]
+            } else if wave == 1 {
+                let a: [u32; 7] = [0x106, 3, 5, 0x105, 2, 0, 1]
+                a[i]
+            } else {
+                let a: [u32; 7] = [4, 0x103, 0x106, 5, 2, 3, 3]
+                a[i]
+            }
         } else {
-            let a: [u32; 6] = [4, 0x102, 0x104, 5, 0, 1]
-            a[i]
+            if wave == 0 {
+                let a: [u32; 6] = [5, 5, 3, 0x102, 6, 1]
+                a[i]
+            } else if wave == 1 {
+                let a: [u32; 7] = [0x105, 0x103, 3, 6, 2, 1, 0]
+                a[i]
+            } else {
+                let a: [u32; 7] = [0x104, 4, 5, 5, 0x106, 3, 1]
+                a[i]
+            }
         }
-    } else if region_idx == 1 {
-        if wave == 0 {
-            let a: [u32; 5] = [3, 3, 2, 0, 6]
-            a[i]
-        } else if wave == 1 {
-            let a: [u32; 6] = [0, 0, 0, 3, 0x101, 4]
-            a[i]
+    } else if variant == 2 {
+        if region_idx == 0 {
+            if wave == 0 {
+                let a: [u32; 6] = [0, 0, 1, 2, 5, 2]
+                a[i]
+            } else if wave == 1 {
+                let a: [u32; 7] = [0x102, 2, 5, 0, 0, 2, 0x101]
+                a[i]
+            } else {
+                let a: [u32; 7] = [0x104, 4, 5, 1, 2, 2, 0x105]
+                a[i]
+            }
+        } else if region_idx == 1 {
+            if wave == 0 {
+                let a: [u32; 6] = [2, 2, 3, 6, 5, 0]
+                a[i]
+            } else if wave == 1 {
+                let a: [u32; 7] = [0x102, 6, 1, 1, 4, 0, 0]
+                a[i]
+            } else {
+                let a: [u32; 7] = [0x104, 0x103, 5, 5, 6, 2, 1]
+                a[i]
+            }
         } else {
-            let a: [u32; 6] = [0x104, 6, 3, 3, 5, 2]
-            a[i]
+            if wave == 0 {
+                let a: [u32; 6] = [4, 0, 3, 6, 2, 3]
+                a[i]
+            } else if wave == 1 {
+                let a: [u32; 7] = [0x104, 0x106, 5, 5, 1, 2, 0]
+                a[i]
+            } else {
+                let a: [u32; 7] = [0x104, 4, 0x105, 0x106, 6, 3, 2]
+                a[i]
+            }
         }
     } else {
-        if wave == 0 {
-            let a: [u32; 5] = [3, 0x103, 2, 4, 0]
-            a[i]
-        } else if wave == 1 {
-            let a: [u32; 6] = [0x104, 1, 1, 2, 3, 6]
-            a[i]
+        if region_idx == 0 {
+            if wave == 0 {
+                let a: [u32; 5] = [1, 0, 0, 1, 5]
+                a[i]
+            } else if wave == 1 {
+                let a: [u32; 6] = [0x102, 1, 0, 0, 5, 0x105]
+                a[i]
+            } else {
+                let a: [u32; 6] = [4, 0x102, 0x104, 5, 0, 1]
+                a[i]
+            }
+        } else if region_idx == 1 {
+            if wave == 0 {
+                let a: [u32; 5] = [3, 3, 2, 0, 6]
+                a[i]
+            } else if wave == 1 {
+                let a: [u32; 6] = [0, 0, 0, 3, 0x101, 4]
+                a[i]
+            } else {
+                let a: [u32; 6] = [0x104, 6, 3, 3, 5, 2]
+                a[i]
+            }
         } else {
-            let a: [u32; 6] = [4, 0x104, 3, 3, 5, 6]
-            a[i]
+            if wave == 0 {
+                let a: [u32; 5] = [3, 0x103, 2, 4, 0]
+                a[i]
+            } else if wave == 1 {
+                let a: [u32; 6] = [0x104, 1, 1, 2, 3, 6]
+                a[i]
+            } else {
+                let a: [u32; 6] = [4, 0x104, 3, 3, 5, 6]
+                a[i]
+            }
         }
     }
 }
 
 // Boss stats
 priv fn boss_max_hp(kind: u32) -> f32 {
-    // Round 15: tuned to a 60-90s median with a real build (was 4400/5600/7200).
-    if kind == 0 { 3300.0 } else if kind == 1 { 4400.0 } else { 4600.0 }
+    // Round 17: retuned to land adaptive boss fights in the 60-90s band.
+    if kind == 0 { 3000.0 } else if kind == 1 { 3800.0 } else { 3900.0 }
 }
 
 priv fn boss_radius(kind: u32) -> f32 {

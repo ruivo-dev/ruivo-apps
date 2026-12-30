@@ -1,0 +1,157 @@
+namespace abyssfall
+
+@derive(Copy)
+pub struct Perks {
+    core: i64 = 0
+    tilt: i64 = 0
+    lens: i64 = 0
+    twin: i64 = 0
+    gate: i64 = 0
+    boost: i64 = 0
+    broker: i64 = 0
+    spark: i64 = 0
+}
+
+pub fn base_mods(perks: Perks) -> Mods {
+    Mods {
+        extra_comets: 0,
+        nudge_max: 2 + perks.tilt,
+        score_mult: 1.0 + 0.06 * perks.lens.to_f64(),
+        multiball: 0.08 * perks.twin.to_f64(),
+        bounce: 1.0,
+        radius: 1.0,
+        combo_keep: 0.0,
+        magnet: 0,
+        pull: 1.2,
+        chain: 0,
+        ward_damage: 0,
+        crit: 0.0,
+        slow_drain: false,
+        prism_time: 0.0,
+        jackpot_gain: 1.0 + 0.08 * perks.boost.to_f64(),
+        gate_bonus: perks.gate,
+        fever_at: std.f64.max(2.0, 3.0 - 0.5 * perks.spark.to_f64()),
+        echo: 0.0,
+        luck: 0,
+        comet_heal: 0,
+        bomb_drop: 0.0,
+        second_wind: false,
+        slot_boost: 0,
+        pair_boost: 0,
+        blast: 0,
+        ward_chain: 0,
+        triple_shot: false,
+    }
+}
+
+pub fn card_max(id: u64) -> u64 {
+    match id {
+        0 => 4,
+        1 => 3,
+        2 => 3,
+        3 => 3,
+        4 => 5,
+        5 => 2,
+        6 => 2,
+        7 => 2,
+        8 => 3,
+        9 => 1,
+        10 => 2,
+        11 => 3,
+        12 => 1,
+        13 => 2,
+        14 => 2,
+        15 => 2,
+        16 => 2,
+        17 => 1,
+        18 => 1,
+        19 => 1,
+        20 => 2,
+        21 => 2,
+        22 => 2,
+        23 => 2,
+        _ => 1,
+    }
+}
+
+/// 0 common, 1 rare, 2 epic.
+pub fn card_rarity(id: u64) -> u64 {
+    match id {
+        0 | 1 | 2 | 3 | 4 => 0,
+        5 | 6 | 7 | 8 | 10 | 11 | 12 | 13 | 14 | 22 => 1,
+        _ => 2,
+    }
+}
+
+pub fn card_weight(id: u64) -> f64 {
+    match card_rarity(id) {
+        0 => 62.0,
+        1 => 30.0,
+        _ => 12.0,
+    }
+}
+
+pub fn apply_card(mut mods: Mods, id: u64) {
+    match id {
+        0 => mods.extra_comets += 1,
+        1 => mods.nudge_max += 1,
+        2 => mods.bounce += 0.1,
+        3 => mods.radius += 0.12,
+        4 => mods.score_mult += 0.15,
+        5 => mods.combo_keep += 0.25,
+        6 => mods.magnet += 1,
+        7 => mods.chain += 1,
+        8 => mods.multiball += 0.2,
+        9 => mods.triple_shot = true,
+        10 => mods.ward_damage += 1,
+        11 => mods.crit += 0.12,
+        12 => mods.slow_drain = true,
+        13 => mods.prism_time += 2.0,
+        14 => mods.jackpot_gain += 1.0,
+        15 => mods.echo += 0.12,
+        16 => mods.luck += 1,
+        17 => mods.bomb_drop += 0.25,
+        18 => mods.second_wind = true,
+        19 => mods.slot_boost = 5,
+        20 => mods.blast += 1,
+        21 => mods.ward_chain += 1,
+        22 => mods.pair_boost += 1,
+        23 => mods.comet_heal += 1,
+        _ => {}
+    }
+}
+
+pub fn draft_cards(owned: Vec<u64>, mods_luck: i64, mut rng: Mulberry32, luck_bonus: i64, exclude: Vec<u8>) -> Vec<u8> {
+    let open = Vec.new<u8>()
+    for id in 0..CARD_COUNT {
+        if owned[id] < card_max(id) { open.push(id.to_u8()) }
+    }
+    let fresh = Vec.new<u8>()
+    for id in open {
+        if !exclude.contains(id) { fresh.push(id) }
+    }
+    let need = std.num.min(3, open.len())
+    let pool = if fresh.len() >= need { fresh } else { open }
+    let luck = (mods_luck + luck_bonus).to_f64()
+    let picks = Vec.new<u8>()
+    while picks.len() < 3 && pool.len() > 0 {
+        let weights = Vec.with_capacity(pool.len())
+        let total: f64 = 0.0
+        for id in pool {
+            let r = card_rarity(id.to_u64())
+            let boost = if r == 2 { luck * 0.8 } else if r == 1 { luck * 0.4 } else { 0.0 }
+            let w = card_weight(id.to_u64()) * (1.0 + boost)
+            weights.push(w)
+            total += w
+        }
+        let roll = rng.next() * total
+        let index: u64 = 0
+        while index < pool.len() - 1 && roll > weights[index] {
+            roll -= weights[index]
+            index += 1
+        }
+        picks.push(pool[index])
+        let _removed = pool.try_remove(index)
+    }
+    picks
+}

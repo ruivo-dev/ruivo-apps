@@ -182,9 +182,19 @@ try {
       if (i % 30 === 29) g.debug.setHp(8);
       if (sawTell && sawSwing && moon && i > 50) break;
     }
+    // Round 17: sample a few more frames for a chasing yokai facing the Keeper
+    // (the added arena ground bursts / token changes can catch the first
+    // break mid-windup, when velocity is intentionally frozen).
+    let facing = false;
+    for (let j = 0; j < 180 && !facing; j++) {
+      window.__step(1);
+      const p = g.snap.player;
+      const e = (g.snap.enemies || []).find((x) => Math.hypot(x.vx, x.vy) > 5 && Math.abs(x.x - p.x) > 10 && Math.sign(x.face) === -Math.sign(x.x - p.x));
+      if (e) facing = true;
+      if (j % 30 === 29) g.debug.setHp(8);
+    }
     const p = g.snap.player;
-    const e = (g.snap.enemies || []).find((x) => Math.hypot(x.vx, x.vy) > 5 && Math.abs(x.x - p.x) > 10 && Math.sign(x.face) === -Math.sign(x.x - p.x));
-    return { sawTell, sawSwing, moon, facing: Boolean(e), hp: p.hp };
+    return { sawTell, sawSwing, moon, facing, hp: p.hp };
   });
   ok('yokai enemies chase with true velocity and face the keeper', hunt.facing, JSON.stringify(hunt));
   ok('yokai wind-up plays a per-kind tell voice', hunt.sawTell, JSON.stringify(hunt));
@@ -372,14 +382,20 @@ try {
   });
   ok('standing in BOON ring opens a 3-card draft', draftOpen.ok && draftOpen.choiceCount === 3, `steps=${draftOpen.s && draftOpen.s.runScene}`);
   shots.push(await shot('draft'));
-  const toBoss = await page.evaluate(() => {
+  const toStage1 = await page.evaluate(() => {
     const g = window.__game; window.__qa.tap('right', 1); window.__qa.tap('confirm', 2);
+    for (let i = 0; i < 60; i++) window.__step(1);
+    return window.__snap();
+  });
+  ok('draft pick advances to stage 1 arena', toStage1.runScene === 1 && toStage1.stage === 1, `scene=${toStage1.runScene} stage=${toStage1.stage}`);
+  const toBoss = await page.evaluate(() => {
+    const g = window.__game; g.debug.forceStage(2);
     for (let i = 0; i < 80; i++) window.__step(1);
     // wait for a telegraphed boss move at ~40% of its tell for the screenshot
     for (let i = 0; i < 420; i++) { window.__step(1); if (g.snap.boss && g.snap.boss.state === 1 && g.snap.boss.stateT > 0.28) break; }
     return window.__snap();
   });
-  ok('draft pick advances to stage 1 boss', toBoss.runScene === 2 && toBoss.stage === 1 && toBoss.boss && toBoss.boss.hp === 3300, JSON.stringify(toBoss.boss));
+  ok('stage 2 is the Bell Widow boss', toBoss.runScene === 2 && toBoss.stage === 2 && toBoss.boss && toBoss.boss.hp === 3000, JSON.stringify(toBoss.boss));
   await shot('boss-widow');
   const bossFrame = await page.evaluate(() => {
     const g = window.__game; let off = 0, n = 0, minZ = 9;
@@ -439,7 +455,7 @@ try {
   });
   ok('passive gate biases the draft', toStage2.pref === 1 && toStage2.dc === 3, `pref=${toStage2.pref}`);
   ok('boss clear chains a second draft from the opposite pool', toStage2.mid.runScene === 4 && toStage2.pref2 === 0 && toStage2.dc2 === 3, `mid=${toStage2.mid.runScene} pref2=${toStage2.pref2}`);
-  ok('run advances to stage 2 arena after both drafts', toStage2.s.runScene === 1 && toStage2.s.stage === 2, `stage=${toStage2.s.stage}`);
+  ok('run advances to stage 3 arena after both drafts', toStage2.s.runScene === 1 && toStage2.s.stage === 3, `stage=${toStage2.s.stage}`);
 
   // ---------------------------------------------------------------- save & continue
   await page.evaluate(() => window.__step(6));
@@ -450,15 +466,17 @@ try {
   ok('reload shows CONTINUE on title', titleAfter.items.includes('continue') && titleAfter.scene === 'title', JSON.stringify(titleAfter.items));
   await shot('title-continue');
   const cont = await page.evaluate(() => { window.__qa.tap('confirm', 2); for (let i = 0; i < 20; i++) window.__step(1); return window.__snap(); });
-  ok('CONTINUE resumes saved stage & build', cont.scene === 'run' && cont.stage === 2 && savedSlots.length === 3 && cont.player.skillId.every((id, i) => id === savedSlots[i]) && savedSlots.some((id) => id >= 0), `stage=${cont.stage} slots=${cont.player.skillId} saved=${savedSlots}`);
+  ok('CONTINUE resumes saved stage & build', cont.scene === 'run' && cont.stage === 3 && savedSlots.length === 3 && cont.player.skillId.every((id, i) => id === savedSlots[i]) && savedSlots.some((id) => id >= 0), `stage=${cont.stage} slots=${cont.player.skillId} saved=${savedSlots}`);
 
   // ---------------------------------------------------------------- shop
   const shop = await page.evaluate(() => {
-    const g = window.__game; g.debug.setGilt(20); g.debug.coreDebug(9, 0, 0);
+    const g = window.__game; g.debug.forceStage(4); for (let i = 0; i < 24; i++) window.__step(1);
+    g.debug.grantSkill(0, 1); g.debug.grantSkill(15, 1);
+    g.debug.setGilt(20); g.debug.coreDebug(9, 0, 0);
     const s = window.__qa.clearRoom();
-    return { runScene: s.runScene, gates: s.gates.map((x) => x.type), gilt: s.gilt };
+    return { runScene: s.runScene, gates: s.gates.map((x) => x.type), gilt: s.gilt, stage: s.stage };
   });
-  ok('stage 2 gates are BOON + SHOP + MOON', shop.runScene === 3 && shop.gates.length === 3 && shop.gates[0] === 0 && shop.gates[1] === 2 && shop.gates[2] === 3, JSON.stringify(shop));
+  ok('stage 4 gates are BOON + SHOP + SPIRIT', shop.runScene === 3 && shop.stage === 4 && shop.gates.length === 3 && shop.gates[0] === 6 && shop.gates[1] === 2 && shop.gates[2] === 5, JSON.stringify(shop));
   await page.evaluate(() => { window.__game.debug.coreDebug(11, window.__game.snap.choices.gates[1].x, window.__game.snap.choices.gates[1].y); window.__qa.until((s) => s.runScene === 5, 90); });
   const shopState = await snap(() => ({ rs: window.__game.snap.header.runScene, offers: window.__game.snap.choices.shop, gilt: window.__game.snap.header.gilt }));
   ok('SHOP scene opens with offers (rank-up, mystery boon, tonic)', shopState.rs === 5 && shopState.offers.length === 3 && shopState.offers.some((o) => o.type === 2 && o.cost === 14) && shopState.offers.some((o) => o.type === 1), JSON.stringify(shopState.offers));
@@ -471,25 +489,31 @@ try {
     window.__qa.tap('pause', 2); for (let i = 0; i < 6; i++) window.__step(1);
     return { before, after, sold, s: window.__snap() };
   });
-  ok('shop purchase deducts gilt and can leave', bought.after < bought.before && bought.sold && bought.s.runScene === 2 && bought.s.stage === 3, JSON.stringify({ before: bought.before, after: bought.after, stage: bought.s.stage }));
+  ok('shop purchase deducts gilt and can leave', bought.after < bought.before && bought.sold && bought.s.runScene === 2 && bought.s.stage === 5, JSON.stringify({ before: bought.before, after: bought.after, stage: bought.s.stage }));
 
   // ---------------------------------------------------------------- event + thief dialogue + ending
-  await page.evaluate(() => { window.__game.debug.forceStage(4); for (let i = 0; i < 30; i++) window.__step(1); });
+  await page.evaluate(() => { window.__game.debug.forceStage(6); for (let i = 0; i < 30; i++) window.__step(1); });
   const ev = await page.evaluate(() => {
     const g = window.__game; const s = window.__qa.clearRoom();
-    return { rs: s.runScene, gates: s.gates.map((x) => x.type) };
+    return { rs: s.runScene, gates: s.gates.map((x) => x.type), stage: s.stage };
   });
-  ok('stage 4 gates are BOON + EVENT + SPIRIT', ev.rs === 3 && ev.gates.length === 3 && ev.gates[0] === 6 && ev.gates[1] === 4 && ev.gates[2] === 5, JSON.stringify(ev));
+  ok('stage 6 gates are BOON + EVENT + REST', ev.rs === 3 && ev.stage === 6 && ev.gates.length === 3 && ev.gates[0] === 0 && ev.gates[1] === 4 && ev.gates[2] === 1, JSON.stringify(ev));
   await page.evaluate(() => { window.__game.debug.coreDebug(11, window.__game.snap.choices.gates[1].x, window.__game.snap.choices.gates[1].y); window.__qa.until((s) => s.runScene === 6, 90); });
   const evState = await snap(() => ({ rs: window.__game.snap.header.runScene, id: window.__game.snap.choices.eventId, n: window.__game.snap.choices.eventOptCount }));
   ok('EVENT scene opens', evState.rs === 6 && evState.n === 2, JSON.stringify(evState));
   shots.push(await shot('event'));
-  const thief = await page.evaluate(() => {
+  const evStage = await page.evaluate(() => {
     const g = window.__game; window.__qa.tap('confirm', 3);
     for (let i = 0; i < 12; i++) window.__step(1);
     return { dia: g.host.dialogue && g.host.dialogue.id, scene: g.host.scene, stage: window.__snap().stage };
   });
-  ok('event resolves into stage 5 + thief dialogue', thief.stage === 5 && thief.dia === 'thief', JSON.stringify(thief));
+  ok('event resolves into stage 7 arena', evStage.stage === 7 && !evStage.dia, JSON.stringify(evStage));
+  await page.evaluate(() => { window.__game.debug.forceStage(8); for (let i = 0; i < 18; i++) window.__step(1); });
+  const thief = await page.evaluate(() => {
+    const g = window.__game;
+    return { dia: g.host.dialogue && g.host.dialogue.id, scene: g.host.scene, stage: window.__snap().stage };
+  });
+  ok('stage 8 final boss opens thief dialogue', thief.stage === 8 && thief.dia === 'thief', JSON.stringify(thief));
   shots.push(await shot('dialogue-thief'));
   const preEnd = await page.evaluate(() => {
     const g = window.__game;
@@ -531,14 +555,13 @@ try {
     const g = window.__game, h = g.host;
     h.hub.x = 320; h.hub.y = 236; window.__step(2);
     const near = h.hub.near && h.hub.near.id;
-    const before = g.meta.moonfall;
-    window.__qa.tap('confirm', 2);
-    const on = g.meta.moonfall;
-    window.__qa.tap('confirm', 2);
-    const off = g.meta.moonfall;
-    return { near, before, on, off };
+    g.meta.pact = 0; g.meta.moonfall = false;
+    const t = [];
+    t.push(g.meta.pact | 0);
+    for (let i = 0; i < 4; i++) { window.__qa.tap('confirm', 2); t.push(g.meta.pact | 0); }
+    return { near, t };
   });
-  ok('Moonfall station toggles after the first clear', mf.near === 'moonfall' && mf.before === false && mf.on === true && mf.off === false, JSON.stringify(mf));
+  ok('Moonfall station cycles three pact tiers after the first clear', mf.near === 'moonfall' && mf.t.join(',') === '0,1,2,3,0', JSON.stringify(mf));
 
   // mirror purchase + vit raises max HP on the next run
   const mir = await page.evaluate(() => {
@@ -616,20 +639,20 @@ try {
   });
   ok('abandon run asks for confirm and clears the save', abandon.overlay === 'confirm' && abandon.scene === 'title' && abandon.save === false && !abandon.title.includes('continue'), JSON.stringify(abandon));
 
-  // extra boss captures for review: Ink Crane (stage 3) and Mirror Thief (stage 5)
+  // extra boss captures for review: Ink Crane (stage 5) and Mirror Thief (stage 8)
   const crane = await page.evaluate(() => {
     const g = window.__game;
-    g.debug.forceStage(3);
+    g.debug.forceStage(5);
     for (let i = 0; i < 150; i++) window.__step(1);
     const s0 = window.__snap();
     for (let i = 0; i < 460; i++) { window.__step(1); if (g.snap.boss && g.snap.boss.state === 1 && g.snap.boss.stateT > 0.3) break; }
     return { stage: s0.stage, id: s0.boss && s0.boss.id, tell: g.snap.boss && g.snap.boss.state };
   });
-  ok('forceStage(3) starts the Ink Crane', crane.stage === 3 && crane.id === 'ink_crane', JSON.stringify(crane));
+  ok('forceStage(5) starts the Ink Crane', crane.stage === 5 && crane.id === 'ink_crane', JSON.stringify(crane));
   shots.push(await shot('boss-crane'));
   const thiefShot = await page.evaluate(() => {
     const g = window.__game;
-    g.debug.forceStage(5);
+    g.debug.forceStage(8);
     for (let i = 0; i < 30; i++) window.__step(1);
     for (let k = 0; k < 4 && g.host.dialogue; k++) { window.__qa.tap('confirm', 2); }
     for (let i = 0; i < 160; i++) window.__step(1);
@@ -637,7 +660,7 @@ try {
     const sum = window.__snap();
     return { stage: sum.stage, id: sum.boss && sum.boss.id, state: g.snap.boss && g.snap.boss.state };
   });
-  ok('forceStage(5) starts the Mirror Thief', thiefShot.stage === 5 && thiefShot.id === 'mirror_thief', JSON.stringify(thiefShot));
+  ok('forceStage(8) starts the Mirror Thief', thiefShot.stage === 8 && thiefShot.id === 'mirror_thief', JSON.stringify(thiefShot));
   shots.push(await shot('boss-thief'));
 
   // ---------------------------------------------------------------- noart + responsive + focus
