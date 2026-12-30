@@ -309,6 +309,15 @@ pub const SK_TWIN_CAST: u32 = 37
 pub const SK_BELL_EDGE: u32 = 38
 pub const SK_BELL_STEP: u32 = 39
 pub const SK_BELL_CAST: u32 = 40
+// Round 15: Magick / Omega boons (rank 2)
+pub const SK_DEEP_WELL: u32 = 41
+pub const SK_OMEGA_EDGE: u32 = 42
+pub const SK_RITE_RETURN: u32 = 43
+// Round 15b: more verb boons (rank 1..2)
+pub const SK_OMEGA_WARD: u32 = 44
+pub const SK_TEMPO_STEP: u32 = 45
+pub const SK_FLIP_BURST: u32 = 46
+pub const SK_PARRY_AEGIS: u32 = 47
 pub const SK_MAX: u32 = 48
 pub const SK_TEMPEST_BLOOM: u32 = 29
 pub const SK_MIRROR_BARRAGE: u32 = 30
@@ -715,6 +724,7 @@ pub struct World {
     draft_ids: [u32; 3]
     draft_rank: [u32; 3]
     draft_count: u32
+    draft_chain: u32
     // shop
     shop: [ShopSlot; 3]
     shop_n: u32
@@ -840,7 +850,7 @@ pub fn World.new() -> World {
         boss_dead_done: 0, post_clear_t: 0.0, death_scene_t: 0.0,
         gate_types: [0, 0, 0], gate_x: [0.0, 0.0, 0.0], gate_y: [0.0, 0.0, 0.0], gate_r: 44.0,
         gate_picked_this: 0, gate_armed: 0,
-        draft_ids: [0, 0, 0], draft_rank: [0, 0, 0], draft_count: 0,
+        draft_ids: [0, 0, 0], draft_rank: [0, 0, 0], draft_count: 0, draft_chain: 0,
         shop: [empty_shop(); 3], shop_n: 0, event_done: 0,
         tick_count: 0,
     }

@@ -120,8 +120,9 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     }
     items.push({
       id: 'new', label: 'NEW RUN',
-      sub: host.runSave ? 'REPLACE THE CURRENT RUN' : 'ENTER THE MIRROR HALL',
+      sub: host.runSave ? 'REPLACE THE CURRENT RUN' : 'MIRROR HALL · CHOOSE A BLADE',
     });
+    items.push({ id: 'hub', label: 'MIRROR HALL', sub: 'ARSENAL · KIKU · DESCENT' });
     items.push({ id: 'mirror', label: 'MIRROR', sub: `${host.meta.moon} MOON` });
     items.push({ id: 'settings', label: 'SETTINGS', sub: 'SOUND · MOTION · SHAKE' });
     host.titleItems = items;
@@ -173,11 +174,14 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     audio.sfx('confirm');
     if (item.id === 'continue') { continueRun(); return; }
     if (item.id === 'new') {
+      // Round 14: NEW RUN enters the Mirror Hall (Arsenal / Kiku / Mirror /
+      // Descent) instead of skipping straight into the cold open.
       if (host.runSave) {
-        openConfirm('ABANDON CURRENT RUN?', 'THE CURRENT RUN WILL BE LOST.', () => { saveRun(null); host.runSave = null; startNewRunFlow(); });
-      } else startNewRunFlow();
+        openConfirm('ABANDON CURRENT RUN?', 'THE CURRENT RUN WILL BE LOST.', () => { saveRun(null); host.runSave = null; goHub(); });
+      } else goHub();
       return;
     }
+    if (item.id === 'hub') { goHub(); return; }
     if (item.id === 'mirror') { openMirror(); return; }
     if (item.id === 'settings') { openSettings(null); return; }
   }
@@ -193,6 +197,27 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     ['HOLD HEAVY TO CLEAVE. LET GO EARLY AND IT IS ONLY A HEAVY.', 'THE WIDOW HATES THE SPIN.'],
     ['THE THIEF WEARS YOUR FACE. DO NOT LET HER BORROW YOUR BLADE.', 'GOOD LUCK DOWN THERE.'],
   ];
+  // Round 16: hub reactivity — Kiku notices deaths, clears, depth and an
+  // unfinished descent instead of the same five lines every time.
+  const KIKU_REACTIVE = {
+    firstDeath: ['YOU CAME BACK. THE MOON REMEMBERS EVERY FALL.', 'TRY A DIFFERENT PATRON DOOR THIS TIME.'],
+    clear: ['THE MOON IS HOME. FOR NOW.', 'SOMETHING ELSE IS WEARING ITS FACE DOWN THERE.'],
+    tengu: ['THE CRANE LIES WITH ITS BRUSH.', 'IT NEVER LEARNED TO PAINT YOU.'],
+    thief: ['SHE KNOWS YOUR NAME NOW, KEEPER.', 'NEXT TIME SHE WEARS IT BETTER.'],
+    save: ['YOUR DESCENT IS STILL OPEN.', 'THE MIRROR KEPT IT WARM FOR YOU.'],
+    moonfall: ['MOONFALL MAKES THEM STRONGER. AND THE MOON RICHER.', 'YOUR CALL.'],
+  };
+  function kikuLineFor(meta) {
+    const pool = KIKU_LINES.slice();
+    if (meta.deaths > 0) pool.push(KIKU_REACTIVE.firstDeath);
+    if (meta.clears > 0) pool.push(KIKU_REACTIVE.clear);
+    if (meta.bestStage >= 3) pool.push(KIKU_REACTIVE.tengu);
+    if (meta.bestStage >= 5) pool.push(KIKU_REACTIVE.thief);
+    if (host.runSave) pool.push(KIKU_REACTIVE.save);
+    if (meta.moonfall) pool.push(KIKU_REACTIVE.moonfall);
+    const idx = (meta.clears * 3 + meta.deaths * 7 + meta.bestStage * 5 + (host.runSave ? 2 : 0) + (meta.moonfall ? 1 : 0)) % pool.length;
+    return pool[idx];
+  }
 
   function goHub() {
     host.scene = 'hub';
@@ -233,7 +258,7 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
         setToast(`ARSENAL · ${WEAPONS[next].name} EQUIPPED`, '#ffe9a8');
         audio.sfx('pick');
       } else if (near.id === 'kiku') {
-        const line = KIKU_LINES[(host.meta.clears + host.meta.deaths + host.meta.moon) % KIKU_LINES.length];
+        const line = kikuLineFor(host.meta);
         h.msg = { who: 'KIKU', lines: line, t: 0 };
         audio.sfx('ui');
       } else if (near.id === 'moonfall') {
@@ -387,9 +412,12 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     host.meta.bestMoon = Math.max(host.meta.bestMoon, moon);
     saveMeta(host.meta);
     saveRun(null); host.runSave = null;
+    const epilogue = host.meta.clears >= 2
+      ? 'THE MOON REMEMBERS EVERY KEEPER.'
+      : (host.meta.deaths >= 3 ? 'THE MIRROR IS WHOLE. YOU ARE STILL HERE.' : 'THE MIRROR IS WHOLE. THE SKY IS QUIET. FOR NOW.');
     host.endingInfo = {
       moon, moonBonus: snap.header.moonBonus, total: host.meta.moon, time: snap.header.runTime,
-      deaths: host.meta.deaths, clears: host.meta.clears, kills: snap.header.kills,
+      deaths: host.meta.deaths, clears: host.meta.clears, kills: snap.header.kills, epilogue,
     };
     host.scene = 'ending';
     host.snap = snap;

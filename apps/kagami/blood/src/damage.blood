@@ -4,6 +4,7 @@ priv fn raw_player_dmg(w: World, base: f32, flags: u32) -> f32 {
     let dmg = base * damage_rank(w)
     if (flags & DF_CLEAVE) != 0 {
         dmg *= 1.0 + 0.15 * skill_lv(w, SK_CLEAVE_MASTERY).to_f32()
+        dmg *= 1.0 + 0.35 * clamp_u32(skill_lv(w, SK_OMEGA_EDGE), 0, 2).to_f32()
     }
     if (flags & DF_DASH) != 0 {
         dmg *= 1.0 + 0.25 * skill_lv(w, SK_DASH_FANG).to_f32()
@@ -73,7 +74,7 @@ priv fn kill_enemy(mut w: World, idx: u64, dirx: f32, diry: f32, heavy: bool) {
     add_bloom(mut w, 6.0)
     // Hades II: kills return a sliver of Magick for the next Omega move.
     let pk = w.player
-    pk.magick = minf(pk.magick_max, pk.magick + 6.0)
+    pk.magick = minf(pk.magick_max, pk.magick + 6.0 + 5.0 * clamp_u32(skill_lv(w, SK_RITE_RETURN), 0, 2).to_f32())
     w.player = pk
     w.hitstop = maxf(w.hitstop, if heavy { 0.06 } else { 0.04 })
     w.shake = maxf(w.shake, if heavy { 0.5 } else { 0.32 })
@@ -98,6 +99,17 @@ priv fn raw_poise_mult(flags: u32) -> f32 {
     if (flags & DF_LIGHT) != 0 { 2.5 }
     else if (flags & (DF_HEAVY | DF_CLEAVE | DF_DASH)) != 0 { 5.0 }
     else { 4.0 }
+}
+
+priv fn tempo_step_on_hit(mut w: World, flags: u32) {
+    if (flags & DF_DASH) == 0 || (flags & DF_DOT) != 0 { return }
+    let tl = clamp_u32(skill_lv(w, SK_TEMPO_STEP), 0, 2).to_f32()
+    if tl <= 0.0 { return }
+    let shave = 0.8 + 0.4 * (tl - 1.0)
+    let pw = w.player
+    for i: u64 in 0..3 { pw.skill_cds[i] = maxf(0.0, pw.skill_cds[i] - shave) }
+    pw.magick = minf(pw.magick_max, pw.magick + 2.0)
+    w.player = pw
 }
 
 priv fn damage_enemy(mut w: World, idx: u64, base: f32, poise: f32, kb: f32, dirx: f32, diry: f32, flags: u32, bloom_gain: f32) -> f32 {
@@ -125,6 +137,7 @@ priv fn damage_enemy(mut w: World, idx: u64, base: f32, poise: f32, kb: f32, dir
     e.hp -= dmg
     e.hit_flash = 0.14
     e.hurt_t = maxf(e.hurt_t, if heavy { 0.22 } else { 0.11 })
+    tempo_step_on_hit(mut w, flags)
     if !dot { e.mark_t = maxf(e.mark_t, 0.15) }
     // Tessen Fan: light-chain hits slow non-boss enemies for 0.8 s.
     if !dot && light {
@@ -259,6 +272,22 @@ priv fn boss_phase_shift(mut w: World) {
     w.boss = b
     clear_boss_pressure(mut w)
     w.events |= EV_BOSS_PHASE
+    // Round 16: phase 2 calls two yokai into the duel (region-flavoured adds)
+    // so the second phase changes the arena, not only the boss speed.
+    let add_x1 = clamp_floor_x(b.x - 96.0, 20.0)
+    let add_x2 = clamp_floor_x(b.x + 96.0, 20.0)
+    let add_y1 = clamp_floor_y(b.y + 44.0, 20.0)
+    let add_y2 = clamp_floor_y(b.y - 34.0, 20.0)
+    if b.kind == 0 {
+        spawn_enemy(mut w, 1, add_x1, add_y1, false)
+        spawn_enemy(mut w, 0, add_x2, add_y2, false)
+    } else if b.kind == 1 {
+        spawn_enemy(mut w, 3, add_x1, add_y1, false)
+        spawn_enemy(mut w, 1, add_x2, add_y2, false)
+    } else {
+        spawn_enemy(mut w, 5, add_x1, add_y1, false)
+        spawn_enemy(mut w, 0, add_x2, add_y2, false)
+    }
     // Shockwave ring r140 red, dmg 1, after 0.2s delay over 0.6s
     spawn_ring_effect(mut w, b.x, b.y, 140.0, 0.6, 1.0, 0.2)
     fx_ring(mut w, FX_SHOCK_RING, b.x, b.y, 150.0, if b.kind == 1 { 3.0 } else { 1.0 }, 0.5)
@@ -405,6 +434,7 @@ priv fn damage_boss(mut w: World, base: f32, poise: f32, kb: f32, dirx: f32, dir
     b.hp -= dmg
     b.hit_flash = 0.12
     w.boss = b
+    tempo_step_on_hit(mut w, flags)
 
     if !dot {
         w.events |= EV_HIT_ENEMY
@@ -471,6 +501,17 @@ priv fn parry_success(mut w: World, src_x: f32, src_y: f32, attacker_kind: u32, 
         for i: u64 in 0..3 {
             p.skill_cds[i] = maxf(0.0, p.skill_cds[i] - 1.0)
         }
+    }
+    let rl = clamp_u32(skill_lv(w, SK_RITE_RETURN), 0, 2).to_f32()
+    if rl > 0.0 {
+        p.magick = minf(p.magick_max, p.magick + 4.0 * rl)
+    }
+    // Round 15b: Parry Aegis — a parry grants a 1-hit ward; rank 2 extends riposte.
+    let al = clamp_u32(skill_lv(w, SK_PARRY_AEGIS), 0, 2).to_f32()
+    if al > 0.0 {
+        if p.shield < 1 { p.shield = 1 }
+        p.shield_t = maxf(p.shield_t, 2.5)
+        p.riposte_t += 0.3 * (al - 1.0)
     }
     w.player = p
     w.events |= EV_PARRY
@@ -631,7 +672,7 @@ priv fn hit_player(mut w: World, dmg: f32, src_x: f32, src_y: f32, parryable: bo
     }
     // Take the hit
     p.hp -= dmg
-    p.inv = 1.0
+    p.inv = 0.55
     p.hurt_t = 0.25
     p.state = PS_HURT
     p.state_t = 0.0

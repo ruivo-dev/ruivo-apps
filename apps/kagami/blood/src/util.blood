@@ -105,7 +105,21 @@ priv fn dash_max_of(w: World) -> u32 {
 }
 
 priv fn dash_recharge_of(w: World) -> f32 {
-    0.42 * (1.0 - 0.12 * skill_lv(w, SK_WIND_STEP).to_f32())
+    // Round 15: dash recharge 0.62 s (was 0.42) so i-frame uptime is not a
+    // permanent shield; Wind Step shaves 12%/rank.
+    0.62 * (1.0 - 0.12 * skill_lv(w, SK_WIND_STEP).to_f32())
+}
+
+priv fn magick_max_of(w: World) -> f32 {
+    60.0 + 18.0 * clamp_u32(skill_lv(w, SK_DEEP_WELL), 0, 2).to_f32()
+}
+
+priv fn magick_regen_of(w: World) -> f32 {
+    MAGICK_REGEN + 1.5 * clamp_u32(skill_lv(w, SK_DEEP_WELL), 0, 2).to_f32()
+}
+
+priv fn omega_cost_of(w: World) -> f32 {
+    maxf(6.0, OMEGA_COST - 4.0 * clamp_u32(skill_lv(w, SK_OMEGA_EDGE), 0, 2).to_f32())
 }
 
 priv fn weapon_dmg_mul(w: World) -> f32 {
@@ -492,7 +506,8 @@ priv fn wave_entry(region_idx: u32, wave: u32, i: u64) -> u32 {
 
 // Boss stats
 priv fn boss_max_hp(kind: u32) -> f32 {
-    if kind == 0 { 4400.0 } else if kind == 1 { 5600.0 } else { 7200.0 }
+    // Round 15: tuned to a 60-90s median with a real build (was 4400/5600/7200).
+    if kind == 0 { 3300.0 } else if kind == 1 { 4400.0 } else { 4600.0 }
 }
 
 priv fn boss_radius(kind: u32) -> f32 {

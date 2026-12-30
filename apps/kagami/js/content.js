@@ -80,6 +80,14 @@ export const SKILLS = [
   { id: 38, key: 'bell-edge', name: 'BELL EDGE', kind: 'passive', verb: 'ATTACK', tag: 'BELL', color: '#f6c453', owner: 'WIDOW', rarity: 'common', desc: 'LIGHT FINISHER TOLLS A BELL AOE · 14 DMG' },
   { id: 39, key: 'bell-step', name: 'BELL STEP', kind: 'passive', verb: 'DASH', tag: 'BELL', color: '#f6c453', owner: 'WIDOW', rarity: 'rare', desc: 'DASH ENDS IN A BELL TOLL THAT STAGGERS FOES' },
   { id: 40, key: 'bell-cast', name: 'BELL CAST', kind: 'passive', verb: 'CAST', tag: 'BELL', color: '#f6c453', owner: 'WIDOW', rarity: 'rare', desc: 'CAST BECOMES A HEAVY BELL WAVE · 26 DMG' },
+  // ── Round 15 Magick / Omega boons (41..43) ──
+  { id: 41, key: 'deep-well', name: 'DEEP WELL', kind: 'passive', tag: 'JADE', color: '#6fd0ff', owner: 'MIRROR', rarity: 'rare', desc: 'MAGICK MAX +18 AND REGEN +1.5/S PER RANK.' },
+  { id: 42, key: 'omega-edge', name: 'OMEGA EDGE', kind: 'passive', tag: 'BELL', color: '#6fd0ff', owner: 'WIDOW', rarity: 'rare', desc: 'OMEGA CLEAVE +35% DMG AND COSTS 4 LESS MAGICK PER RANK.' },
+  { id: 43, key: 'rite-return', name: 'RITE OF RETURN', kind: 'passive', tag: 'PETAL', color: '#6fd0ff', owner: 'KIKU', rarity: 'rare', desc: 'KILLS RESTORE +5 MAGICK AND PARRIES +4 PER RANK.' },
+  { id: 44, key: 'omega-ward', name: 'OMEGA WARD', kind: 'passive', tag: 'WARD', color: '#6fd0ff', owner: 'WIDOW', rarity: 'rare', desc: 'OMEGA CLEAVE GRANTS A 1-HIT WARD · 2.5S (+0.8S/RANK).' },
+  { id: 45, key: 'tempo-step', name: 'TEMPO STEP', kind: 'passive', verb: 'DASH', tag: 'STEP', color: '#6fd0ff', owner: 'KIKU', rarity: 'rare', desc: 'DASH-STRIKE HITS SHAVE 0.8S (+0.4S/RANK) OFF ARTS AND RESTORE 2 MAGICK.' },
+  { id: 46, key: 'flip-burst', name: 'FLIP BURST', kind: 'passive', verb: 'FORM', tag: 'FORM', color: '#6fd0ff', owner: 'MIRROR', rarity: 'rare', desc: 'FORM FLIP RELEASES A PETAL NOVA · 14 DMG (+6/RANK) · +8 BLOOM.' },
+  { id: 47, key: 'parry-aegis', name: 'PARRY AEGIS', kind: 'passive', verb: 'PARRY', tag: 'WARD', color: '#6fd0ff', owner: 'MIRROR', rarity: 'rare', desc: 'PARRY GRANTS A 1-HIT WARD FOR 2.5S · RANK 2 ADDS +0.3S RIPOSTE.' },
 ];
 
 export const RARITY_COL = { common: '#9db4cc', rare: '#5fa8ff', epic: '#c98bff', duo: '#ffd45e' };
@@ -147,9 +155,7 @@ export const GATES = [
 
 export const DIALOGUE = {
   cold_open: [
-    { who: 'KIKU', mark: 'fox', text: "The moon's been stolen, keeper. Rude, honestly." },
-    { who: 'HINA', mark: 'hina', text: 'Who steals a moon?' },
-    { who: 'KIKU', mark: 'fox', text: "Something wearing your face. It went down through the shrine." },
+    { who: 'KIKU', mark: 'fox', text: "The moon's been stolen, keeper. Something wearing your face carried it down through the shrine." },
     { who: 'HINA', mark: 'hina', text: "Then I'm going down too." },
   ],
   thief: [
@@ -178,10 +184,7 @@ export const TEXT_WORDS = {
 };
 
 export const TUTORIAL_TIPS = [
-  ['MOVE', 'WASD OR ARROWS · MOVE WITH THE KEEPER'],
-  ['LIGHT CHAIN', 'J · THREE-HIT SAKURA CHAIN · AUTO-AIMS NEARBY FOES'],
-  ['HEAVY & OMEGA', 'K · TAP TO SLAM · HOLD TO SPIN-CLEAVE (OMEGA · 15 MAGICK) · REPEAT SPENDS MAGICK'],
-  ['DASH, SPRINT & PARRY', 'SPACE · DASH THROUGH HITS · HOLD SPACE TO SPRINT · L · PARRY GOLD'],
-  ['CAST & FORM', 'Q · CAST A BLADE · F · SWAP SAKURA (FAST) AND INK (PIERCING POWER)'],
-  ['READ THE GROUND', 'GOLD = PARRY · TEAL = INK (DODGE OR CUT) · RED HATCH = DODGE ONLY'],
+  ['MOVE & STRIKE', 'WASD MOVE · J LIGHT CHAIN · K HEAVY · KEEP HOLDING FOR THE OMEGA CLEAVE (15 MAGICK) · HOLD SPACE TO SPRINT'],
+  ['DEFEND & CAST', 'SPACE DASH THROUGH HITS · L PARRY GOLD · Q CAST · F FORM (SAKURA/INK) · 1-3 ARTS · BLOOM FULL = MOONRISE'],
+  ['READ THE FIGHT', 'GOLD = PARRY · TEAL = DODGE OR CUT · RED HATCH = DODGE ONLY · KILLS AND ROOM CLEARS REFILL MAGICK'],
 ];

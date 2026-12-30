@@ -24,7 +24,7 @@ const APP = path.join(ROOT, 'apps', 'kagami');
 const SHOTS = path.join(ROOT, 'qa-shots');
 fs.mkdirSync(SHOTS, { recursive: true });
 const PORT = 8932;
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.wasm': 'application/wasm', '.wav': 'audio/wav', '.svg': 'image/svg+xml' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.wasm': 'application/wasm', '.m4a': 'audio/mp4', '.wav': 'audio/wav', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent((req.url || '/').split('?')[0]);
   let file = path.join(APP, url === '/' ? 'index.html' : url);
@@ -142,14 +142,25 @@ try {
 
   // ---------------------------------------------------------------- start a fresh run
   await page.evaluate(() => { const h = window.__game.host; h.titleCursor = 0; window.__step(1); window.__game.press('confirm'); window.__step(2); });
+  const hubScene = await snap(() => window.__game.scene);
+  ok('title NEW RUN opens the Mirror Hall hub', hubScene === 'hub', String(hubScene));
+  await page.evaluate(() => { const h = window.__game.host; h.hub.x = 404; h.hub.y = 194; window.__step(2); window.__qa.tap('confirm', 2); });
   const dia = await snap(() => window.__game.host.dialogue && window.__game.host.dialogue.id);
-  ok('new run opens cold-open dialogue', dia === 'cold_open', String(dia));
+  ok('hub descent opens cold-open dialogue', dia === 'cold_open', String(dia));
   await shot('dialogue');
-  for (let i = 0; i < 4; i++) await snap(() => window.__qa.tap('confirm', 2));
+  for (let i = 0; i < 4; i++) {
+    const still = await snap(() => Boolean(window.__game.host.dialogue));
+    if (!still) break;
+    await snap(() => window.__qa.tap('confirm', 2));
+  }
   const dojo = await snap(() => window.__game.overlay);
   ok('dojo tutorial follows dialogue', dojo === 'dojo', String(dojo));
   await shot('dojo');
-  for (let i = 0; i < 6; i++) await snap(() => window.__qa.tap('confirm', 2));
+  for (let i = 0; i < 5; i++) {
+    const ov = await snap(() => window.__game.overlay);
+    if (ov !== 'dojo') break;
+    await snap(() => window.__qa.tap('confirm', 2));
+  }
   await page.evaluate(() => window.__step(70));
   let s = await snap(() => window.__snap());
   ok('run starts at stage 0 arena with wave', s.scene === 'run' && s.runScene === 1 && s.stage === 0 && s.enemies >= 5, `scene=${s.scene} runScene=${s.runScene} stage=${s.stage} enemies=${s.enemies}`);
@@ -335,14 +346,22 @@ try {
   const gates = await page.evaluate(() => {
     const g = window.__game; g.debug.coreDebug(9, 0, 0);
     const s = window.__qa.clearRoom();
+    for (let i = 0; i < 12; i++) window.__step(1);
     const pos = { x: g.snap.player.x, y: g.snap.player.y };
-    // step clear of the three gate rings (center gate sits near mid-floor)
-    g.debug.coreDebug(11, 320, 470); // clear of the centre gate ring (gates now at y=320)
-    return { runScene: s.runScene, gateCount: s.gateCount, gates: s.gates, gilt: s.gilt, hp: s.player.hp, stage: s.stage, pos };
+    const cam = { x: g.host.camCx == null ? 320 : g.host.camCx, y: g.host.camCy == null ? 320 : g.host.camCy, z: g.host.camZoom || 1 };
+    const gatesScreen = g.snap.choices.gates.map((gt) => ({
+      type: gt.type, x: Math.round(320 + (gt.x - cam.x) * cam.z), y: Math.round(180 + (gt.y - cam.y) * cam.z),
+      labelY: Math.round(180 + (gt.y - 82 - cam.y) * cam.z),
+    }));
+    // step clear of the three gate rings (centre gate sits near mid-floor)
+    g.debug.coreDebug(11, 320, 470);
+    return { runScene: s.runScene, gateCount: s.gateCount, gates: s.gates, gatesScreen, gilt: s.gilt, hp: s.player.hp, stage: s.stage, pos };
   });
   const clearOfRings = gates.gates.every((gt) => Math.hypot(gates.pos.x - gt.x, gates.pos.y - gt.y) > 44);
   ok('opening gates places the keeper outside every gate ring', clearOfRings, JSON.stringify(gates.pos));
   ok('arena clear opens 3 gates (boon + rest + spirit)', gates.runScene === 3 && gates.gateCount === 3 && gates.gates.length === 3 && gates.gates[0].type === 0 && gates.gates[1].type === 1 && gates.gates[2].type === 5, JSON.stringify(gates));
+  ok('all gate rings + labels are inside the viewport on gates entry', gates.gatesScreen.every((gt) => gt.x >= 24 && gt.x <= 616 && gt.y >= 60 && gt.y <= 300 && gt.labelY >= 40), JSON.stringify(gates.gatesScreen));
+  ok('BOON gate is centre-stage (first draft on walking forward)', gates.gates[0].type === 0 && Math.abs(gates.gates[0].x - 320) < 2, JSON.stringify(gates.gates));
   await page.evaluate(() => window.__step(90)); // let clear-reward FX settle
   shots.push(await shot('gates'));
   const draftOpen = await page.evaluate(() => {
@@ -360,8 +379,23 @@ try {
     for (let i = 0; i < 420; i++) { window.__step(1); if (g.snap.boss && g.snap.boss.state === 1 && g.snap.boss.stateT > 0.28) break; }
     return window.__snap();
   });
-  ok('draft pick advances to stage 1 boss', toBoss.runScene === 2 && toBoss.stage === 1 && toBoss.boss && toBoss.boss.hp === 4400, JSON.stringify(toBoss.boss));
+  ok('draft pick advances to stage 1 boss', toBoss.runScene === 2 && toBoss.stage === 1 && toBoss.boss && toBoss.boss.hp === 3300, JSON.stringify(toBoss.boss));
   await shot('boss-widow');
+  const bossFrame = await page.evaluate(() => {
+    const g = window.__game; let off = 0, n = 0, minZ = 9;
+    for (let i = 0; i < 30; i++) window.__step(1);
+    for (let i = 0; i < 90; i++) {
+      window.__step(1);
+      const b = g.snap.boss; if (!b || !b.present) continue;
+      n++;
+      const z = g.host.camZoom || 1; minZ = Math.min(minZ, z);
+      const camX = g.host.camCx == null ? 320 : g.host.camCx, camY = g.host.camCy == null ? 320 : g.host.camCy;
+      const sx = 320 + (b.x - camX) * z, sy = 180 + (b.y - camY) * z;
+      if (sx < 20 || sx > 620 || sy < 36 || sy > 324) off++;
+    }
+    return { off, n, minZ: Math.round(minZ * 100) / 100 };
+  });
+  ok('boss stays framed on screen during the fight', bossFrame.n > 0 && bossFrame.off <= Math.ceil(bossFrame.n * 0.03), JSON.stringify(bossFrame));
   const bossPhase = await page.evaluate(() => {
     const g = window.__game;
     g.debug.coreDebug(3, 2300, 0);
@@ -396,11 +430,16 @@ try {
     for (let i = 0; i < 5; i++) window.__step(1);
     const pref = g.snap.choices.draftPref; const dc = g.snap.choices.draftCount;
     g.action(1, 0);
+    for (let i = 0; i < 5; i++) window.__step(1);
+    const mid = window.__snap();
+    const pref2 = g.snap.choices.draftPref; const dc2 = g.snap.choices.draftCount;
+    g.action(1, 0);
     for (let i = 0; i < 8; i++) window.__step(1);
-    return { pref, dc, s: window.__snap() };
+    return { pref, dc, mid, pref2, dc2, s: window.__snap() };
   });
   ok('passive gate biases the draft', toStage2.pref === 1 && toStage2.dc === 3, `pref=${toStage2.pref}`);
-  ok('run advances to stage 2 arena', toStage2.s.runScene === 1 && toStage2.s.stage === 2, `stage=${toStage2.s.stage}`);
+  ok('boss clear chains a second draft from the opposite pool', toStage2.mid.runScene === 4 && toStage2.pref2 === 0 && toStage2.dc2 === 3, `mid=${toStage2.mid.runScene} pref2=${toStage2.pref2}`);
+  ok('run advances to stage 2 arena after both drafts', toStage2.s.runScene === 1 && toStage2.s.stage === 2, `stage=${toStage2.s.stage}`);
 
   // ---------------------------------------------------------------- save & continue
   await page.evaluate(() => window.__step(6));
