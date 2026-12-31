@@ -98,7 +98,11 @@ kbd {
 .drawer::before { top: -1px; left: -1px; border-right: 0; border-bottom: 0; }
 .drawer::after { bottom: -1px; right: -1px; border-left: 0; border-top: 0; }
 .drawer-close { width: 32px; height: 32px; font-size: 18px; line-height: 1; flex: 0 0 auto; }
-.menu-nudge { margin: 14px 0 0; max-width: 480px; font: italic 400 14px/1.45 var(--display); color: var(--muted); }
+.menu-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 15px 0 0; max-width: 560px; font: 700 8.5px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.85); }
+.menu-keys span { display: inline-flex; align-items: center; gap: 4px; }
+.menu-keys kbd { height: 19px; min-width: 19px; font-size: 8.5px; padding: 0 5px; text-shadow: none; }
+.menu-keys .more { color: var(--dim); letter-spacing: 0.12em; }
+.menu-nudge { margin: 12px 0 0; max-width: 480px; font: italic 400 14px/1.45 var(--display); color: var(--muted); }
 .menu-nudge:empty { display: none; }
 .btn-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 3px; border-radius: 999px; background: rgba(255, 122, 51, 0.22); border: 1px solid rgba(255, 160, 90, 0.55); color: #ffd9a8; font: 700 9px/1 var(--mono); letter-spacing: 0; }
 .btn-badge.is-hidden { display: none; }
@@ -355,6 +359,8 @@ body.touch .abilities { display: none; }
   .menu-stats { margin-top: 12px; }
   .menu-actions { margin-top: 12px; }
   .menu-nudge { display: none; }
+  .menu-keys { margin-top: 8px; }
+  .menu-keys .more { display: none; }
   .btn { min-height: 42px; }
   .drawer { padding: 12px 14px 10px; top: 8px; right: 8px; bottom: 8px; }
   .help-lede { display: none; }

@@ -6,7 +6,7 @@ Three acts, nine chambers, three bosses. Draft a boon after every fight, bend fi
 
 ## The first screen (v0.6.1)
 
-The menu opens calm: the title, one line of intent, your three record numbers, and a single amber **ENTER THE COURT** button beside two quiet doors — **SANCTUM** (aspect, Vow, Cinder offerings, Chronicle) and **HOW TO PLAY** (controls, the three reactions, Pyre, tech line). Both slide in as a drawer over the live court one at a time; the scrim, the close button, `Esc` or `Enter` dismisses them. The arena stays fully visible behind the title instead of being covered by panels, and the Sanctum button carries a Cinder count badge with one nudge line when something is affordable.
+The menu opens calm: the title, one line of intent, your three record numbers, a keycap strip of the core controls, and a single amber **ENTER THE COURT** button beside two quiet doors — **SANCTUM** (aspect, Vow, Cinder offerings, Chronicle) and **HOW TO PLAY** (controls, the three reactions, Pyre, tech line). Because the live hero stands in the court behind the menu, pressing **Enter or any movement key** starts the run straight into motion (v0.7.1). Both slide in as a drawer over the live court one at a time; the scrim, the close button, `Esc` or `Enter` dismisses them. The arena stays fully visible behind the title instead of being covered by panels, and the Sanctum button carries a Cinder count badge with one nudge line when something is affordable.
 
 ## Variety and combat feel (v0.7.0)
 
@@ -36,7 +36,7 @@ No install step and no CDN: the Blood core, the Blender-authored character GLBs 
 
 | Input | Action |
 | --- | --- |
-| `WASD` / arrows | Move (screen-relative; mouse aims) |
+| `WASD` / arrows | Move (screen-relative; mouse aims). On the hub any movement key also steps into the run — the live court behind the menu is only the backdrop. |
 | Mouse | Aim ground-plane direction |
 | `LMB` / `J` | Three-hit heavy blade combo — hold to chain: diagonal sever, rising backhand, then a slower overhead cleave that slams the floor. |
 | `Space` / `Shift` | Dash with i-frames · 2 charges (3 with Second Wind), 0.7 s recharge. |

@@ -609,7 +609,13 @@ try {
 
   // ---------------- defeat flow with an idle player
   await page.evaluate((m) => { __emberwake.setHub({ clears: m.clears, vow: 0, aspect: 0, upgrades: { vit: 0, might: 0, pyre: 0, dash: 0 }, story: m.story, cinders: m.cinders }); }, currentMeta);
-  await page.click('#btn-start');
+  // the hub shows the live court behind the menu: pressing a move key there must step into the run
+  const hubBefore = await page.evaluate(() => ({ ui: __emberwake.uiState, menuVisible: !document.getElementById('menu').classList.contains('hidden-menu') }));
+  await page.keyboard.down('KeyD');
+  await page.waitForTimeout(140);
+  const hubAfter = await page.evaluate(() => ({ ui: __emberwake.uiState, mode: __emberwake.snap.mode, menuHidden: document.getElementById('menu').classList.contains('hidden-menu') }));
+  await page.keyboard.up('KeyD');
+  assert('pressing a movement key on the hub starts the run', hubBefore.ui === 'menu' && hubBefore.menuVisible && hubAfter.ui === 'play' && hubAfter.mode === 1 && hubAfter.menuHidden, JSON.stringify({ hubBefore, hubAfter }));
   await page.waitForTimeout(100);
   const lost = await page.evaluate(() => {
     const E = window.__emberwake; E.step(1, {});

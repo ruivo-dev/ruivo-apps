@@ -404,7 +404,7 @@ function refreshHub() {
     const open = UPGRADES.filter((u) => (meta.upgrades[u.key] | 0) < 3);
     const cheapest = open.length ? Math.min(...open.map((u) => u.costs[meta.upgrades[u.key] | 0])) : Infinity;
     if (meta.cinders >= cheapest) nudge.textContent = `You carry ${meta.cinders.toLocaleString('en-US')} Cinders — the Sanctum has offerings waiting.`;
-    else if (meta.best === 0 && meta.clears === 0 && meta.story === 0) nudge.textContent = 'First time in the court? HOW TO PLAY covers the controls and the three reactions.';
+    else if (meta.best === 0 && meta.clears === 0 && meta.story === 0) nudge.textContent = 'First time in the court? Press ENTER or any move key to step in — HOW TO PLAY has the rest.';
     else nudge.textContent = '';
   }
 }
@@ -803,6 +803,14 @@ window.addEventListener('keydown', (e) => {
       // while a drawer is open Enter dismisses it instead of launching a run from behind it
       if (menuDrawer) { e.preventDefault(); setMenuDrawer(null); return; }
       e.preventDefault(); startRun();
+      return;
+    }
+    // the hub shows the live court, so a movement key must step into the run instead of doing nothing
+    if (e.code === 'KeyW' || e.code === 'KeyA' || e.code === 'KeyS' || e.code === 'KeyD' || e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+      if (menuDrawer) return;
+      e.preventDefault();
+      startRun();
+      keys.add(e.code);
     }
     return;
   }

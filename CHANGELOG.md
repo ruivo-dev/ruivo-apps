@@ -3,6 +3,12 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Emberwake 0.7.1 — Step Into the Court (2026-12-31)
+
+- **Move keys start the run from the hub**: the calm menu shows the live hero standing in the court, so pressing `WASD` / arrows there now starts the run and moves on that same key press instead of doing nothing (drawers open still swallow the key; `Enter` still starts).
+- **Clearer hub**: a keycap strip under the buttons lists the core controls (move, aim, strike, dash, spells) with a pointer to HOW TO PLAY, and the first-time nudge mentions pressing Enter or a move key.
+- QA 52/52 with a new check that a movement key on the hub starts the run.
+
 ## Emberwake 0.7.0 — Heavy Steel, Wild Vows (2026-12-30)
 
 - **Heavy, impactful sword swings**: real wind-ups before contact (Sever 0.16 s, Rising backhand 0.17 s, Ruinous cleave 0.34 s), longer recoveries, a lunge that steps into the target instead of sliding past it, stronger knockback (2.6 / 2.9 / 6.2) and hit-stop on every landed blade hit (0.05 / 0.066 / 0.105 s). Rewritten key poses with held coils, fast snaps, deep overshoot and a ground-crouch hold; lighter camera shake on the draw and a heavy kick on contact; the cleave adds a 0.12 s slow-motion accent, flash star, stone chips, dust, double shock ring and a `cleaveSlam` thump; light hits get a flash star, ground chip ring and extra sparks; whooshes and hit sounds are delayed to peak on contact and carry more low end.
