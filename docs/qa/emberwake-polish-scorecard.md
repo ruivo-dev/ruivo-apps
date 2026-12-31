@@ -90,6 +90,32 @@ ribbons are slimmer so they occlude less, cooldown discs are opaque with a gold 
 and 16 px numerals, and the touch act banner is smaller and shifted off the kills row.
 These were not re-judged.
 
+## Round 5 (v0.8.0) — independent re-score blocked
+
+The round-5 judge pass was requested on 2026-12-31 from the three prior judge
+sessions right after v0.8.0 deployed (commit `e761a4a`, live `main.js?v=32e9d901b0`,
+`game.wasm` sha256 `533c531e…`). All three calls failed before reading anything
+with `Model unavailable` (`opencode-go/subq-savant-1.4` /
+`opencode/subq-savant-1.4-free`), so **no round-5 scores exist yet** — the round-4
+table above is the latest judged state and no score is claimed for v0.5–v0.8.
+The machines and evidence are ready for a re-run as soon as the judge model is
+back:
+
+- `qa-shots/emberwake-*.png` (28 current shots) and `art-review/polish/round4|5|7|8/`.
+- `apps/emberwake/README.md` v0.5–v0.8 sections and `CHANGELOG.md`.
+- What is new since round 4: hero hit-flinch, strafe aim and heel-to-toe roll;
+  combat-text callout pills; distinct spell visuals and telegraph legibility;
+  per-act architecture and boss rune rings; adaptive WebAudio score; draft card
+  redesign (v0.6.0); calm hub with drawers and keycap strip (v0.6.1/0.7.1); heavy
+  wind-up swings with hit-stop, lunge, knockback and cleave slow-mo/slam (v0.7.0);
+  Vowbrand elites, Hexer hex well, typed pickups, draft reroll and per-run seeds
+  (v0.7.0); keystone boons, patron ascension, Trial/Quiet path doors, boss Final
+  Stand, per-act hazards and Blender brand sigils (v0.8.0).
+- Verified on the live deploy (non-QA): boot clean with no console errors, `W`
+  and `Enter` start the run from the hub, `#btn-start` starts from an old save,
+  movement works, and `src/actors.js` serves `BrandRig` + `brands.glb`.
+- Local checks: Blood 35/35, QA 54/54, isolated render 2.1–2.2 ms median at 1920×1200.
+
 ## Evidence
 
 - Round-4 plates (spells triptych, telegraphs sheet, arena acts, boss dress, combat text,
