@@ -360,6 +360,12 @@ export class EmberAudio {
         if (!this._gate('die', 35)) break;
         this._noise(0.26, 0.16, 'bandpass', 850, 200, 0.8);
         this._tone('sine', 200 + r * 40, 58, 0.24, 0.13); break;
+      case 'door':
+        this._tone('sine', 98, 65, 0.55, 0.22); this._tone('triangle', 196, 147, 0.42, 0.07, 0.03);
+        this._noise(0.5, 0.1, 'lowpass', 520, 140, 0.9, 0, 0.08); break;
+      case 'ascend':
+        [392, 523.25, 659.25, 987.77].forEach((f, i) => { this._tone('triangle', f, f, 0.5, 0.075, i * 0.055, 0.02); this._tone('sine', f * 2, f * 2, 0.4, 0.03, i * 0.055 + 0.02); });
+        this._noise(0.5, 0.08, 'highpass', 2500, 6500, 0.8, 0.08, 0.12); break;
       case 'pickup':
         this._tone('sine', 880, 880, 0.14, 0.09); this._tone('sine', 1318, 1318, 0.26, 0.085, 0.07);
         this._tone('triangle', 1760, 1760, 0.2, 0.04, 0.1); break;

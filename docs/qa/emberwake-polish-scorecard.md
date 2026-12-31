@@ -102,3 +102,6 @@ These were not re-judged.
 - Round-7 variety and heavy-swing proof frames: `art-review/polish/round7/` (untracked review material).
 - Round-5 boon draft redesign before/after, hover, duo + carried, landscape phone:
   `art-review/polish/round5/` (untracked review material).
+- Round-7 heavy swing sheets, Vowbrand variety and hub key strips: `art-review/polish/round7/` (untracked).
+- Round-8 plates (Act I tide ring, Act II ice slicks, Act III vent eruption, keystone + ascension draft, boss FINAL STAND, three sigil captures, path door): `art-review/polish/round8/` (untracked review material); QA shots `qa-shots/emberwake-08b-path-door.png`, `emberwake-08-boon-draft.png`.
+- v0.8.0 checks: `node scripts/emberwake-qa.mjs` (54/54), Blood core tests 35/35; isolated render cost 2.1–2.2 ms median at 1920×1200 (p90 2.8–3.1 ms).

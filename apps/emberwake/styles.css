@@ -584,6 +584,60 @@ body.draft-open .touch-ui { display: none !important; }
   .boon-watermark { font-size: 130px; }
 }
 
+/* Path door: after chamber 1 the road forks — Trial or Quiet Court */
+.door-overlay { overflow-y: auto; align-items: center; background: radial-gradient(ellipse 82% 70% at 50% 44%, rgba(26, 13, 14, 0.62) 0%, rgba(8, 5, 9, 0.88) 64%, rgba(4, 3, 6, 0.95) 100%); backdrop-filter: blur(6px) saturate(0.94); }
+body.door-open #hud { opacity: 0; visibility: hidden; }
+body.door-open .touch-ui { display: none !important; }
+.door-panel { position: relative; width: min(940px, 94vw); margin: auto; padding: 8px 0 10px; text-align: center; }
+.door-panel .eyebrow { justify-content: center; gap: 12px; margin-bottom: 12px; font-size: 10.5px; letter-spacing: 0.44em; color: var(--gold); animation: cardEnter 0.42s cubic-bezier(0.18, 0.8, 0.22, 1) 40ms backwards; }
+.door-panel .eyebrow::before, .door-panel .eyebrow::after { content: ""; width: 34px; height: 1px; background: linear-gradient(90deg, transparent, var(--gold)); }
+.door-panel .eyebrow::after { background: linear-gradient(90deg, var(--gold), transparent); }
+.door-title { margin: 0; font: 500 clamp(34px, 4.1vw, 50px)/1 var(--display); letter-spacing: 0.16em; padding-left: 0.16em; text-transform: uppercase; color: #fff3dd; background: linear-gradient(180deg, #fff8ea 18%, #ffe0ad 62%, #ffb36b 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; filter: drop-shadow(0 6px 22px rgba(0, 0, 0, 0.78)) drop-shadow(0 0 30px rgba(255, 122, 51, 0.28)); animation: cardEnter 0.46s cubic-bezier(0.18, 0.8, 0.22, 1) 70ms backwards; }
+.door-sub { margin: 12px 0 22px; font: italic 400 16px/1.4 var(--display); color: #c4b39d; animation: cardEnter 0.46s cubic-bezier(0.18, 0.8, 0.22, 1) 100ms backwards; }
+.door-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; text-align: left; }
+.door-card {
+  --tone: #ff9a52; --tone-glow: rgba(255, 154, 82, 0.32); --corner: linear-gradient(var(--tone), var(--tone));
+  position: relative; display: flex; flex-direction: column; gap: 8px; padding: 22px 22px 16px; border: 1px solid rgba(245, 193, 108, 0.22); border-radius: 5px; cursor: pointer; color: var(--ink); text-align: left; overflow: hidden;
+  background-image: var(--corner), var(--corner), var(--corner), var(--corner), radial-gradient(130% 70% at 50% -8%, var(--tone-glow), transparent 62%), linear-gradient(168deg, #1f1619 0%, #100b0f 56%, #09060b 100%);
+  background-size: 15px 1px, 1px 15px, 15px 1px, 1px 15px, 100% 100%, 100% 100%;
+  background-position: left 7px top 7px, left 7px top 7px, right 7px top 7px, right 7px top 7px, 0 0, 0 0;
+  background-repeat: no-repeat;
+  box-shadow: 0 24px 58px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 240, 214, 0.06);
+  animation: cardEnter 0.52s cubic-bezier(0.18, 0.8, 0.22, 1) backwards;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, opacity 0.18s ease, filter 0.18s ease;
+}
+.door-card.quiet { --tone: #7fe0d8; --tone-glow: rgba(127, 224, 216, 0.28); animation-delay: 90ms; }
+.door-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 2px; background: linear-gradient(90deg, transparent, var(--tone) 20%, #fff6e6 50%, var(--tone) 80%, transparent); opacity: 0.9; }
+.door-card:hover, .door-card:focus-visible { transform: translateY(-7px); border-color: var(--tone); box-shadow: 0 30px 70px rgba(0, 0, 0, 0.66), 0 0 0 1px var(--tone), 0 0 34px -8px var(--tone-glow); outline: none; }
+.door-card:active { transform: translateY(-3px) scale(0.992); }
+.door-cards:hover .door-card:not(:hover) { opacity: 0.62; filter: saturate(0.75) brightness(0.9); }
+.door-card > * { position: relative; z-index: 1; }
+.door-icon { width: 54px; height: 54px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--tone); color: var(--tone); font-size: 24px; background: radial-gradient(circle at 40% 35%, var(--tone-glow), rgba(8, 6, 10, 0.85) 72%); text-shadow: 0 0 14px var(--tone-glow); margin-bottom: 4px; }
+.door-patron { font: 700 10px/1 var(--mono); letter-spacing: 0.26em; color: var(--tone); }
+.door-name { font: 500 clamp(22px, 2.2vw, 30px)/1.08 var(--display); color: #fff4e2; }
+.door-desc { font: 400 13.5px/1.6 var(--sans); color: #e2d5c2; }
+.door-desc b { color: #ffe6bd; font-weight: 700; }
+.door-reward { margin-top: 4px; padding-top: 10px; border-top: 1px solid rgba(255, 240, 214, 0.1); font: 600 11px/1.5 var(--sans); color: var(--muted); }
+.door-reward b { margin-right: 8px; font: 700 8.5px/1 var(--mono); letter-spacing: 0.2em; text-transform: uppercase; color: var(--tone); }
+.door-key { margin-top: 2px; font: 500 9px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
+.door-key kbd { height: 19px; min-width: 19px; font-size: 8.5px; margin-right: 5px; }
+.asc-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; margin-left: 4px; border: 1px solid var(--asc, var(--gold)); border-radius: 2px; background: rgba(255, 240, 220, 0.06); color: var(--asc, var(--gold)); font: 700 8px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; box-shadow: 0 0 14px -6px var(--asc, var(--gold)); }
+.asc-chip.pending { opacity: 0.62; border-style: dashed; box-shadow: none; }
+@media (max-width: 760px) {
+  .door-cards { grid-template-columns: 1fr; gap: 12px; }
+  .door-card { padding: 16px 16px 12px; gap: 6px; }
+  .door-desc { font-size: 12.5px; }
+  .door-title { font-size: 30px; letter-spacing: 0.12em; }
+  .door-sub { margin: 8px 0 14px; font-size: 14px; }
+  .asc-chip { display: none; }
+}
+@media (max-height: 560px) {
+  .door-icon { width: 38px; height: 38px; font-size: 18px; margin-bottom: 0; }
+  .door-name { font-size: 21px; }
+  .door-sub { display: none; }
+  .door-card { padding: 12px 14px 10px; gap: 5px; }
+}
+
 /* Story interlude */
 .story-overlay { background: radial-gradient(ellipse at 50% 45%, rgba(14, 8, 11, 0.96) 0%, rgba(3, 2, 5, 0.99) 76%); backdrop-filter: blur(10px); }
 body.story-open #hud { opacity: 0; visibility: hidden; }

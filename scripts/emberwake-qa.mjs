@@ -62,7 +62,7 @@ function findChrome() {
 }
 
 const results = [];
-const assert = (name, cond, detail = '') => { results.push({ name, ok: !!cond, detail: String(detail || '') }); };
+const assert = (name, cond, detail = '') => { results.push({ name, ok: !!cond, detail: String(detail || '') }); if (!cond) console.log(`FAIL (immediate)  ${name}  ${String(detail || '').slice(0, 500)}`); };
 const shotPath = (name) => path.join(SHOTS, `emberwake-${name}.png`);
 let page;
 async function shot(name) {
@@ -431,6 +431,11 @@ try {
     let used = 0, last = null;
     while (used < budget) {
       const ui = await page.evaluate(() => __emberwake.uiState);
+      if (ui === 'door') {
+        const info = await chooseDoor(firstDoorShot ? '08b-path-door' : null); firstDoorShot = false;
+        doorInfos.push(info);
+        continue;
+      }
       if (ui === 'draft') {
         const info = await chooseDraft(firstDraftShot ? '08-boon-draft' : null); firstDraftShot = false;
         draftInfos.push(info);
@@ -448,6 +453,20 @@ try {
   }
   let firstDraftShot = true;
   const draftInfos = [];
+  let firstDoorShot = true;
+  const doorInfos = [];
+  async function chooseDoor(shotName) {
+    const info = await page.evaluate(() => ({
+      ui: __emberwake.uiState, mode: __emberwake.snap.mode, act: __emberwake.snap.act, chamber: __emberwake.snap.chamber,
+      kicker: document.getElementById('door-kicker').textContent,
+      cards: [...document.querySelectorAll('#door-cards .door-card')].map((b) => ({ pick: b.dataset.pick, patron: b.querySelector('.door-patron')?.textContent, name: b.querySelector('.door-name')?.textContent, reward: b.querySelector('.door-reward')?.textContent || '' })),
+      hudHidden: getComputedStyle(document.getElementById('hud')).visibility === 'hidden',
+    }));
+    if (shotName) { await page.waitForTimeout(780); await shot(shotName); }
+    await page.click('#door-cards .door-card[data-pick="0"]'); // Trial
+    await page.waitForTimeout(180);
+    return info;
+  }
   async function clickStory(shotName) {
     const info = await page.evaluate(() => ({
       ui: __emberwake.uiState, story: __emberwake.snap.story,
@@ -529,12 +548,16 @@ try {
     kos: JSON.parse(JSON.stringify(window.__bot.kos)), draftInfos: null,
   }));
   assert('full run ends in victory over all three acts and three bosses', endWait.ui === 'end' && endWait.mode === 2 && endWait.act === 3 && endWait.chamber === 3 && endWait.panel && endWait.title === 'EMBERWAKE' && endWait.kicker === 'THE VOW IS KEPT' && endWait.wave === 'ACT III · 3 / 3', JSON.stringify({ ui: endWait.ui, mode: endWait.mode, act: endWait.act, chamber: endWait.chamber, title: endWait.title, wave: endWait.wave }));
-  assert('run kills all three bosses and every enemy family', [5, 6, 7].every((id) => endWait.kos.bossKills.includes(id)) && [0, 1, 2, 3, 4, 5, 6, 7].every((id) => (endWait.kos.spawns[id] || 0) > 0) && endWait.kills >= 48, JSON.stringify({ bossKills: endWait.kos.bossKills, spawns: endWait.kos.spawns, kills: endWait.kills }));
+  assert('run kills all three bosses and every enemy family', [5, 6, 7].every((id) => endWait.kos.bossKills.includes(id)) && [0, 1, 2, 3, 4, 5, 6, 7].every((id) => (endWait.kos.spawns[id] || 0) > 0) && endWait.kills >= 54, JSON.stringify({ bossKills: endWait.kos.bossKills, spawns: endWait.kos.spawns, kills: endWait.kills }));
   assert('Melt, Overload and Superconduct reactions all fired during the run', endWait.kos.react[1] > 0 && endWait.kos.react[2] > 0 && endWait.kos.react[3] > 0, JSON.stringify(endWait.kos.react));
   assert('six boon drafts were offered and claimed across the run', endWait.meta && endWait.boons.length === 6, JSON.stringify({ boons: endWait.boons }));
   const draftCardsOk = draftInfos.length === 6 && draftInfos.every((d) => d.ui === 'draft' && d.hidden === false && d.hudHidden && d.cards.length === 3 && d.cards.every((c) => c.name && c.desc && c.flavor && c.tags >= 2 && c.foot));
   assert('every draft screen shows three ornate boon cards with flavor, tags and carried boons', draftCardsOk && draftInfos[0].owned === 0 && draftInfos[5].owned >= 4, JSON.stringify({ drafts: draftInfos.length, owned: draftInfos.map((d) => d.owned), first: draftInfos[0] && draftInfos[0].cards.map((c) => c.name) }));
   assert('the first draft rerolls for free, redraws the offers and then asks 15 Pyre', rerollCheck && rerollCheck.before.rerolls === 1 && rerollCheck.before.cost === 'FREE' && !rerollCheck.before.disabled && rerollCheck.before.draft.every((id) => id >= 0 && id < 99) && rerollCheck.after.ok && rerollCheck.after.rerolls === 0 && rerollCheck.after.cost === '15 PYRE' && rerollCheck.after.cards === 3 && rerollCheck.after.draft.join() !== rerollCheck.before.draft.join() && rerollCheck.after.draft.every((id) => id >= 0 && id < 99), JSON.stringify(rerollCheck));
+  const doorOk = doorInfos.length === 3 && doorInfos.every((d) => d.ui === 'door' && d.mode === 6 && d.hudHidden && d.cards.length === 2 && d.cards[0].patron === 'THE TRIAL' && d.cards[1].patron === 'THE QUIET COURT' && /Cinders/.test(d.cards[0].reward) && /boon/.test(d.cards[1].reward));
+  assert('each act forks after chamber 1 into a Trial or Quiet Court door', doorOk && doorInfos[0].act === 1 && doorInfos[1].act === 2 && doorInfos[2].act === 3 && doorInfos.every((d) => /CHAMBER 1 CLEARED/.test(d.kicker)), JSON.stringify(doorInfos.map((d) => ({ act: d.act, kicker: d.kicker, cards: d.cards.map((c) => c.patron) }))));
+  const keystoneOffers = draftInfos.map((d) => d.cards.filter((c) => c.patron === 'Keystone').length);
+  assert('every draft offers at least one keystone or duo card', draftInfos.length === 6 && keystoneOffers.every((n, i) => n >= 1 || draftInfos[i].cards.some((c) => c.duo)), JSON.stringify({ keystoneOffers, patrons: draftInfos.map((d) => d.cards.map((c) => c.patron)) }));
   const brandKinds = ['1', '2', '3'].filter((b) => endWait.kos.brands[b]);
   const pickupKinds = ['0', '1', '2'].filter((k) => endWait.kos.pickupKinds[k]);
   assert('Vowbrand elites, typed pickups and ground hazards all appeared during the run', brandKinds.length >= 2 && pickupKinds.length >= 2 && ((endWait.kos.hazards['1'] || 0) + (endWait.kos.hazards['2'] || 0)) > 0, JSON.stringify({ brands: endWait.kos.brands, brandDeaths: endWait.kos.brandDeaths, pickups: endWait.kos.pickupKinds, hazards: endWait.kos.hazards }));

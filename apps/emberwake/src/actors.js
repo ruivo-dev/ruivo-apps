@@ -2284,7 +2284,11 @@ export class TelegraphPool {
       } else if (en.state === 2 && en.aiState === 1) {
         on = true;
         const yaw = Math.atan2(en.yawX, en.yawZ), kind = en.kind, atk = en.attack | 0, p2 = en.phase > 0.5;
-        if (kind === 0) {
+        if (kind >= 5 && atk === 3) {
+          // final stand: pulsing ring showing the pattern radius, brightening through the stagger window
+          const stag = en.aiT >= 4.8;
+          circleAt(en.x, en.z, kind === 7 ? 5.2 : kind === 5 ? 4.8 : 3.0, clamp(en.aiT / 6.0, 0.05, 1), stag ? 1.55 : 1.4, stag ? 0.78 : 0.42, stag ? 0.32 : 0.1, stag ? 0.92 : 0.72);
+        } else if (kind === 0) {
           sectorAt(en.x, en.z, yaw, 2.5, en.aiT / 0.46, 1.55, 0.3, 0.08, 0.9);
         } else if (kind === 1) {
           lineAt(en.x, en.z, en.yawX, en.yawZ, 11.0, 0.55, en.aiT / 0.58, 1.25, 0.42, 1.1, 0.85);
@@ -2317,4 +2321,60 @@ function makeRingGeometry(inner, outer) {
   void inner; void outer;
   const g = new THREE.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2);
   return g;
+}
+
+// ---------------------------------------------------------------- Vowbrand sigils (Blender-authored emblems)
+// Three small emissive emblems (Kindled / Frostbound / Warded) hover and turn above branded elites.
+let BRAND_TEMPLATE = null;
+export class BrandRig {
+  static async load() {
+    try {
+      const gltf = await new Promise((res, rej) => new GLTFLoader().load('assets/models/brands.glb', res, undefined, rej));
+      BRAND_TEMPLATE = gltf.scene;
+      return true;
+    } catch (e) { console.warn('brand sigils failed to load', e); return false; }
+  }
+  constructor(scene) {
+    this.slots = []; this.ok = false;
+    if (!BRAND_TEMPLATE) return;
+    const names = ['', 'SigilKindled', 'SigilFrostbound', 'SigilWarded'];
+    for (let i = 0; i < 8; i++) {
+      const g = new THREE.Group(); g.visible = false; const parts = [null];
+      for (let b = 1; b <= 3; b++) {
+        const src = BRAND_TEMPLATE.getObjectByName(names[b]);
+        if (!src) continue;
+        const m = src.clone(true);
+        m.position.set(0, 0, 0); m.rotation.set(0, 0, 0);
+        m.traverse((o) => {
+          if (!o.isMesh) return;
+          o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
+          const mat = o.material && o.material.clone ? o.material.clone() : o.material;
+          if (mat && mat.emissive) { mat.toneMapped = false; mat.emissiveIntensity = Math.max(1, (mat.emissiveIntensity || 1) * 1.25); }
+          o.material = mat;
+        });
+        m.visible = false; g.add(m); parts[b] = m;
+      }
+      scene.add(g); this.slots.push({ g, parts });
+    }
+    this.ok = true;
+  }
+  update(time, snap) {
+    if (!this.ok) return;
+    let n = 0;
+    for (let i = 0; i < 16; i++) {
+      const en = snap.enemies[i];
+      if ((en.state !== 2 && en.state !== 1) || !(en.brand > 0)) continue;
+      if (n >= this.slots.length) break;
+      const s = this.slots[n++];
+      // emblem floats above the head: boss heights are never branded, only the five enemy kinds
+      const top = en.kind === 2 ? 2.55 : en.kind === 3 ? 2.05 : en.kind === 1 ? 2.2 : en.kind === 4 ? 1.35 : 1.85;
+      s.g.visible = true;
+      s.g.position.set(en.x, top + 0.1 + 0.07 * Math.sin(time * 2.4 + i * 1.3), en.z);
+      s.g.rotation.y = time * 1.25 + i * 1.7;
+      s.g.rotation.x = Math.sin(time * 1.1 + i) * 0.14;
+      s.g.scale.setScalar(en.kind === 2 ? 1.75 : 1.4);
+      for (let b = 1; b <= 3; b++) { const p = s.parts[b]; if (p) p.visible = en.brand === b; }
+    }
+    for (let k = n; k < this.slots.length; k++) this.slots[k].g.visible = false;
+  }
 }

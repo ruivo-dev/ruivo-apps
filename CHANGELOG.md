@@ -18,6 +18,16 @@ in `apps/<app>/version.js`; bump both together when deploying.
 - **Clay Engine 0.6.3 procedural kit**: the arena, Gloomling and lantern/rift models are generated in a Clay lab (`experiments/anime-platformer-demo/src/models/gloomfall-kit.ts`) and baked to `gloomfall-kit.glb`: 8 side-island variants, 4 center islands, 4 Gloomling models, Star Lantern and rift portal. Three.js r187 renders the kit with instanced Gloomlings, soft point particles and expanding rings — zero Clay runtime code ships in the web app.
 - **QA (`scripts/test-hoshi-hop.mjs`)**: load + real-keyboard smoke, idle loss + Same-seed retry, autopilot win on seed 101 (86.5 s, 6/6 lights, ~3.5k kills, peak 272), 720-agent stress wave at 60 fps vsync (no frames over 33 ms), mobile touch jump. Portal card and shelf shot added; game count 11 → 12.
 
+## Emberwake 0.8.0 — Keystones and the Long Night (2026-12-31)
+
+- **Keystone boons**: six capstone offers (Pyrebrand, Conductor, Shatterglass, Aftershock, Duelist's Oath, Reactive) with their own slot-0 guarantee while a run holds no keystone or duo, so the first draft always sets a direction: half-price Vowbreak plus finisher Pyre, ramping chain hops with a boosted restrike, frozen-foe vulnerability and death shatter, a cleave aftershock ring, a damaging shock dash, and stronger reactions that pay extra Pyre.
+- **Patron ascension**: owning three base boons of a patron awakens it — Forge cleave blast, Deep dash frost trail, Storm dash shock ring, Blade +30% against foes under 35% vitality. The draft CARRIED row shows coloured `ASCENDANT` chips (and `2 / 3` progress chips one boon away), and a floater and chime mark the moment.
+- **Trial and Quiet doors**: after the chamber-one draft a path screen offers two doors — **Trial** (two extra foes with a guaranteed Vowbrand elite; +60 Cinders, +25 Pyre and +600 score on clear) or **Quiet** (heal 20 and an immediate free boon draft, then straight to the boss). Pick with a click, `1`/`2` or arrows/`A`/`D`.
+- **Boss final stand**: at 25% health every boss starts a six-second last-stand pattern (four scripted bursts over 4.8 s, then a 1.2 s stagger window at 4.8–6.0 s where it takes +40% damage), announced by a `FINAL STAND` banner and phase pill; phase-2 bosses act 15% faster.
+- **Act hazards**: Act I's tide ring slows the outermost band near the wall (×0.86 beyond 10.8 m); Act II adds three ice slicks (2.2 m: walk ×1.18, dash recharge ×1.45); Act III fires four foundry vents on a 4 s cycle (0.45 s eruption, 10 damage in 1.5 m, telegraphed from 3.1 s), all drawn on the floor with their own overlay art.
+- **Vowbrand sigils (Blender)**: `assets/models/brands.glb` (from `blender/brand_sigils.py`) adds three emissive emblems — flame diamond, ice crystal and hex shield — that hover and turn above Kindled, Frostbound and Warded elites via the new `BrandRig`.
+- Blood core tests 30 → 35, browser QA 52 → 54 (door cards, keystone-or-duo in every draft, hazards, final stand, sigils); wasm 112 KB.
+
 ## Emberwake 0.7.1 — Step Into the Court (2026-12-31)
 
 - **Move keys start the run from the hub**: the calm menu shows the live hero standing in the court, so pressing `WASD` / arrows there now starts the run and moves on that same key press instead of doing nothing (drawers open still swallow the key; `Enter` still starts).

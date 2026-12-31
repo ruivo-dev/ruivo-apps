@@ -8,7 +8,7 @@
 // weapon aspects, Cinder meta-upgrades, Vow ranks and a story chronicle.
 import * as THREE from 'three';
 import { Arena, CAM_YAW, BOUND } from './arena.js';
-import { PlayerRig, EnemyRig, TelegraphPool, SWING_CONTACT } from './actors.js';
+import { PlayerRig, EnemyRig, TelegraphPool, BrandRig, SWING_CONTACT } from './actors.js';
 import { FX } from './fx.js';
 import { EmberAudio } from './audio.js';
 
@@ -36,7 +36,17 @@ const PATRONS = {
   storm: { name: 'The Storm', color: '#a7b8ff', glow: 'rgba(167,184,255,0.38)', glyph: 'ϟ' },
   blade: { name: 'The Blade', color: '#f5c16c', glow: 'rgba(245,193,108,0.36)', glyph: '⚔' },
   duo: { name: 'Duo Boon', color: '#ffe2a8', glow: 'rgba(255,226,168,0.42)', glyph: '✶' },
+  keystone: { name: 'Keystone', color: '#ffe9b8', glow: 'rgba(255,233,184,0.4)', glyph: '✧' },
 };
+const PATRON_KEYS = ['forge', 'deep', 'storm', 'blade'];
+const PATRON_INDEX = { forge: 0, deep: 1, storm: 2, blade: 3 };
+const ASCENSION_NAMES = ['FORGE ASCENDANT', 'DEEP ASCENDANT', 'STORM ASCENDANT', 'BLADE ASCENDANT'];
+const ASCENSION_DESC = [
+  'Three Forge boons: your cleave erupts in a burning blast.',
+  'Three Deep boons: your dash ends in a chilling frost patch.',
+  'Three Storm boons: your dash shocks everything nearby.',
+  'Three Blade boons: blade hits crush foes below 35% health for +30%.',
+];
 const BOONS = [
   { id: 0, name: 'Kindled Edge', patron: 'forge', desc: 'Your blade finisher ignites every foe it strikes: 5 burn damage every 0.5 s for 2.5 s.', flavor: 'Let the blade remember the forge. What it cuts, it lights.', tags: ['Finisher', 'Burn', '2.5 s'] },
   { id: 1, name: 'Stoked Lance', patron: 'forge', desc: 'Ember Lance and all burn damage deal +25%.', flavor: 'Feed the lance, and it answers with a hungrier roar.', tags: ['Ember Lance', 'Burn', '+25%'] },
@@ -58,7 +68,15 @@ const BOONS = [
   { id: 17, name: 'Steam Veil', patron: 'duo', parents: 'Forge + Deep', desc: 'Melt bursts also scald nearby foes for 10 damage and chill them for 2.4 s.', flavor: 'Melt throws a scalding curtain around its burst.', tags: ['Melt', 'Scald 10', 'Chill'] },
   { id: 18, name: 'Frostfury', patron: 'duo', parents: 'Deep + Storm', desc: 'Superconduct freezes nearby foes for 0.8 s instead of only chilling them.', flavor: 'Superconduct turns the air around it to glass.', tags: ['Superconduct', 'Freeze', '0.8 s'] },
   { id: 19, name: 'Tempest Edge', patron: 'duo', parents: 'Storm + Blade', desc: 'Blade hits against shocked foes deal +30% damage.', flavor: 'Meet the storm with steel, and it strikes twice as true.', tags: ['Blade', 'vs Shocked', '+30%'] },
+  { id: 20, name: 'Pyrebrand', patron: 'keystone', desc: 'Vowbreak costs only 50 Pyre instead of all of it, and your blade finisher grants +12 Pyre.', flavor: 'A fire that banked is a fire that answers twice.', tags: ['Vowbreak', '50 Pyre', 'Finisher +12'] },
+  { id: 21, name: 'Conductor', patron: 'keystone', desc: 'Each Chain Lightning hop deals +8% more (up to +40%), and the restrike returns to the first target for an extra 50%.', flavor: 'The first mark is never the last to feel the storm.', tags: ['Chain Lightning', 'Hops +8%', 'Restrike ×1.5'] },
+  { id: 22, name: 'Shatterglass', patron: 'keystone', desc: 'Frozen foes take +25% damage from everything, and a frozen foe shatters when slain for 10 damage and a chill.', flavor: 'Ice remembers how to break.', tags: ['Frozen +25%', 'Shatter 10', 'Chill 1.5 s'] },
+  { id: 23, name: 'Aftershock', patron: 'keystone', desc: 'Your cleave releases an aftershock ring: 12 damage and heavy knockback to every foe within 3.6 m that the arc missed.', flavor: 'The ground keeps the blow after the blade has passed.', tags: ['Cleave', 'Ring 3.6 m', '12 dmg'] },
+  { id: 24, name: "Duelist's Oath", patron: 'keystone', desc: 'Dashing through foes deals 12 damage and shocks them for 2 s.', flavor: 'Why only the blade? Let the whole body cut.', tags: ['Dash', '12 dmg', 'Shock 2 s'] },
+  { id: 25, name: 'Reactive', patron: 'keystone', desc: 'Reactions (Melt, Overload, Superconduct) deal +35% damage and grant +8 extra Pyre.', flavor: 'Every clash of elements feeds the pyre.', tags: ['Reactions', '+35%', 'Pyre +8'] },
 ];
+const BOON_BY_ID = {};
+for (const b of BOONS) BOON_BY_ID[b.id] = b;
 const ASPECTS = [
   { id: 0, name: 'Emberwake', tag: 'Forge aspect', color: '#ff8a3c', glyph: '✦', desc: 'Fire damage +25% (Emberwake). Ember Lance burns 50% longer; Lance recharges 15% faster; blade trails burn orange.' },
   { id: 1, name: 'Rimefang', tag: 'Deep aspect', color: '#8fe6ff', glyph: '❄', desc: 'Frost damage +20%, Frost Shard cooldown -25%. Cleave chills foes; blades bite 12% deeper into chilled or frozen enemies.' },
@@ -167,8 +185,8 @@ const snap = {
   eprojs: Array.from({ length: 12 }, () => ({ state: 0, x: 0, z: 0, vx: 0, vz: 0, kind: 0 })),
   chains: Array.from({ length: 4 }, () => ({ active: 0, age: 0, life: 0, count: 0, castId: 0, restrikeT: 0, restruck: 0, baseDmg: 0, ox: 0, oz: 0, nodes: [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]] })),
   pickups: Array.from({ length: 8 }, () => ({ active: 0, x: 0, z: 0, kind: 0 })),
-  hazards: Array.from({ length: 4 }, () => ({ kind: 0, src: 0, x: 0, z: 0, t: 0, life: 0, r: 0 })),
-  furyT: 0, rerolls: 1, slowed: false,
+  hazards: Array.from({ length: 8 }, () => ({ kind: 0, src: 0, x: 0, z: 0, t: 0, life: 0, r: 0 })),
+  furyT: 0, rerolls: 1, slowed: false, path: 0,
   boons: [],
   events: [],
 };
@@ -202,10 +220,10 @@ function parseSnapshot() {
   // v0.7.0 extended state block (brands, pickup kinds, hazards, fury, rerolls) lives in the state floats
   const st = core.stateF32;
   if (st) {
-    s.furyT = st[916]; s.rerolls = st[917] | 0; s.slowed = st[918] > 0.5;
+    s.furyT = st[948]; s.rerolls = st[949] | 0; s.slowed = st[950] > 0.5; s.path = st[951] | 0;
     for (let i = 0; i < 16; i++) s.enemies[i].brand = st[860 + i] | 0;
     for (let i = 0; i < 8; i++) s.pickups[i].kind = st[876 + i] | 0;
-    for (let k = 0; k < 4; k++) { const h = s.hazards[k], b = 884 + k * 8; h.kind = st[b] | 0; h.src = st[b + 1] | 0; h.x = st[b + 2]; h.z = st[b + 3]; h.t = st[b + 4]; h.life = st[b + 5]; h.r = st[b + 6]; }
+    for (let k = 0; k < 8; k++) { const h = s.hazards[k], b = 884 + k * 8; h.kind = st[b] | 0; h.src = st[b + 1] | 0; h.x = st[b + 2]; h.z = st[b + 3]; h.t = st[b + 4]; h.life = st[b + 5]; h.r = st[b + 6]; }
   }
   s.boons.length = 0;
   for (let i = 0; i < 8; i++) { const id = Math.round(o[608 + i]); if (id >= 0 && id < 99) s.boons.push(id); }
@@ -219,7 +237,7 @@ function parseSnapshot() {
 
 // ---------------------------------------------------------------- boot
 const stage = $('stage'), overlay = $('overlay'), octx = overlay.getContext('2d');
-let arena, fx, playerRig, enemyRigs = [], telegraphs, audio;
+let arena, fx, playerRig, enemyRigs = [], telegraphs, audio, brands;
 let ready = false;
 let envTime = 0;
 
@@ -231,8 +249,10 @@ async function boot() {
     playerRig = new PlayerRig(arena.scene, arena.renderer);
     await playerRig.loadAuthored();
     await EnemyRig.loadModels(arena.renderer, playerRig.authored ? playerRig.authored.env : null);
+    await BrandRig.load();
     for (let i = 0; i < 16; i++) enemyRigs.push(new EnemyRig(arena.scene, i));
     telegraphs = new TelegraphPool(arena.scene);
+    brands = new BrandRig(arena.scene);
     audio = new EmberAudio();
     core.e.tick(core.statePtr, STATE_FLOATS, 0, 0, 0, 0, 0, 0, core.outPtr, OUT_FLOATS);
     parseSnapshot();
@@ -451,7 +471,7 @@ function startMenuPresentation() {
   fx.clear(); telegraphs.hideAll(); floaters.length = 0;
   for (const rig of enemyRigs) rig.reset();
   playerRig.reset(0, 0);
-  document.body.classList.remove('in-run', 'story-open', 'draft-open');
+  document.body.classList.remove('in-run', 'story-open', 'draft-open', 'door-open');
   octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, overlay.width, overlay.height);
   arena.resetCamera(); arena.setTheme(0);
   arena.setGrade({ flash: 0, hurt: 0, low: 0, aberration: 0.0014 });
@@ -481,10 +501,11 @@ function startRun() {
   feedback = { shake: 0, flash: 0, flashR: 1, flashG: 0.6, flashB: 0.3, hurt: 0, dashKick: 0, aberr: 0 };
   floaters.length = 0; prevEnemyState.fill(-1);
   fx.clear(); telegraphs.hideAll(); for (const rig of enemyRigs) rig.reset(); playerRig.reset(snap.player.x, snap.player.z);
-  $('menu').classList.add('hidden-menu'); $('end').classList.add('is-hidden'); $('pause').classList.add('is-hidden'); $('draft').classList.add('is-hidden'); $('story').classList.add('is-hidden');
+  $('menu').classList.add('hidden-menu'); $('end').classList.add('is-hidden'); $('pause').classList.add('is-hidden'); $('draft').classList.add('is-hidden'); $('story').classList.add('is-hidden'); $('door').classList.add('is-hidden');
+  document.body.classList.remove('door-open');
   setMenuDrawer(null);
   $('hud').classList.remove('is-hidden'); $('boss-bar').classList.add('is-hidden');
-  $('combo').classList.remove('show', 'pop'); $('banner').classList.remove('show', 'clear'); document.body.classList.remove('banner-up', 'story-open', 'draft-open'); clearTimeout(bannerTimeout);
+  $('combo').classList.remove('show', 'pop'); $('banner').classList.remove('show', 'clear'); document.body.classList.remove('banner-up', 'story-open', 'draft-open', 'door-open'); clearTimeout(bannerTimeout);
   if ($('btn-sound-pause')) $('btn-sound-pause').textContent = audio && audio.muted ? 'SOUND: OFF' : 'SOUND: ON';
   clearInputState(); resetAbilityFlashes(); updateHud(true);
   arena.resetCamera(); arena.setTheme(clamp(snap.act - 1, 0, 2));
@@ -584,11 +605,28 @@ function renderDraft() {
         const c = el('span', 'boon-chip' + (b.patron === 'duo' ? ' duo' : ''), p.glyph);
         c.style.setProperty('--chip', p.color); c.title = b.name; own.append(c);
       }
+      for (let pi = 0; pi < 4; pi++) {
+        const n = snap.boons.reduce((acc, id) => acc + (BOON_BY_ID[id] && PATRON_INDEX[BOON_BY_ID[id].patron] === pi ? 1 : 0), 0);
+        const pk = PATRON_KEYS[pi];
+        if (n >= 3) {
+          const a = el('span', 'asc-chip', `${pk.toUpperCase()} ASCENDANT`);
+          a.style.setProperty('--asc', PATRONS[pk].color); a.title = ASCENSION_DESC[pi]; own.append(a);
+        } else if (n === 2) {
+          const a = el('span', 'asc-chip pending', `${pk.toUpperCase()} 2 / 3`);
+          a.style.setProperty('--asc', PATRONS[pk].color); a.title = `One more ${PATRONS[pk].name} boon awakens: ${ASCENSION_DESC[pi]}`; own.append(a);
+        }
+      }
     } else own.classList.add('is-hidden');
   }
-  $('draft-kicker').textContent = `ACT ${WAVE_ROMAN[clamp(snap.act, 1, 3) - 1]} · CHAMBER ${snap.chamber} CLEARED`;
+  const quietDraft = snap.path === 2 && snap.chamber === 2;
+  const trialDraft = snap.path === 1 && snap.chamber === 2;
+  $('draft-kicker').textContent = quietDraft ? `ACT ${WAVE_ROMAN[clamp(snap.act, 1, 3) - 1]} · THE QUIET COURT`
+    : trialDraft ? `ACT ${WAVE_ROMAN[clamp(snap.act, 1, 3) - 1]} · TRIAL CLEARED`
+    : `ACT ${WAVE_ROMAN[clamp(snap.act, 1, 3) - 1]} · CHAMBER ${snap.chamber} CLEARED`;
   $('draft-title').textContent = 'CHOOSE A BOON';
-  $('draft-sub').textContent = snap.chamber <= 1 ? 'The embers answer. Claim one boon before the second chamber.' : 'The court falls quiet. Claim one boon before the boss.';
+  $('draft-sub').textContent = quietDraft ? 'No blood spilled. Claim one boon before the boss.'
+    : trialDraft ? 'The trial is answered. Claim one boon before the boss.'
+    : snap.chamber <= 1 ? 'The embers answer. Claim one boon before the second chamber.' : 'The court falls quiet. Claim one boon before the boss.';
   const rb = $('draft-reroll'), rc = $('draft-reroll-cost');
   if (rb) {
     const free = (snap.rerolls | 0) > 0, can = free || snap.pyre >= 15;
@@ -608,6 +646,34 @@ function rerollDraft() {
   if (!changed) return false;
   renderDraft();
   audio?.play('ui');
+  return true;
+}
+// ---------------------------------------------------------------- path door (after chamber 1)
+function enterDoor() {
+  if (uiState !== 'play') return;
+  uiState = 'door';
+  clearInputState();
+  document.body.classList.add('door-open');
+  $('door-kicker').textContent = `ACT ${WAVE_ROMAN[clamp(snap.act, 1, 3) - 1]} · CHAMBER 1 CLEARED`;
+  $('door').classList.remove('is-hidden');
+  audio?.play('door');
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur?.();
+}
+function choosePath(pick) {
+  if (uiState !== 'door') return false;
+  const choice = pick | 0 ? 1 : 0;
+  core.e.choose_path(core.statePtr, STATE_FLOATS, choice);
+  core.e.tick(core.statePtr, STATE_FLOATS, 0, 0, 0, 0, 0, 0, core.outPtr, OUT_FLOATS);
+  parseSnapshot();
+  $('door').classList.add('is-hidden');
+  document.body.classList.remove('door-open');
+  uiState = 'play';
+  clearInputState();
+  audio?.play('ui');
+  if (snap.mode === 4) { enterDraft(); return true; }
+  // Trial: chamber 2 begins; the wave banner arrives from the core's wave-start event
+  introGrace = 0.25; acc = 0; lastNow = performance.now();
+  showBanner('THE TRIAL BEGINS', choice === 0 ? 'AN ELITE WALKS THE COURT' : '', false);
   return true;
 }
 function boonInfo(id) { return BOONS[id] || { id, name: 'Unknown Boon', patron: 'blade', desc: '' }; }
@@ -715,6 +781,7 @@ function syncFlow() {
   if (uiState !== 'play') return;
   if (snap.mode === 4) { enterDraft(); }
   else if (snap.mode === 5) { enterStory(snap.story, false); }
+  else if (snap.mode === 6) { enterDoor(); }
   else if (snap.mode === 2 || snap.mode === 3) { runOver = true; }
 }
 
@@ -790,6 +857,11 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyR') { e.preventDefault(); rerollDraft(); return; }
     const digit = e.code === 'Digit1' || e.code === 'Numpad1' ? 0 : e.code === 'Digit2' || e.code === 'Numpad2' ? 1 : e.code === 'Digit3' || e.code === 'Numpad3' ? 2 : -1;
     if (digit >= 0) { e.preventDefault(); chooseBoon(digit); }
+    return;
+  }
+  if (uiState === 'door') {
+    if (e.code === 'Digit1' || e.code === 'Numpad1' || e.code === 'ArrowLeft' || e.code === 'KeyA') { e.preventDefault(); choosePath(0); }
+    else if (e.code === 'Digit2' || e.code === 'Numpad2' || e.code === 'ArrowRight' || e.code === 'KeyD') { e.preventDefault(); choosePath(1); }
     return;
   }
   if (uiState === 'story') {
@@ -913,6 +985,7 @@ function readInput() {
 
 // ---------------------------------------------------------------- simulation stepping
 let swingPrevAct = 0, swingPrevT = 0, swingPrevCombo = -1;
+let ascPrev = [0, 0, 0, 0];
 function onSwingContact(combo, p) {
   fx.heroSlash(p.x, p.z, p.swingX, p.swingZ, combo, clamp(snap.aspect | 0, 0, 2));
   const heavy = combo === 2;
@@ -1178,6 +1251,16 @@ function handleEvents(s) {
         addShake(0.18);
         break;
       }
+      case 31: { // EV_SHOCKRING (a = radius, b = palette: 0 ember, 1 frost, 2 bolt, 3 gold)
+        const pal = Math.round(ev.b || 0);
+        const warm = pal === 0 ? 1 : pal === 1 ? 0 : pal === 2 ? 0.2 : 0.75;
+        fx.decals.add(2, ev.x, ev.z, ev.a, 0.36, 0, warm);
+        if (pal === 1) fx.decals.add(1, ev.x, ev.z, ev.a * 0.82, 1.5, Math.random() * 10, 0);
+        if (pal === 0) fx.decals.add(0, ev.x, ev.z, ev.a * 0.9, 1.6, Math.random() * 10, 1);
+        fx.lights.flash(pal === 1 ? 'frost' : pal === 2 ? 'bolt' : pal === 3 ? 'gold' : 'fire', ev.x, 1.1, ev.z, 26, 0.3);
+        if (pal !== 1) addShake(0.16);
+        break;
+      }
       case 30: { // EV_BRAND (a: 1 Kindled, 2 Frostbound, 3 Warded — elite death effects)
         const br = Math.round(ev.a);
         if (br === 1) {
@@ -1198,11 +1281,11 @@ function handleEvents(s) {
         feedback.dashKick = Math.max(feedback.dashKick, 1.2);
         break;
       }
-      case 24: { // EV_BOSS_PHASE
-        const kind = Math.round(ev.a);
-        fx.bossPhase(ev.x, ev.z, kind); audio?.play('bossPhase'); addShake(0.8);
-        flashGrade(kind === 5 ? 0.45 : kind === 6 ? 0.7 : 1.0, kind === 5 ? 0.85 : 0.55, 1.0, 0.28);
-        showBanner(BOSS_NAMES[kind] || 'THE VOW BREAKS', 'PHASE II', false);
+      case 24: { // EV_BOSS_PHASE (b = phase reached: 1 = Phase II, 2 = final stand)
+        const kind = Math.round(ev.a), beat = Math.round(ev.b || 1);
+        fx.bossPhase(ev.x, ev.z, kind); audio?.play(beat >= 2 ? 'bossWindup' : 'bossPhase'); addShake(beat >= 2 ? 0.95 : 0.8);
+        flashGrade(kind === 5 ? 0.45 : kind === 6 ? 0.7 : 1.0, kind === 5 ? 0.85 : 0.55, 1.0, beat >= 2 ? 0.34 : 0.28);
+        showBanner(BOSS_NAMES[kind] || 'THE VOW BREAKS', beat >= 2 ? 'FINAL STAND' : 'PHASE II', false);
         break;
       }
       case 25: { break; } // EV_BOON_PICK handled by the draft UI
@@ -1255,7 +1338,7 @@ function updateBossBar() {
   bar.classList.toggle('is-hidden', !show);
   if (!show) return;
   setText('boss-name', BOSS_NAMES[snap.bossKind] || 'BOSS');
-  setText('boss-phase', snap.bossPhase > 0.5 ? 'PHASE II' : 'PHASE I');
+  setText('boss-phase', snap.bossPhase > 1.5 ? 'FINAL STAND' : snap.bossPhase > 0.5 ? 'PHASE II' : 'PHASE I');
   const k = clamp(snap.bossHp / Math.max(1, snap.bossMax), 0, 1) * 100;
   $('boss-fill').style.width = `${k}%`; $('boss-lag').style.width = `${k}%`;
   bar.classList.toggle('phase2', snap.bossPhase > 0.5);
@@ -1317,6 +1400,23 @@ function projectToScreen(x, y, z) {
   return { x: (screenV.x * 0.5 + 0.5) * window.innerWidth, y: (-screenV.y * 0.5 + 0.5) * window.innerHeight, vis: screenV.z > -1 && screenV.z < 1 };
 }
 
+// Ascension: three boons of one patron awaken its gift; announce it the moment it happens.
+function updateAscension(s) {
+  if (uiState !== 'play' || runOver) { if (uiState === 'menu') ascPrev = [0, 0, 0, 0]; return; }
+  const counts = [0, 0, 0, 0];
+  for (const id of s.boons) { const b = BOON_BY_ID[id]; if (!b) continue; const pi = PATRON_INDEX[b.patron]; if (pi !== undefined) counts[pi]++; }
+  for (let p = 0; p < 4; p++) {
+    const on = counts[p] >= 3 ? 1 : 0;
+    if (on && !ascPrev[p]) {
+      const pk = PATRON_KEYS[p];
+      addFloater(s.player.x, 3.0, s.player.z, ASCENSION_NAMES[p], PATRONS[pk].color, { key: 'asc' + p, noMerge: true, size: 27, weight: 800, life: 1.6, vy: 1.0, jitter: 0.02, laneGap: 0.9 });
+      addFloater(s.player.x, 2.3, s.player.z, ASCENSION_DESC[p].split(': ')[1] || '', '#e9dcc7', { key: 'asc' + p, noMerge: true, size: 15, weight: 600, life: 1.5, vy: 0.9, jitter: 0.02, laneGap: 0.9 });
+      flashGrade(1, 0.86, 0.62, 0.1); addShake(0.3); audio?.play('ascend');
+    }
+    ascPrev[p] = on;
+  }
+}
+
 function present(dt, dtVisual, render = true) {
   const s = snap;
   envTime += dt;
@@ -1325,6 +1425,8 @@ function present(dt, dtVisual, render = true) {
   playerRig.update(dtVisual, envTime, s, modeName);
   for (let i = 0; i < 16; i++) enemyRigs[i].update(dtVisual, envTime, s.enemies[i], s.player.x, s.player.z);
   telegraphs.update(s, envTime);
+  brands.update(envTime, s);
+  updateAscension(s);
   arena.update(dt, envTime);
   updateFloaters(dt * (hitstop > 0 ? 0.2 : 1));
   const aimX = s.mode === 1 ? s.player.faceX : 0, aimZ = s.mode === 1 ? s.player.faceZ : 0;
@@ -1375,8 +1477,27 @@ function drawOverlay() {
   const s = snap;
   const t = envTime;
   const TAU2 = Math.PI * 2;
-  // ground hazards: Kindled burn patches and Hexer hex wells (t < 0 draws the wind-up telegraph)
-  for (let k = 0; k < 4; k++) {
+  // act zones: Act I tide ring (slows in the outer band), Act II ice slicks (speed the walk)
+  if (uiState === 'play' && (s.act === 1 || s.act === 2)) {
+    const zone = (x, z, rad, col, dashOn, alpha) => {
+      const pr = projectToScreen(x, 0.05, z); if (!pr.vis) return;
+      const prx = projectToScreen(x + rad, 0.05, z), prz = projectToScreen(x, 0.05, z + rad);
+      const rx = Math.hypot(prx.x - pr.x, prx.y - pr.y), ry = Math.hypot(prz.x - pr.x, prz.y - pr.y);
+      if (!(rx > 2 && ry > 2)) return;
+      octx.save();
+      octx.strokeStyle = `rgba(${col}, ${alpha})`; octx.lineWidth = 1.8; if (dashOn) { octx.setLineDash(dashOn); octx.lineDashOffset = -t * 10; }
+      octx.beginPath(); octx.ellipse(pr.x, pr.y, rx, ry, 0, 0, TAU2); octx.stroke();
+      octx.restore();
+    };
+    if (s.act === 1) {
+      zone(0, 0, 9.3, '120, 220, 228', [10, 8], 0.26 + 0.05 * Math.sin(t * 1.6));
+      zone(0, 0, 12.4, '120, 220, 228', null, 0.12);
+    } else {
+      for (const [zx, zz] of [[-3.6, 3.4], [4.4, 2.2], [-1.2, -5.4]]) zone(zx, zz, 2.2, '160, 228, 255', [7, 6], 0.32);
+    }
+  }
+  // ground hazards: burn patches, hex wells, frost trails (slots 0..3) and foundry vents (slots 4..7)
+  for (let k = 0; k < 8; k++) {
     const h = s.hazards[k]; if (!h || h.kind < 0.5) continue;
     const pr = projectToScreen(h.x, 0.06, h.z); if (!pr.vis) continue;
     const prx = projectToScreen(h.x + h.r, 0.06, h.z), prz = projectToScreen(h.x, 0.06, h.z + h.r);
@@ -1395,7 +1516,7 @@ function drawOverlay() {
         const px = pr.x + Math.cos(a * 3.1 + t * 0.9) * rx * rr, py = pr.y + Math.sin(a * 2.3 + t * 1.3) * ry * rr - 5 - 4 * Math.sin(t * 5 + j);
         octx.fillStyle = `rgba(255, 196, 102, ${0.6 * fade})`; octx.beginPath(); octx.arc(px, py, 2.1, 0, TAU2); octx.fill();
       }
-    } else {
+    } else if (h.kind === 2) {
       const winding = h.t < 0;
       const prog = winding ? clamp(1 + h.t / 0.78, 0, 1) : 1;
       const fade = winding ? clamp(1 + h.t / 0.2, 0.45, 1) : clamp((h.life - h.t) / 0.4, 0, 1) * clamp(h.t / 0.16, 0, 1);
@@ -1413,6 +1534,31 @@ function drawOverlay() {
       for (let j = 0; j < 8; j++) {
         const a = rot + (j / 8) * TAU2;
         octx.beginPath(); octx.moveTo(pr.x + Math.cos(a) * rx * 0.52, pr.y + Math.sin(a) * ry * 0.52); octx.lineTo(pr.x + Math.cos(a) * rx * 0.86, pr.y + Math.sin(a) * ry * 0.86); octx.stroke();
+      }
+    } else if (h.kind === 3) { // Deep ascension frost trail
+      const fade = clamp((h.life - h.t) / 0.5, 0, 1) * clamp(h.t / 0.15, 0, 1);
+      const g = octx.createRadialGradient(pr.x, pr.y, 0, pr.x, pr.y, rx);
+      g.addColorStop(0, `rgba(120, 200, 255, ${0.16 * fade})`); g.addColorStop(0.7, `rgba(90, 160, 240, ${0.22 * fade})`); g.addColorStop(1, 'rgba(60, 110, 220, 0)');
+      octx.fillStyle = g; octx.beginPath(); octx.ellipse(pr.x, pr.y, rx, ry, 0, 0, TAU2); octx.fill();
+      octx.strokeStyle = `rgba(176, 232, 255, ${0.82 * fade})`; octx.lineWidth = 2; octx.setLineDash([6, 5]); octx.lineDashOffset = t * 12;
+      octx.beginPath(); octx.ellipse(pr.x, pr.y, rx * 0.94, ry * 0.94, 0, 0, TAU2); octx.stroke();
+      octx.setLineDash([]);
+      octx.strokeStyle = `rgba(214, 244, 255, ${0.55 * fade})`; octx.lineWidth = 1.4;
+      for (let j = 0; j < 6; j++) { const a = j * 1.047 + 0.3; octx.beginPath(); octx.moveTo(pr.x + Math.cos(a) * rx * 0.25, pr.y + Math.sin(a) * ry * 0.25); octx.lineTo(pr.x + Math.cos(a) * rx * 0.8, pr.y + Math.sin(a) * ry * 0.8); octx.stroke(); }
+    } else if (h.kind === 4) { // Act III foundry vent: t in [0, 4)
+      if (h.t < 0.5) {
+        const fade = clamp((0.5 - h.t) / 0.5, 0, 1);
+        const g = octx.createRadialGradient(pr.x, pr.y, 0, pr.x, pr.y, rx);
+        g.addColorStop(0, `rgba(255, 236, 190, ${0.85 * fade})`); g.addColorStop(0.45, `rgba(255, 130, 40, ${0.6 * fade})`); g.addColorStop(1, 'rgba(255, 70, 20, 0)');
+        octx.fillStyle = g; octx.beginPath(); octx.ellipse(pr.x, pr.y, rx, ry, 0, 0, TAU2); octx.fill();
+        octx.strokeStyle = `rgba(255, 204, 120, ${0.95 * fade})`; octx.lineWidth = 2.4; octx.beginPath(); octx.ellipse(pr.x, pr.y, rx, ry, 0, 0, TAU2); octx.stroke();
+      } else if (h.t >= 3.1) {
+        const prog = clamp((h.t - 3.1) / 0.9, 0, 1);
+        octx.fillStyle = `rgba(255, 110, 36, ${0.1 + 0.16 * prog})`; octx.beginPath(); octx.ellipse(pr.x, pr.y, rx, ry, 0, 0, TAU2); octx.fill();
+        octx.strokeStyle = `rgba(255, 150, 60, ${0.5 + 0.3 * prog})`; octx.lineWidth = 2; octx.setLineDash([7, 6]); octx.lineDashOffset = -t * 18;
+        octx.beginPath(); octx.ellipse(pr.x, pr.y, rx * 0.94, ry * 0.94, 0, 0, TAU2); octx.stroke();
+        octx.setLineDash([]);
+        octx.strokeStyle = 'rgba(255, 214, 130, 0.88)'; octx.lineWidth = 3; octx.beginPath(); octx.ellipse(pr.x, pr.y, Math.max(1, rx * prog), Math.max(1, ry * prog), 0, 0, TAU2); octx.stroke();
       }
     }
     octx.restore();
@@ -1681,6 +1827,7 @@ function bindUi() {
   $('btn-sound').addEventListener('click', () => setMuted(!bestMuted));
   $('btn-sound-pause').addEventListener('click', () => setMuted(!bestMuted));
   $('btn-story').addEventListener('click', () => continueStory());
+  document.querySelectorAll('#door-cards .door-card').forEach((b) => b.addEventListener('click', () => choosePath(b.dataset.pick | 0)));
   $('btn-vow-minus').addEventListener('click', () => { const max = Math.min(4, meta.clears); meta.vow = clamp(meta.vow - 1, 0, max); saveMeta(); refreshHub(); audio?.init(); audio?.play('ui'); });
   $('btn-vow-plus').addEventListener('click', () => { const max = Math.min(4, meta.clears); meta.vow = clamp(meta.vow + 1, 0, max); saveMeta(); refreshHub(); audio?.init(); audio?.play('ui'); });
   $('btn-sound').setAttribute('aria-pressed', String(!bestMuted));
@@ -1711,6 +1858,8 @@ function installDebug() {
     events() { return snap.events.map((e) => ({ ...e })); },
     setMuted(m) { setMuted(!!m); return bestMuted; },
     setTestHp(v) { const st = core.stateF32; if (st) { st[52] = v; st[53] = v; } return v; },
+    // QA-only: write an active enemy's hp in the Blood state (used to stage phase transitions)
+    setEnemyTestHp(kind, v) { const st = core.stateF32; if (!st) return false; for (let i = 0; i < 16; i++) { const b = 80 + i * 25; const k = st[b + 4] | 0, e = st[b + 5] | 0; if (k === kind && (e === 2 || e === 1)) { st[b + 2] = v; return true; } } return false; },
     warp(act = 1, chamber = 1, seed = 0) {
       if (!core.e || !core.stateF32) return false;
       const st = core.stateF32;
@@ -1719,9 +1868,9 @@ function installDebug() {
       st[0] = 1; st[1] = 0; st[2] = a; st[3] = c; st[4] = 0; st[5] = 0.15; st[6] = 0; st[7] = 0;
       if (seed) st[8] = seed >>> 0;
       st[48] = 0; st[49] = 0; st[50] = 0; st[51] = -1;
-      for (let i = 860; i < 920; i++) st[i] = 0; st[917] = 1;
+      for (let i = 860; i < 960; i++) st[i] = 0; st[949] = 1;
       runOver = false; endShown = false; storyArchive = false; uiState = 'play'; paused = false; hitstop = 0; slowmoTimer = 0; introGrace = 0;
-      $('menu').classList.add('hidden-menu'); $('end').classList.add('is-hidden'); $('pause').classList.add('is-hidden'); $('draft').classList.add('is-hidden'); $('story').classList.add('is-hidden'); $('hud').classList.remove('is-hidden'); document.body.classList.remove('story-open', 'draft-open'); setMenuDrawer(null);
+      $('menu').classList.add('hidden-menu'); $('end').classList.add('is-hidden'); $('pause').classList.add('is-hidden'); $('draft').classList.add('is-hidden'); $('story').classList.add('is-hidden'); $('door').classList.add('is-hidden'); $('hud').classList.remove('is-hidden'); document.body.classList.remove('story-open', 'draft-open', 'door-open'); setMenuDrawer(null);
       clearInputState(); fx.clear(); telegraphs.hideAll(); floaters.length = 0; for (const rig of enemyRigs) rig.reset(); playerRig.reset(0, 0);
       arena.setTheme(a - 1); arena.resetCamera(); resetAbilityFlashes();
       lastNow = performance.now(); acc = 0; perf.graceUntil = performance.now() + 2500; perf.downStreak = 0; perf.upStreak = 0;
@@ -1729,6 +1878,7 @@ function installDebug() {
       return { uiState, act: snap.act, chamber: snap.chamber };
     },
     chooseBoon(i) { const ok = chooseBoon(i); return { ok, uiState, mode: snap.mode, act: snap.act, chamber: snap.chamber, boonCount: snap.boonCount, boons: snap.boons.slice() }; },
+    choosePath(i) { const ok = choosePath(i); return { ok, uiState, mode: snap.mode, act: snap.act, chamber: snap.chamber, path: snap.path }; },
     menuDrawer(name) { return setMenuDrawer(name); },
     rerollDraft() { return rerollDraft(); },
     // QA-only: render the draft overlay for arbitrary offers / carried boons without touching the Blood core

@@ -259,6 +259,32 @@
     </div>
   </section>
 
+  <section id="door" class="overlay overlay-dim door-overlay is-hidden" role="dialog" aria-modal="true" aria-labelledby="door-title">
+    <div class="door-panel">
+      <p id="door-kicker" class="eyebrow">ACT I · CHAMBER 1 CLEARED</p>
+      <h2 id="door-title" class="door-title">THE ROAD FORKS</h2>
+      <p class="door-sub">The court offers two ways forward. Choose what the next chamber will cost you.</p>
+      <div id="door-cards" class="door-cards">
+        <button class="door-card trial" type="button" data-pick="0">
+          <span class="door-icon" aria-hidden="true">⚔</span>
+          <span class="door-patron">THE TRIAL</span>
+          <span class="door-name">Walk the gauntlet</span>
+          <span class="door-desc">Two extra foes join the next chamber — and the first of them is always a <b>Vowbrand elite</b>. A longer fight for a richer prize.</span>
+          <span class="door-reward"><b>Reward</b>+60 Cinders · +25 Pyre · 600 score on clear</span>
+          <span class="door-key"><kbd>1</kbd> choose the Trial</span>
+        </button>
+        <button class="door-card quiet" type="button" data-pick="1">
+          <span class="door-icon" aria-hidden="true">☾</span>
+          <span class="door-patron">THE QUIET COURT</span>
+          <span class="door-name">Let the chamber pass</span>
+          <span class="door-desc">No fight in chamber 2 — the Vowless step aside. Take a breath, mend your wounds and claim a boon before the boss.</span>
+          <span class="door-reward"><b>Reward</b>Heal 20 vitality · one free boon</span>
+          <span class="door-key"><kbd>2</kbd> choose the Quiet Court</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
   <section id="story" class="overlay overlay-dim story-overlay is-hidden" role="dialog" aria-modal="true" aria-labelledby="story-title">
     <div class="story-card">
       <div id="story-art" class="story-art" data-story="1" aria-hidden="true">
