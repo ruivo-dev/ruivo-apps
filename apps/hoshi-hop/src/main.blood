@@ -1,0 +1,1359 @@
+// HOSHI HOP: GLOOMFALL — deterministic arena-defense simulation core.
+//
+// Everything here runs inside the Blood-compiled WebAssembly module. The
+// browser host only forwards input, draws the state packet and plays effects.
+//
+// World: one screen, three floating islands (left, center, right). Gloomlings
+// pour out of two rifts, walk/hop across the islands to the Star Lantern and
+// gnaw it. Hoshi stomps them, bounces off springs and unleashes Hanami Burst
+// when the Bloom meter is full.
+
+namespace gloomfall
+
+// ---------------------------------------------------------------- constants
+
+pub const MAX_ENEMIES: u64 = 768
+pub const MAX_ACTIVE: u32 = 720
+pub const MAX_EVENTS: u64 = 96
+pub const EVENT_STRIDE: u64 = 6
+pub const ENEMY_OFF: u64 = 64
+pub const ENEMY_STRIDE: u64 = 8
+pub const EVENT_OFF: u64 = ENEMY_OFF + MAX_ENEMIES * ENEMY_STRIDE
+pub const OUT_FLOATS: u64 = EVENT_OFF + MAX_EVENTS * EVENT_STRIDE
+
+pub const CENTER_HW: f64 = 3.5
+pub const SIDE_HW: f64 = 1.6
+pub const GRAVITY: f64 = 27.0
+pub const RUN_SPEED: f64 = 6.2
+pub const GROUND_ACCEL: f64 = 54.0
+pub const AIR_ACCEL: f64 = 38.0
+pub const GROUND_FRICTION: f64 = 52.0
+pub const AIR_DRAG: f64 = 4.5
+pub const JUMP_SPEED: f64 = 10.7
+pub const DOUBLE_JUMP_SPEED: f64 = 9.5
+pub const MAX_FALL: f64 = 24.0
+pub const COYOTE_TIME: f64 = 0.1
+pub const JUMP_BUFFER: f64 = 0.13
+pub const EDGE_GRACE: f64 = 0.2
+pub const SPRING_POWER: f64 = 13.8
+pub const SPRING_HALF: f64 = 0.55
+pub const STOMP_RADIUS: f64 = 1.6
+pub const STOMP_BOUNCE: f64 = 8.8
+pub const BURST_RADIUS: f64 = 6.4
+pub const LANTERN_STANDOFF: f64 = 0.68
+pub const DRAIN_TIME: f64 = 2.2
+pub const LANTERN_WARD: f64 = 0.55
+pub const LANTERN_HP_MAX: u32 = 6
+pub const START_INTERMISSION: f64 = 2.2
+pub const WAVE_INTERMISSION: f64 = 2.4
+
+pub const MODE_PLAY: u32 = 0
+pub const MODE_WIN: u32 = 1
+pub const MODE_LOSE: u32 = 2
+
+pub const T_CRAWLER: u32 = 0
+pub const T_LEAPER: u32 = 1
+pub const T_FLUTTER: u32 = 2
+pub const T_BLOATER: u32 = 3
+
+// Enemy motion modes
+pub const M_WALK: u32 = 0
+pub const M_HOP: u32 = 1
+pub const M_FLY: u32 = 2
+pub const M_DRAIN: u32 = 3
+
+// Player ground platforms
+pub const P_NONE: u32 = 0
+pub const P_CENTER: u32 = 1
+pub const P_LEFT: u32 = 2
+pub const P_RIGHT: u32 = 3
+
+// Event types shared with the browser host.
+pub const EV_STOMP: u32 = 1
+pub const EV_JUMP: u32 = 2
+pub const EV_JUMP2: u32 = 3
+pub const EV_LAND: u32 = 4
+pub const EV_SPRING: u32 = 5
+pub const EV_BURST: u32 = 6
+pub const EV_LANTERN: u32 = 7
+pub const EV_WAVE_START: u32 = 8
+pub const EV_WAVE_CLEAR: u32 = 9
+pub const EV_WIN: u32 = 10
+pub const EV_LOSE: u32 = 11
+pub const EV_RESPAWN: u32 = 12
+pub const EV_SPLIT: u32 = 13
+
+// ---------------------------------------------------------------- PRNG
+
+pub struct Rng {
+    a: u32
+}
+
+pub fn Rng.new(seed: u32) -> Rng {
+    Rng { a: seed }
+}
+
+/// Mulberry32, matching the JS reference (same constants and shifts).
+pub fn Rng.next(mut r: Rng) -> f64 {
+    r.a = r.a.wrapping_add(0x6d2b79f5)
+    let t0 = (r.a ^ (r.a >> 15)).wrapping_mul(1 | r.a)
+    let t1 = t0.wrapping_add((t0 ^ (t0 >> 7)).wrapping_mul(61 | t0)) ^ t0
+    (((t1 ^ (t1 >> 14)).to_f64()) / 4294967296.0)
+}
+
+pub fn Rng.range(mut r: Rng, lo: f64, hi: f64) -> f64 {
+    lo + (hi - lo) * r.next()
+}
+
+pub fn Rng.int(mut r: Rng, n: u32) -> u32 {
+    if n == 0u32 { return 0u32 }
+    let v = r.next() * n.to_f64()
+    let i = std.f64.floor(v).to_i64()
+    if i < 0 { 0u32 } else { i.to_u32() % n }
+}
+
+// ---------------------------------------------------------------- data
+
+@derive(Copy)
+pub struct Enemy {
+    active: bool
+    typ: u32
+    lane: i32
+    node: u32
+    mode: u32
+    x: f64
+    y: f64
+    z: f64
+    speed: f64
+    phase: f64
+    facing: f64
+    hop_t: f64
+    hop_dur: f64
+    hop_h: f64
+    hx0: f64
+    hy0: f64
+    hx1: f64
+    hy1: f64
+    drain_t: f64
+}
+
+pub fn Enemy.none() -> Enemy {
+    Enemy {
+        active: false, typ: 0u32, lane: 0i32, node: 0u32, mode: 0u32,
+        x: 0.0, y: 0.0, z: 0.0, speed: 0.0, phase: 0.0, facing: 1.0,
+        hop_t: 0.0, hop_dur: 0.0, hop_h: 0.0, hx0: 0.0, hy0: 0.0, hx1: 0.0, hy1: 0.0, drain_t: 0.0,
+    }
+}
+
+@derive(Copy)
+pub struct Player {
+    x: f64
+    y: f64
+    vx: f64
+    vy: f64
+    grounded: bool
+    cut_jump: bool
+    coyote: f64
+    jump_buffer: f64
+    jumps: u32
+    facing: f64
+    plat: u32
+}
+
+pub fn Player.none() -> Player {
+    Player {
+        x: -1.55, y: 0.0, vx: 0.0, vy: 0.0, grounded: true, cut_jump: false,
+        coyote: COYOTE_TIME, jump_buffer: 0.0, jumps: 0u32, facing: 1.0, plat: P_CENTER,
+    }
+}
+
+@derive(Copy)
+pub struct Event {
+    typ: u32
+    a: f64
+    b: f64
+    c: f64
+    d: f64
+    e: f64
+}
+
+pub struct Game {
+    mode: u32
+    seed: u32
+    time: f64
+    rng: Rng
+    // arena (generated from seed)
+    center_variant: u32
+    left_variant: u32
+    right_variant: u32
+    left_x: f64
+    left_y: f64
+    right_x: f64
+    right_y: f64
+    spring_lx: f64
+    spring_rx: f64
+    portal_lx: f64
+    portal_rx: f64
+    // wave state
+    wave: u32
+    wave_active: bool
+    intermission: f64
+    wave_time: f64
+    wave_dur: f64
+    wave_budget: u32
+    wave_total: u32
+    wave_interval: f64
+    wave_cap: u32
+    spawn_acc: f64
+    // scoring / meta
+    lantern_hp: u32
+    lantern_hp_max: u32
+    lantern_ward: f64
+    score: f64
+    combo: u32
+    combo_t: f64
+    best_combo: u32
+    bloom: f64
+    kills: u32
+    stomps: u32
+    bursts: u32
+    peak: u32
+    alive: u32
+    cursor: u64
+    // entities
+    player: Player
+    enemies: Vec<Enemy>
+    events: Vec<Event>
+    // debug / benchmark switches
+    god: bool
+    stress: bool
+}
+
+// ---------------------------------------------------------------- helpers
+
+fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
+    std.f64.max(lo, std.f64.min(hi, v))
+}
+
+fn sign(v: f64) -> f64 {
+    if v > 0.0 { 1.0 } else if v < 0.0 { -1.0 } else { 0.0 }
+}
+
+fn base_score(typ: u32) -> f64 {
+    if typ == T_CRAWLER { 10.0 }
+    else if typ == T_LEAPER { 18.0 }
+    else if typ == T_FLUTTER { 22.0 }
+    else { 50.0 }
+}
+
+fn stomp_dx(typ: u32) -> f64 {
+    if typ == T_BLOATER { 0.92 } else if typ == T_FLUTTER { 0.72 } else { 0.68 }
+}
+
+fn stomp_top(typ: u32) -> f64 {
+    if typ == T_BLOATER { 1.0 } else if typ == T_FLUTTER { 1.05 } else { 0.8 }
+}
+
+fn mult(g: Game) -> f64 {
+    let m = 1.0 + g.combo.to_f64() * 0.15
+    std.f64.min(4.0, m)
+}
+
+fn wave_duration(w: u32) -> f64 {
+    if w == 0u32 { 20.0 } else if w == 1u32 { 24.0 } else { 32.0 }
+}
+
+fn wave_budget(w: u32) -> u32 {
+    if w == 0u32 { 180u32 } else if w == 1u32 { 620u32 } else { 2600u32 }
+}
+
+fn wave_cap(w: u32) -> u32 {
+    if w == 0u32 { 140u32 } else if w == 1u32 { 320u32 } else { 720u32 }
+}
+
+fn emit(mut g: Game, typ: u32, a: f64, b: f64, c: f64, d: f64, e: f64) {
+    if g.events.len() >= MAX_EVENTS { return }
+    g.events.push(Event { typ, a, b, c, d, e })
+}
+
+// ---------------------------------------------------------------- arena
+
+fn reset_game(mut g: Game, seed: u32) {
+    let s = if seed == 0u32 { 0x9e3779b9u32 } else { seed }
+    g.seed = s
+    g.rng = Rng.new(s)
+    g.mode = MODE_PLAY
+    g.time = 0.0
+    g.god = false
+    g.stress = false
+
+    g.center_variant = g.rng.int(4u32)
+    g.left_variant = g.rng.int(8u32)
+    g.right_variant = g.rng.int(8u32)
+    let gap_l = g.rng.range(0.4, 0.62)
+    let gap_r = g.rng.range(0.4, 0.62)
+    g.left_x = -(CENTER_HW + gap_l + SIDE_HW)
+    g.right_x = CENTER_HW + gap_r + SIDE_HW
+    let hl = g.rng.int(3u32)
+    let hr = g.rng.int(3u32)
+    g.left_y = if hl == 0u32 { 0.45 } else if hl == 1u32 { 0.72 } else { 0.98 }
+    g.right_y = if hr == 0u32 { 0.45 } else if hr == 1u32 { 0.72 } else { 0.98 }
+    g.spring_lx = g.left_x + 0.92
+    g.spring_rx = g.right_x - 0.92
+    g.portal_lx = g.left_x - 1.12
+    g.portal_rx = g.right_x + 1.12
+
+    g.wave = 0u32
+    g.wave_active = false
+    g.intermission = START_INTERMISSION
+    g.wave_time = 0.0
+    g.wave_dur = wave_duration(0u32)
+    g.wave_budget = 0u32
+    g.wave_total = wave_budget(0u32)
+    g.wave_interval = g.wave_dur / g.wave_total.to_f64()
+    g.wave_cap = wave_cap(0u32)
+    g.spawn_acc = 0.0
+
+    g.lantern_hp = LANTERN_HP_MAX
+    g.lantern_hp_max = LANTERN_HP_MAX
+    g.lantern_ward = 0.0
+    g.score = 0.0
+    g.combo = 0u32
+    g.combo_t = 0.0
+    g.best_combo = 0u32
+    g.bloom = 0.0
+    g.kills = 0u32
+    g.stomps = 0u32
+    g.bursts = 0u32
+    g.peak = 0u32
+    g.alive = 0u32
+    g.cursor = 0u64
+    g.player = Player.none()
+    g.enemies = Vec.filled(MAX_ENEMIES, Enemy.none())
+    g.events.clear()
+}
+
+/// Generate an arena deterministically without touching the run state.
+pub fn new_game(seed: u32) -> Game {
+    let g = Game {
+        mode: MODE_PLAY, seed: seed, time: 0.0, rng: Rng.new(seed),
+        center_variant: 0u32, left_variant: 0u32, right_variant: 0u32,
+        left_x: -5.6, left_y: 0.7, right_x: 5.6, right_y: 0.7,
+        spring_lx: -4.7, spring_rx: 4.7, portal_lx: -6.7, portal_rx: 6.7,
+        wave: 0u32, wave_active: false, intermission: START_INTERMISSION, wave_time: 0.0, wave_dur: 20.0,
+        wave_budget: 0u32, wave_total: 110u32, wave_interval: 0.2, wave_cap: 140u32, spawn_acc: 0.0,
+        lantern_hp: LANTERN_HP_MAX, lantern_hp_max: LANTERN_HP_MAX, lantern_ward: 0.0,
+        score: 0.0, combo: 0u32, combo_t: 0.0, best_combo: 0u32, bloom: 0.0,
+        kills: 0u32, stomps: 0u32, bursts: 0u32, peak: 0u32, alive: 0u32, cursor: 0u64,
+        player: Player.none(), enemies: Vec.filled(MAX_ENEMIES, Enemy.none()), events: Vec.new<Event>(),
+        god: false, stress: false,
+    }
+    let out = g
+    reset_game(mut out, seed)
+    out
+}
+
+// ---------------------------------------------------------------- enemy lifecycle
+
+fn alloc_enemy(mut g: Game, typ: u32, lane: i32, x: f64, y: f64, z: f64, node: u32, mode: u32) -> i64 {
+    if g.alive >= MAX_ACTIVE || g.alive >= MAX_ENEMIES.to_u32() { return -1i64 }
+    let k = 0u64
+    while k < MAX_ENEMIES {
+        let idx = (g.cursor + k) % MAX_ENEMIES
+        if !g.enemies[idx].active {
+            g.enemies[idx] = Enemy {
+                active: true, typ, lane, node, mode, x, y, z,
+                speed: 1.2, phase: g.rng.range(0.0, 6.2831853), facing: 1.0,
+                hop_t: 0.0, hop_dur: 0.0, hop_h: 0.0, hx0: 0.0, hy0: 0.0, hx1: 0.0, hy1: 0.0, drain_t: 0.0,
+            }
+            g.cursor = (idx + 1u64) % MAX_ENEMIES
+            g.alive += 1u32
+            if g.alive > g.peak { g.peak = g.alive }
+            return idx.to_i64()
+        }
+        k += 1u64
+    }
+    -1i64
+}
+
+fn deactivate(mut g: Game, idx: u64) -> bool {
+    if !g.enemies[idx].active { return false }
+    g.enemies[idx].active = false
+    if g.alive > 0u32 { g.alive -= 1u32 }
+    true
+}
+
+fn random_type(mut g: Game) -> u32 {
+    let r = g.rng.next()
+    if g.wave == 0u32 {
+        if r < 0.78 { T_CRAWLER } else { T_LEAPER }
+    } else if g.wave == 1u32 {
+        if r < 0.55 { T_CRAWLER } else if r < 0.80 { T_LEAPER } else { T_FLUTTER }
+    } else {
+        if r < 0.42 { T_CRAWLER } else if r < 0.64 { T_LEAPER } else if r < 0.82 { T_FLUTTER } else { T_BLOATER }
+    }
+}
+
+fn tune_lane_enemy(mut g: Game, i: u64, typ: u32) {
+    let w = g.wave.to_f64()
+    if typ == T_CRAWLER {
+        g.enemies[i].speed = g.rng.range(1.08, 1.48) + w * 0.05
+        g.enemies[i].hop_h = 0.68
+    } else if typ == T_LEAPER {
+        g.enemies[i].speed = g.rng.range(2.0, 2.55) + w * 0.06
+        g.enemies[i].hop_h = 1.45
+    } else {
+        g.enemies[i].speed = g.rng.range(0.72, 1.0)
+        g.enemies[i].hop_h = 0.58
+    }
+    g.enemies[i].facing = (-g.enemies[i].lane.to_f64())
+}
+
+fn spawn_wave_enemy(mut g: Game) -> bool {
+    if g.wave_budget == 0u32 { return false }
+    if g.alive >= g.wave_cap || g.alive >= MAX_ACTIVE { return false }
+    let typ = random_type(mut g)
+    let lane: i32 = if g.rng.next() < 0.5 { -1i32 } else { 1i32 }
+    let z = g.rng.range(-0.82, 0.82)
+    if typ == T_FLUTTER {
+        let px = if lane < 0i32 { g.portal_lx } else { g.portal_rx }
+        let py = if lane < 0i32 { g.left_y } else { g.right_y }
+        let x = px + g.rng.range(-0.22, 0.22)
+        let y = py + g.rng.range(0.8, 1.7)
+        let idx = alloc_enemy(mut g, typ, lane, x, y, z, 0u32, M_FLY)
+        if idx >= 0i64 {
+            let i = idx.to_u64()
+            g.enemies[i].speed = g.rng.range(1.5, 2.05)
+            g.enemies[i].hop_h = 0.45
+            g.enemies[i].facing = if x > 0.0 { -1.0 } else { 1.0 }
+        }
+    } else {
+        let sx = if lane < 0i32 { g.left_x } else { g.right_x }
+        let sy = if lane < 0i32 { g.left_y } else { g.right_y }
+        let x = sx + (-lane.to_f64()) * g.rng.range(0.68, 0.96)
+        let idx = alloc_enemy(mut g, typ, lane, x, sy, z, 0u32, M_WALK)
+        if idx >= 0i64 {
+            tune_lane_enemy(mut g, idx.to_u64(), typ)
+        }
+    }
+    g.wave_budget -= 1u32
+    true
+}
+
+fn begin_wave(mut g: Game, idx: u32) {
+    g.wave = idx
+    g.wave_active = true
+    g.wave_dur = wave_duration(idx)
+    g.wave_time = g.wave_dur
+    g.wave_total = wave_budget(idx)
+    g.wave_budget = g.wave_total
+    g.wave_cap = wave_cap(idx)
+    g.wave_interval = g.wave_dur / g.wave_total.to_f64()
+    g.spawn_acc = 0.0
+    emit(mut g, EV_WAVE_START, (idx + 1u32).to_f64(), 0.0, 0.0, 0.0, 0.0)
+}
+
+fn finish_wave(mut g: Game) {
+    let completed = g.wave
+    g.wave_active = false
+    g.wave_time = 0.0
+    // Queue the important events first so a big banish never pushes them out.
+    emit(mut g, EV_WAVE_CLEAR, (completed + 1u32).to_f64(), g.lantern_hp.to_f64(), g.alive.to_f64(), 0.0, 0.0)
+    if completed >= 2u32 {
+        g.mode = MODE_WIN
+        g.score += g.lantern_hp.to_f64() * 400.0
+        emit(mut g, EV_WIN, g.score, g.lantern_hp.to_f64(), g.best_combo.to_f64(), g.time, 0.0)
+    } else {
+        g.wave = completed + 1u32
+        g.intermission = WAVE_INTERMISSION
+    }
+    // The Star Lantern's pulse banishes anything still skittering around.
+    let puffs = 0u32
+    for i in 0..MAX_ENEMIES {
+        if g.enemies[i].active {
+            if puffs < 40u32 {
+                emit(mut g, EV_SPLIT, g.enemies[i].x, g.enemies[i].y, 0.0, 0.0, 0.0)
+                puffs += 1u32
+            }
+            g.enemies[i].active = false
+        }
+    }
+    g.alive = 0u32
+}
+
+// ---------------------------------------------------------------- spawning specials
+
+fn queue_split(mut g: Game, px: f64, py: f64, z: f64, lane: i32, mut splits: Vec<Vec3>) {
+    let n = if g.stress { 2u32 } else { 4u32 }
+    let k = 0u32
+    while k < n {
+        let ox = g.rng.range(-0.55, 0.55)
+        let oz = g.rng.range(-0.45, 0.45)
+        splits.push(Vec3 { x: clamp(px + ox, -CENTER_HW + 0.4, CENTER_HW - 0.4), y: 0.0, z: clamp(z + oz, -0.85, 0.85), lane })
+        k += 1u32
+    }
+}
+
+@derive(Copy)
+pub struct Vec3 {
+    x: f64
+    y: f64
+    z: f64
+    lane: i32
+}
+
+fn flush_splits(mut g: Game, splits: Vec<Vec3>) {
+    for s in splits {
+        let idx = alloc_enemy(mut g, T_CRAWLER, s.lane, s.x, s.y, s.z, 1u32, M_WALK)
+        if idx >= 0i64 {
+            let i = idx.to_u64()
+            g.enemies[i].speed = g.rng.range(1.25, 1.75) + g.wave.to_f64() * 0.05
+            g.enemies[i].hop_h = 0.68
+            g.enemies[i].facing = -s.lane.to_f64()
+        }
+    }
+}
+
+// ---------------------------------------------------------------- player
+
+fn plat_x(g: Game, plat: u32) -> f64 {
+    if plat == P_LEFT { g.left_x } else if plat == P_RIGHT { g.right_x } else { 0.0 }
+}
+
+fn plat_y(g: Game, plat: u32) -> f64 {
+    if plat == P_LEFT { g.left_y } else if plat == P_RIGHT { g.right_y } else { 0.0 }
+}
+
+fn plat_hw(plat: u32) -> f64 {
+    if plat == P_LEFT || plat == P_RIGHT { SIDE_HW } else if plat == P_CENTER { CENTER_HW } else { 0.0 }
+}
+
+fn over_plat(g: Game, plat: u32, x: f64, grace: f64) -> bool {
+    if plat == P_NONE { return false }
+    let cx = plat_x(g, plat)
+    let hw = plat_hw(plat) + grace
+    x >= cx - hw && x <= cx + hw
+}
+
+fn spring_at(g: Game, plat: u32, x: f64) -> bool {
+    if plat == P_LEFT { std.f64.abs(x - g.spring_lx) <= SPRING_HALF }
+    else if plat == P_RIGHT { std.f64.abs(x - g.spring_rx) <= SPRING_HALF }
+    else { false }
+}
+
+fn do_spring(mut g: Game, x: f64, y: f64) {
+    g.player.vy = SPRING_POWER
+    g.player.grounded = false
+    g.player.cut_jump = false
+    g.player.jumps = 1u32
+    g.player.coyote = 0.0
+    g.player.jump_buffer = 0.0
+    emit(mut g, EV_SPRING, x, y, 0.0, 0.0, 0.0)
+}
+
+fn launch_jump(mut g: Game, double: bool) {
+    let p = g.player
+    if double {
+        g.player.vy = DOUBLE_JUMP_SPEED
+        g.player.jumps = 2u32
+        g.player.jump_buffer = 0.0
+        g.player.cut_jump = true
+        g.player.grounded = false
+        emit(mut g, EV_JUMP2, p.x, p.y, 0.0, 0.0, 0.0)
+    } else {
+        g.player.vy = JUMP_SPEED
+        g.player.jumps = 1u32
+        g.player.coyote = 0.0
+        g.player.jump_buffer = 0.0
+        g.player.cut_jump = true
+        g.player.grounded = false
+        emit(mut g, EV_JUMP, p.x, p.y, 0.0, 0.0, 0.0)
+    }
+}
+
+fn respawn_player(mut g: Game) {
+    g.player.x = 0.0
+    g.player.y = 0.4
+    g.player.vx = 0.0
+    g.player.vy = 0.0
+    g.player.grounded = false
+    g.player.cut_jump = false
+    g.player.jumps = 0u32
+    g.player.coyote = 0.0
+    g.player.jump_buffer = 0.0
+    g.player.plat = P_NONE
+    emit(mut g, EV_RESPAWN, 0.0, 0.4, 0.0, 0.0, 0.0)
+}
+
+fn step_player(mut g: Game, move_x_raw: f64, jump_held: bool, jump_pressed: bool, burst_pressed: bool, dt: f64) {
+    let move_x = clamp(move_x_raw, -1.0, 1.0)
+    let moving = std.f64.abs(move_x) > 0.01
+    let target_vx = move_x * RUN_SPEED
+    let p0 = g.player
+
+    if moving {
+        let accel = if p0.grounded { GROUND_ACCEL } else { AIR_ACCEL }
+        let dv = target_vx - p0.vx
+        let step = accel * dt
+        let nvx = if std.f64.abs(dv) <= step { target_vx } else { p0.vx + sign(dv) * step }
+        g.player.vx = nvx
+        if std.f64.abs(move_x) > 0.25 { g.player.facing = if move_x > 0.0 { 1.0 } else { -1.0 } }
+    } else if p0.grounded {
+        let drag = GROUND_FRICTION * dt
+        let nvx = if std.f64.abs(p0.vx) <= drag { 0.0 } else { p0.vx - sign(p0.vx) * drag }
+        g.player.vx = nvx
+    } else {
+        g.player.vx = p0.vx - p0.vx * AIR_DRAG * dt
+    }
+
+    if jump_pressed { g.player.jump_buffer = JUMP_BUFFER }
+
+    // Standing on a platform: carry horizontal momentum and watch for edges + springs.
+    if g.player.grounded {
+        let pl = g.player.plat
+        if pl == P_NONE {
+            g.player.grounded = false
+        } else {
+            let nx = g.player.x + g.player.vx * dt
+            g.player.x = nx
+            if !over_plat(g, pl, nx, EDGE_GRACE) {
+                g.player.grounded = false
+                g.player.coyote = COYOTE_TIME
+                if g.player.jumps < 1u32 { g.player.jumps = 1u32 }
+                g.player.vy = 0.0
+            } else {
+                g.player.y = plat_y(g, pl)
+                g.player.vy = 0.0
+                g.player.jumps = 0u32
+                g.player.coyote = COYOTE_TIME
+            }
+        }
+    }
+
+    // Jumping, with buffering, coyote time and one air jump.
+    if g.player.jump_buffer > 0.0 {
+        if g.player.grounded || g.player.coyote > 0.0 {
+            launch_jump(mut g, false)
+        } else if g.player.jumps < 2u32 {
+            launch_jump(mut g, true)
+        }
+    }
+
+    // Walking onto a spring bloom launches Hoshi.
+    if g.player.grounded && spring_at(g, g.player.plat, g.player.x) {
+        do_spring(mut g, g.player.x, plat_y(g, g.player.plat))
+    }
+
+    // Airborne integration + landing.
+    if !g.player.grounded {
+        let gs = if g.player.vy > 0.0 && !jump_held && g.player.cut_jump { 2.05 } else { 1.0 }
+        g.player.vy = std.f64.max(-MAX_FALL, g.player.vy - GRAVITY * gs * dt)
+        let prev_y = g.player.y
+        g.player.x = g.player.x + g.player.vx * dt
+        g.player.y = g.player.y + g.player.vy * dt
+
+        if g.player.vy <= 0.0 {
+            let best = P_NONE
+            let best_y: f64 = -999.0
+            // Center
+            if prev_y >= -0.002 && g.player.y <= 0.0 && g.player.x >= -CENTER_HW - EDGE_GRACE && g.player.x <= CENTER_HW + EDGE_GRACE {
+                best = P_CENTER
+                best_y = 0.0
+            }
+            // Left
+            if g.left_y > best_y && prev_y >= g.left_y - 0.002 && g.player.y <= g.left_y && g.player.x >= g.left_x - SIDE_HW - EDGE_GRACE && g.player.x <= g.left_x + SIDE_HW + EDGE_GRACE {
+                best = P_LEFT
+                best_y = g.left_y
+            }
+            // Right
+            if g.right_y > best_y && prev_y >= g.right_y - 0.002 && g.player.y <= g.right_y && g.player.x >= g.right_x - SIDE_HW - EDGE_GRACE && g.player.x <= g.right_x + SIDE_HW + EDGE_GRACE {
+                best = P_RIGHT
+                best_y = g.right_y
+            }
+            if best != P_NONE {
+                let impact = -g.player.vy
+                g.player.y = best_y
+                g.player.vy = 0.0
+                g.player.grounded = true
+                g.player.jumps = 0u32
+                g.player.coyote = COYOTE_TIME
+                g.player.plat = best
+                if spring_at(g, best, g.player.x) {
+                    do_spring(mut g, g.player.x, best_y)
+                } else {
+                    emit(mut g, EV_LAND, g.player.x, best_y, impact, 0.0, 0.0)
+                }
+            }
+        }
+    }
+
+    // World bounds and respawn from the clouds.
+    if g.player.x < -8.9 { g.player.x = -8.9; if g.player.vx < 0.0 { g.player.vx = 0.0 } }
+    if g.player.x > 8.9 { g.player.x = 8.9; if g.player.vx > 0.0 { g.player.vx = 0.0 } }
+    if g.player.y < -3.2 { respawn_player(mut g) }
+
+    g.player.coyote = std.f64.max(0.0, g.player.coyote - dt)
+    g.player.jump_buffer = std.f64.max(0.0, g.player.jump_buffer - dt)
+
+    // Hanami Burst: consumes a full Bloom meter to clear a wide ring.
+    if burst_pressed && g.bloom >= 0.999 && g.mode == MODE_PLAY {
+        run_burst(mut g)
+    }
+}
+
+fn run_burst(mut g: Game) {
+    let px = g.player.x
+    let py = g.player.y + 0.5
+    let m = mult(g)
+    let killed = 0u32
+    for i in 0..MAX_ENEMIES {
+        let e = g.enemies[i]
+        if !e.active { continue }
+        let dx = e.x - px
+        let dy = e.y - py
+        if dx * dx + dy * dy <= BURST_RADIUS * BURST_RADIUS {
+            if deactivate(mut g, i) {
+                killed += 1u32
+                g.kills += 1u32
+                g.score += base_score(e.typ) * m
+            }
+        }
+    }
+    g.bloom = 0.0
+    g.bursts += 1u32
+    g.combo_t = std.f64.max(g.combo_t, 2.4)
+    emit(mut g, EV_BURST, g.player.x, g.player.y + 0.5, BURST_RADIUS, killed.to_f64(), g.combo.to_f64())
+}
+
+// ---------------------------------------------------------------- stomps
+
+fn try_stomp(mut g: Game) {
+    let p = g.player
+    if g.mode != MODE_PLAY || p.grounded || p.vy > -0.5 { return }
+    let best: i64 = -1i64
+    let best_d = 999.0
+    for i in 0..MAX_ENEMIES {
+        let e = g.enemies[i]
+        if !e.active { continue }
+        let dx = std.f64.abs(e.x - p.x)
+        if dx > stomp_dx(e.typ) { continue }
+        if e.y < p.y - 0.18 || e.y > p.y + stomp_top(e.typ) { continue }
+        if dx < best_d {
+            best_d = dx
+            best = i.to_i64()
+        }
+    }
+    if best < 0i64 { return }
+    let bi = best.to_u64()
+    let primary = g.enemies[bi]
+    let cx = primary.x
+    let cy = primary.y
+    let cz = primary.z
+
+    g.combo += 1u32
+    if g.combo > g.best_combo { g.best_combo = g.combo }
+    g.combo_t = 2.2
+    g.stomps += 1u32
+    let m = mult(g)
+
+    let splits = Vec.new<Vec3>()
+    let kills = 0u32
+    if primary.typ == T_BLOATER { queue_split(mut g, cx, cy, cz, primary.lane, mut splits) }
+    if deactivate(mut g, bi) {
+        kills += 1u32
+        g.kills += 1u32
+        g.score += base_score(primary.typ) * m
+    }
+
+    // Shock-ring around the stomp: clears nearby Gloomlings and splits nearby Bloaters.
+    for j in 0..MAX_ENEMIES {
+        if j == bi { continue }
+        let e = g.enemies[j]
+        if !e.active { continue }
+        let dx = e.x - cx
+        let dy = (e.y - cy) * 0.9
+        if dx * dx + dy * dy > STOMP_RADIUS * STOMP_RADIUS { continue }
+        if e.typ == T_BLOATER { queue_split(mut g, e.x, e.y, e.z, e.lane, mut splits) }
+        if deactivate(mut g, j) {
+            kills += 1u32
+            g.kills += 1u32
+            g.score += base_score(e.typ) * m
+        }
+    }
+    flush_splits(mut g, splits)
+
+    g.bloom = clamp(g.bloom + 0.045 + kills.to_f64() * 0.009, 0.0, 1.0)
+    // Bounce! Reset one air jump so stomp chains can extend.
+    g.player.vy = STOMP_BOUNCE
+    g.player.grounded = false
+    g.player.cut_jump = false
+    g.player.jumps = 1u32
+    g.player.coyote = 0.0
+    g.player.jump_buffer = 0.0
+    emit(mut g, EV_STOMP, cx, cy, STOMP_RADIUS, primary.typ.to_f64(), kills.to_f64())
+}
+
+// ---------------------------------------------------------------- enemy simulation
+
+fn step_enemies(mut g: Game, dt: f64) {
+    let splits = Vec.new<Vec3>()
+    for i in 0..MAX_ENEMIES {
+        let e = g.enemies[i]
+        if !e.active { continue }
+        let dir = -e.lane.to_f64()
+        let phase = e.phase + dt * (7.0 + e.speed * 1.5)
+        let n = e
+
+        if e.typ == T_FLUTTER && (e.mode == M_FLY || e.mode == M_DRAIN) {
+            let tx = -dir * LANTERN_STANDOFF
+            let ty = 1.18 + 0.16 * std.f64.sin(phase * 0.7)
+            if e.mode == M_FLY {
+                let dx = tx - e.x
+                let dy = ty - e.y
+                let d = std.f64.sqrt(dx * dx + dy * dy)
+                if d <= e.speed * dt + 0.16 {
+                    n.x = tx
+                    n.y = ty
+                    n.mode = M_DRAIN
+                    n.drain_t = DRAIN_TIME
+                    n.facing = if dir > 0.0 { -1.0 } else { 1.0 }
+                } else {
+                    let st = e.speed * dt
+                    n.x = e.x + dx / d * st
+                    n.y = e.y + dy / d * st + std.f64.sin(phase * 1.1) * 0.0035
+                    n.facing = sign(dx)
+                }
+            } else {
+                let d2 = e.drain_t - dt
+                if d2 <= 0.0 {
+                    if g.god {
+                        n.drain_t = DRAIN_TIME
+                    } else if !damage_lantern(mut g, e.x, e.y) {
+                        n.drain_t = DRAIN_TIME
+                    } else {
+                        let _ = deactivate(mut g, i)
+                        if g.mode != MODE_PLAY { break }
+                        continue
+                    }
+                } else {
+                    n.drain_t = d2
+                }
+            }
+            n.phase = phase
+            g.enemies[i] = n
+            continue
+        }
+
+        if e.mode == M_WALK {
+            if e.node == 0u32 {
+                // Walking along a side island toward the central gap.
+                let edge = if e.lane < 0i32 { g.left_x + SIDE_HW } else { g.right_x - SIDE_HW }
+                let nx = e.x + dir * e.speed * dt
+                if (dir > 0.0 && nx >= edge) || (dir < 0.0 && nx <= edge) {
+                    // Begin a hop to the center island.
+                    n.x = edge
+                    n.hx0 = edge
+                    n.hy0 = if e.lane < 0i32 { g.left_y } else { g.right_y }
+                    n.hx1 = -dir * (CENTER_HW - 0.34)
+                    n.hy1 = 0.0
+                    let gap = std.f64.abs(n.hx1 - n.hx0)
+                    n.hop_dur = if e.typ == T_LEAPER { 0.28 } else if e.typ == T_BLOATER { 0.52 } else { 0.36 } + gap * 0.1
+                    if n.hop_dur < 0.18 { n.hop_dur = 0.18 }
+                    n.hop_t = n.hop_dur
+                    n.mode = M_HOP
+                    n.y = n.hy0
+                } else {
+                    n.x = nx
+                    n.y = n.hy0
+                }
+            } else {
+                // Crossing the central island toward the lantern.
+                let nx = e.x + dir * e.speed * dt
+                if (dir > 0.0 && nx >= -LANTERN_STANDOFF) || (dir < 0.0 && nx <= LANTERN_STANDOFF) {
+                    n.x = dir * LANTERN_STANDOFF
+                    n.y = 0.0
+                    n.mode = M_DRAIN
+                    n.drain_t = DRAIN_TIME
+                    n.facing = -dir
+                } else {
+                    n.x = nx
+                    n.y = 0.0
+                }
+            }
+        } else if e.mode == M_HOP {
+            let ht = e.hop_t - dt
+            if ht <= 0.0 {
+                n.x = e.hx1
+                n.y = e.hy1
+                n.hop_t = 0.0
+                n.node = 1u32
+                n.mode = M_WALK
+            } else {
+                let u = 1.0 - ht / e.hop_dur
+                n.hop_t = ht
+                n.x = e.hx0 + (e.hx1 - e.hx0) * u
+                n.y = e.hy0 + (e.hy1 - e.hy0) * u + e.hop_h * 4.0 * u * (1.0 - u)
+            }
+        } else if e.mode == M_DRAIN {
+            let d2 = e.drain_t - dt
+            if d2 <= 0.0 {
+                if g.god {
+                    n.drain_t = DRAIN_TIME
+                } else if !damage_lantern(mut g, e.x, e.y) {
+                    n.drain_t = DRAIN_TIME
+                } else {
+                    let _ = deactivate(mut g, i)
+                    if g.mode != MODE_PLAY { break }
+                    continue
+                }
+            } else {
+                n.drain_t = d2
+            }
+        }
+        n.phase = phase
+        g.enemies[i] = n
+    }
+
+    // Any queued splits from drain kills are not used; split queue is local per stomp.
+    let _ = splits
+}
+
+fn damage_lantern(mut g: Game, x: f64, y: f64) -> bool {
+    // Returns true when the gnawing Gloomling is consumed (it always is unless the ward blocks it).
+    if g.mode != MODE_PLAY { return false }
+    if g.lantern_ward > 0.0 { return true }
+    if g.lantern_hp > 0u32 { g.lantern_hp -= 1u32 }
+    g.lantern_ward = LANTERN_WARD
+    g.combo = 0u32
+    g.combo_t = 0.0
+    emit(mut g, EV_LANTERN, g.lantern_hp.to_f64(), x, y, 0.0, 0.0)
+    if g.lantern_hp == 0u32 && !g.god {
+        g.mode = MODE_LOSE
+        emit(mut g, EV_LOSE, g.score, g.best_combo.to_f64(), g.wave.to_f64() + 1.0, g.time, 0.0)
+    }
+    true
+}
+
+// ---------------------------------------------------------------- main tick
+
+pub fn tick_game(mut g: Game, move_x: f32, jump_held: bool, jump_pressed: bool, burst_pressed: bool, dt_raw: f64) {
+    g.events.clear()
+    if g.mode != MODE_PLAY {
+        g.time += dt_raw
+        return
+    }
+    let dt = clamp(dt_raw, 0.0, 0.05)
+    g.time += dt
+    g.lantern_ward = std.f64.max(0.0, g.lantern_ward - dt)
+    if g.combo_t > 0.0 {
+        g.combo_t = std.f64.max(0.0, g.combo_t - dt)
+        if g.combo_t <= 0.0 { g.combo = 0u32 }
+    }
+
+    // Player first, then enemies, then stomp checks (so a landing foot catches walkers).
+    step_player(mut g, move_x.to_f64(), jump_held, jump_pressed, burst_pressed, dt)
+    if g.mode != MODE_PLAY { return }
+
+    step_enemies(mut g, dt)
+    if g.mode != MODE_PLAY { return }
+
+    try_stomp(mut g)
+    if g.mode != MODE_PLAY { return }
+
+    // Wave pacing.
+    if !g.wave_active {
+        if g.intermission > 0.0 {
+            g.intermission = std.f64.max(0.0, g.intermission - dt)
+            if g.intermission <= 0.0 { begin_wave(mut g, g.wave) }
+        }
+    } else {
+        g.wave_time = std.f64.max(0.0, g.wave_time - dt)
+        g.spawn_acc += dt
+        let guard = 0u32
+        while g.spawn_acc >= g.wave_interval && g.wave_budget > 0u32 && g.alive < g.wave_cap && guard < 64u32 {
+            if !spawn_wave_enemy(mut g) { break }
+            g.spawn_acc -= g.wave_interval
+            guard += 1u32
+        }
+        if g.spawn_acc > g.wave_interval * 4.0 { g.spawn_acc = g.wave_interval * 4.0 }
+        if g.wave_time <= 0.0 && g.mode == MODE_PLAY {
+            finish_wave(mut g)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- snapshot
+
+fn write_snapshot(g: Game, mut out: [f32]) -> u32 {
+    if out.len() < OUT_FLOATS { return 0u32 }
+    let h = 0u64
+    while h < 64u64 {
+        out[h] = 0.0
+        h += 1u64
+    }
+    out[0] = g.mode.to_f32()
+    out[1] = g.time.to_f32()
+    out[2] = g.wave.to_f32()
+    out[3] = if g.wave_active { 1.0 } else { 0.0 }
+    out[4] = g.intermission.to_f32()
+    out[5] = g.wave_time.to_f32()
+    out[6] = g.wave_dur.to_f32()
+    out[7] = g.wave_budget.to_f32()
+    out[8] = g.wave_total.to_f32()
+    out[9] = g.alive.to_f32()
+    out[10] = g.peak.to_f32()
+    out[11] = g.lantern_hp.to_f32()
+    out[12] = g.lantern_hp_max.to_f32()
+    out[13] = g.lantern_ward.to_f32()
+    out[14] = g.score.to_f32()
+    out[15] = g.combo.to_f32()
+    out[16] = g.combo_t.to_f32()
+    out[17] = g.best_combo.to_f32()
+    out[18] = g.bloom.to_f32()
+    out[19] = g.kills.to_f32()
+    out[20] = g.stomps.to_f32()
+    out[21] = g.bursts.to_f32()
+    out[22] = g.seed.to_f32()
+    out[23] = g.center_variant.to_f32()
+    out[24] = g.left_variant.to_f32()
+    out[25] = g.right_variant.to_f32()
+    out[26] = g.left_x.to_f32()
+    out[27] = g.left_y.to_f32()
+    out[28] = g.right_x.to_f32()
+    out[29] = g.right_y.to_f32()
+    out[30] = g.spring_lx.to_f32()
+    out[31] = g.spring_rx.to_f32()
+    out[32] = g.portal_lx.to_f32()
+    out[33] = g.portal_rx.to_f32()
+    out[34] = g.player.x.to_f32()
+    out[35] = g.player.y.to_f32()
+    out[36] = g.player.vx.to_f32()
+    out[37] = g.player.vy.to_f32()
+    out[38] = if g.player.grounded { 1.0 } else { 0.0 }
+    out[39] = g.player.facing.to_f32()
+    out[40] = g.player.jumps.to_f32()
+    out[41] = g.player.plat.to_f32()
+    out[42] = if g.bloom >= 0.999 { 1.0 } else { 0.0 }
+    out[43] = g.wave_cap.to_f32()
+    out[44] = g.events.len().to_f32()
+    out[45] = if g.god { 1.0 } else { 0.0 }
+    out[46] = mult(g).to_f32()
+    out[47] = g.wave_time.to_f32()
+
+    let n = 0u64
+    let i = 0u64
+    while i < MAX_ENEMIES && n < MAX_ENEMIES {
+        let e = g.enemies[i]
+        if e.active {
+            let b = ENEMY_OFF + n * ENEMY_STRIDE
+            out[b] = e.typ.to_f32()
+            out[b + 1u64] = e.x.to_f32()
+            out[b + 2u64] = e.y.to_f32()
+            out[b + 3u64] = e.z.to_f32()
+            out[b + 4u64] = e.phase.to_f32()
+            out[b + 5u64] = e.facing.to_f32()
+            out[b + 6u64] = e.mode.to_f32()
+            out[b + 7u64] = if e.mode == M_DRAIN { (e.drain_t / DRAIN_TIME).to_f32() } else { 0.0 }
+            n += 1u64
+        }
+        i += 1u64
+    }
+    out[9] = n.to_f32()
+
+    let ec = std.num.min(g.events.len(), MAX_EVENTS)
+    let k = 0u64
+    while k < ec {
+        let ev = g.events[k]
+        let b = EVENT_OFF + k * EVENT_STRIDE
+        out[b] = ev.typ.to_f32()
+        out[b + 1u64] = ev.a.to_f32()
+        out[b + 2u64] = ev.b.to_f32()
+        out[b + 3u64] = ev.c.to_f32()
+        out[b + 4u64] = ev.d.to_f32()
+        out[b + 5u64] = ev.e.to_f32()
+        k += 1u64
+    }
+    out[44] = ec.to_f32()
+    OUT_FLOATS.to_u32()
+}
+
+// ---------------------------------------------------------------- exports
+
+@export("gf_new")
+pub fn gf_new(seed: u32) -> u64 {
+    let g = new_game(seed)
+    match std.hot.try_box_new(move g) {
+        .Ok(h) => h,
+        .Err(_) => 0u64,
+    }
+}
+
+@export("gf_free")
+pub fn gf_free(handle: u64) -> i32 {
+    if std.hot.try_box_drop<Game>(handle) { 1 } else { 0 }
+}
+
+@export("gf_reset")
+pub fn gf_reset(handle: u64, seed: u32) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g =>
+        reset_game(mut g, seed)
+        1
+    } ?? 0
+}
+
+@export("gf_tick")
+pub fn gf_tick(handle: u64, move_x: f32, jump_held: u32, jump_pressed: u32, burst_pressed: u32, dt: f64, mut out: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return 0u32 }
+    let game = g
+    tick_game(mut game, move_x, jump_held != 0u32, jump_pressed != 0u32, burst_pressed != 0u32, dt)
+    let n = write_snapshot(game, mut out)
+    let _ = std.hot.try_box_put<Game>(handle, move game)
+    n
+}
+
+/// Debug/benchmark helper: jump directly to a wave. god=1 keeps the lantern alive
+/// and lets Gloomlings pile up so the 720-agent stress path can be measured.
+@export("gf_debug_wave")
+pub fn gf_debug_wave(handle: u64, wave_idx: u32, god: u32) -> i32 {
+    std.hot.try_with_box_mut<Game, i32>(handle) { mut g =>
+        let w = if wave_idx > 2u32 { 2u32 } else { wave_idx }
+        for i in 0..MAX_ENEMIES {
+            g.enemies[i].active = false
+        }
+        g.alive = 0u32
+        g.peak = 0u32
+        g.events.clear()
+        g.wave = w
+        g.wave_active = true
+        g.intermission = 0.0
+        g.god = god != 0u32
+        g.stress = god != 0u32
+        g.wave_dur = wave_duration(w)
+        g.wave_time = g.wave_dur
+        g.wave_cap = wave_cap(w)
+        g.wave_total = wave_budget(w)
+        g.wave_budget = g.wave_total
+        if g.stress {
+            // Benchmark / QA stress path: pile Gloomlings up to the 720-agent cap.
+            g.wave = 2u32
+            g.wave_dur = 40.0
+            g.wave_time = 40.0
+            g.wave_cap = MAX_ACTIVE
+            g.wave_total = 1600u32
+            g.wave_budget = 1600u32
+        }
+        g.wave_interval = g.wave_dur / g.wave_total.to_f64()
+        g.spawn_acc = 0.0
+        emit(mut g, EV_WAVE_START, (w + 1u32).to_f64(), 0.0, 0.0, 0.0, 0.0)
+        1
+    } ?? 0
+}
+
+// ---------------------------------------------------------------- tests
+
+test "arena generation is deterministic per seed and varied across seeds" {
+    let a = new_game(1234u32)
+    let b = new_game(1234u32)
+    let c = new_game(9876u32)
+    assert a.left_x == b.left_x && a.left_y == b.left_y
+    assert a.right_x == b.right_x && a.center_variant == b.center_variant
+    assert a.left_variant == b.left_variant && a.right_variant == b.right_variant
+    assert a.left_x < -(CENTER_HW + SIDE_HW) && a.right_x > (CENTER_HW + SIDE_HW)
+    assert a.portal_lx < a.left_x && a.portal_rx > a.right_x
+    let differs = 0u32
+    if a.left_x != c.left_x || a.left_y != c.left_y { differs += 1u32 }
+    if a.left_variant != c.left_variant || a.center_variant != c.center_variant { differs += 1u32 }
+    if a.right_x != c.right_x || a.right_y != c.right_y { differs += 1u32 }
+    assert differs > 0u32
+}
+
+test "player runs, jumps, double jumps and lands on the center island" {
+    let g = new_game(7u32)
+    // Freeze waves far away so only the player runs.
+    g.intermission = 999.0
+    tick_game(mut g, 1.0f32, false, false, false, 1.0 / 60.0)
+    assert g.player.vx > 0.0
+    let i = 0u32
+    while i < 30u32 {
+        tick_game(mut g, 1.0f32, false, false, false, 1.0 / 60.0)
+        i += 1u32
+    }
+    assert g.player.x > -0.2
+    tick_game(mut g, 0.0f32, true, true, false, 1.0 / 60.0)
+    assert !g.player.grounded && g.player.jumps == 1u32
+    let apex = 0.0
+    while i < 80u32 {
+        tick_game(mut g, 0.0f32, true, false, false, 1.0 / 60.0)
+        if g.player.y > apex { apex = g.player.y }
+        i += 1u32
+    }
+    assert apex > 1.8 && apex < 2.3
+    assert g.player.grounded && g.player.plat == P_CENTER
+}
+
+test "double jump adds height and one more air jump is refused" {
+    let g = new_game(9u32)
+    g.intermission = 999.0
+    tick_game(mut g, 0.0f32, true, true, false, 1.0 / 60.0)
+    let i = 0u32
+    while i < 14u32 {
+        tick_game(mut g, 0.0f32, true, false, false, 1.0 / 60.0)
+        i += 1u32
+    }
+    let before = g.player.y
+    tick_game(mut g, 0.0f32, true, true, false, 1.0 / 60.0)
+    assert g.player.jumps == 2u32
+    let vy_after_second = g.player.vy
+    assert vy_after_second > 8.0
+    tick_game(mut g, 0.0f32, true, true, false, 1.0 / 60.0)
+    let vy_after_refused = g.player.vy
+    assert vy_after_refused < vy_after_second && g.player.jumps == 2u32
+    let apex = 0.0
+    while i < 120u32 {
+        tick_game(mut g, 0.0f32, true, false, false, 1.0 / 60.0)
+        if g.player.y > apex { apex = g.player.y }
+        i += 1u32
+    }
+    assert apex > before + 1.2 && g.player.grounded
+}
+
+test "spring blooms launch Hoshi from either side island" {
+    let g = new_game(3u32)
+    g.intermission = 999.0
+    g.player.x = g.spring_lx
+    g.player.y = g.left_y
+    g.player.grounded = true
+    g.player.plat = P_LEFT
+    tick_game(mut g, 0.0f32, false, false, false, 1.0 / 60.0)
+    assert g.player.vy > 12.0 && !g.player.grounded
+    let apex = g.player.y
+    let i = 0u32
+    while i < 90u32 {
+        tick_game(mut g, 0.0f32, false, false, false, 1.0 / 60.0)
+        if g.player.y > apex { apex = g.player.y }
+        i += 1u32
+    }
+    assert apex > g.left_y + 2.8
+}
+
+test "stomping bounces, kills a ring, builds combo and fills Bloom" {
+    let g = new_game(11u32)
+    g.intermission = 999.0
+    g.player.x = 0.0
+    g.player.y = 1.2
+    g.player.vy = -4.0
+    g.player.grounded = false
+    let k = 0u32
+    while k < 6u32 {
+        let idx = alloc_enemy(mut g, T_CRAWLER, 1i32, -0.3 + k.to_f64() * 0.22, 0.0, 0.0, 1u32, M_DRAIN)
+        assert idx >= 0i64
+        g.enemies[idx.to_u64()].drain_t = 0.8
+        g.enemies[idx.to_u64()].node = 1u32
+        k += 1u32
+    }
+    assert g.alive == 6u32
+    let i = 0u32
+    while i < 10u32 && g.stomps == 0u32 {
+        tick_game(mut g, 0.0f32, false, false, false, 1.0 / 60.0)
+        i += 1u32
+    }
+    assert g.stomps == 1u32 && g.alive == 0u32 && g.kills == 6u32
+    assert g.combo == 1u32 && g.bloom > 0.08 && g.player.vy > 7.0
+    assert g.score > 60.0
+}
+
+test "Bloaters split into Crawlers when stomped" {
+    let g = new_game(21u32)
+    g.intermission = 999.0
+    g.player.x = 1.0
+    g.player.y = 1.3
+    g.player.vy = -4.0
+    g.player.grounded = false
+    let idx = alloc_enemy(mut g, T_BLOATER, 1i32, 1.0, 0.0, 0.0, 1u32, M_WALK)
+    assert idx >= 0i64
+    g.enemies[idx.to_u64()].drain_t = 1.0
+    let i = 0u32
+    while i < 12u32 && g.stomps == 0u32 {
+        tick_game(mut g, 0.0f32, false, false, false, 1.0 / 60.0)
+        i += 1u32
+    }
+    assert g.stomps == 1u32 && g.kills == 1u32
+    assert g.alive >= 3u32 && g.alive <= 4u32
+    let crawlers = 0u32
+    for j in 0..MAX_ENEMIES {
+        if g.enemies[j].active && g.enemies[j].typ == T_CRAWLER { crawlers += 1u32 }
+    }
+    assert crawlers == g.alive
+}
+
+test "Hanami Burst consumes full Bloom and clears everything in its radius" {
+    let g = new_game(31u32)
+    g.intermission = 999.0
+    g.player.x = 0.0
+    g.player.y = 0.0
+    g.bloom = 1.0
+    let k = 0u32
+    while k < 20u32 {
+        let x = -2.6 + k.to_f64() * 0.27
+        let _ = alloc_enemy(mut g, T_CRAWLER, 1i32, x, 0.0, 0.0, 1u32, M_DRAIN)
+        k += 1u32
+    }
+    let _ = alloc_enemy(mut g, T_CRAWLER, 1i32, 7.0, 0.0, 0.0, 0u32, M_WALK)
+    tick_game(mut g, 0.0f32, false, false, true, 1.0 / 60.0)
+    assert g.bursts == 1u32 && g.bloom == 0.0
+    assert g.kills >= 18u32
+    assert g.alive <= 2u32
+    assert g.score > 150.0
+}
+
+test "Gloomlings reaching the lantern gnaw it and can end the run" {
+    let g = new_game(5u32)
+    g.intermission = 999.0
+    g.lantern_hp = 1u32
+    g.player.x = 6.0
+    g.player.y = g.right_y
+    g.player.plat = P_RIGHT
+    g.player.grounded = true
+    let idx = alloc_enemy(mut g, T_CRAWLER, 1i32, 0.9, 0.0, 0.0, 1u32, M_WALK)
+    assert idx >= 0i64
+    g.enemies[idx.to_u64()].speed = 2.0
+    let steps = 0u32
+    while steps < 400u32 && g.mode == MODE_PLAY {
+        tick_game(mut g, 0.0f32, false, false, false, 1.0 / 60.0)
+        steps += 1u32
+    }
+    assert g.mode == MODE_LOSE && g.lantern_hp == 0u32
+}
+
+test "a full run on an idle stress wave reaches the 720-agent cap" {
+    let g = new_game(77u32)
+    let out = Vec.filled(OUT_FLOATS, 0.0f32)
+    // Use a dedicated stress wave: long duration and a big budget, god mode on.
+    g.god = true
+    g.stress = true
+    g.wave = 2u32
+    g.wave_active = true
+    g.intermission = 0.0
+    g.wave_dur = 40.0
+    g.wave_time = 40.0
+    g.wave_cap = MAX_ACTIVE
+    g.wave_total = 1600u32
+    g.wave_budget = 1600u32
+    g.wave_interval = 40.0 / 1600.0
+    g.player.x = 7.4
+    g.player.y = 0.5
+    let frames = 0u32
+    while frames < 2400u32 && g.peak < MAX_ACTIVE {
+        tick_game(mut g, 0.0f32, false, false, false, 1.0 / 60.0)
+        frames += 1u32
+    }
+    assert g.peak >= MAX_ACTIVE
+    assert g.mode == MODE_PLAY
+    let n = write_snapshot(g, mut out)
+    assert n.to_u64() == OUT_FLOATS
+    assert out[9] >= 700.0
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("gloomfall blood core\n")?
+}

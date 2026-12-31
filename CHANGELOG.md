@@ -3,6 +3,13 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Hoshi Hop: Gloomfall — First Flight (2026-12-31)
+
+- **New game at `/hoshi-hop/`**: Hoshi guards the Star Lantern from a Gloomling swarm across three waves on a procedurally assembled floating shrine. Stomp chains, spring blooms, splitting Bloaters, flying Flutterers, a full-Bloom **Hanami Burst**, lantern lights, finish-screen stats, seed sharing (`?seed=N`), retry/new-seed buttons, keyboard + gamepad + touch controls and a mobile rotate hint.
+- **Entire simulation in Blood 0.0.25 → WebAssembly**: 44.7 KB zero-import `game.wasm` owns seeded arena generation, platformer physics, platforms/springs/respawns, up to 720 concurrent Gloomlings in 768 slots (lane walking, hop arcs, flying, draining, splitting), stomp rings, combo/score, Bloom/Burst, wave pacing and win/loss. 9 Blood tests green. Snapshot ≈ 6,784 f32 per frame.
+- **Clay Engine 0.6.3 procedural kit**: the arena, Gloomling and lantern/rift models are generated in a Clay lab (`experiments/anime-platformer-demo/src/models/gloomfall-kit.ts`) and baked to `gloomfall-kit.glb`: 8 side-island variants, 4 center islands, 4 Gloomling models, Star Lantern and rift portal. Three.js r187 renders the kit with instanced Gloomlings, soft point particles and expanding rings — zero Clay runtime code ships in the web app.
+- **QA (`scripts/test-hoshi-hop.mjs`)**: load + real-keyboard smoke, idle loss + Same-seed retry, autopilot win on seed 101 (86.5 s, 6/6 lights, ~3.5k kills, peak 272), 720-agent stress wave at 60 fps vsync (no frames over 33 ms), mobile touch jump. Portal card and shelf shot added; game count 11 → 12.
+
 ## Emberwake 0.7.1 — Step Into the Court (2026-12-31)
 
 - **Move keys start the run from the hub**: the calm menu shows the live hero standing in the court, so pressing `WASD` / arrows there now starts the run and moves on that same key press instead of doing nothing (drawers open still swallow the key; `Enter` still starts).

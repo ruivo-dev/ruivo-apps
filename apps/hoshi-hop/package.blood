@@ -1,0 +1,6 @@
+Package {
+    name: "gloomfall"
+    version: "0.1.0"
+    entry: "gloomfall.main"
+    ffi: Ffi { symbols: ["gf_new", "gf_free", "gf_reset", "gf_tick", "gf_debug_wave"] }
+}
