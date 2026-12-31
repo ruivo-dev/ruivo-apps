@@ -90,31 +90,34 @@ ribbons are slimmer so they occlude less, cooldown discs are opaque with a gold 
 and 16 px numerals, and the touch act banner is smaller and shifted off the kills row.
 These were not re-judged.
 
-## Round 5 (v0.8.0) — independent re-score blocked
+## Round 5 (v0.8.0) — independent re-score
 
-The round-5 judge pass was requested on 2026-12-31 from the three prior judge
-sessions right after v0.8.0 deployed (commit `e761a4a`, live `main.js?v=32e9d901b0`,
-`game.wasm` sha256 `533c531e…`). All three calls failed before reading anything
-with `Model unavailable` (`opencode-go/subq-savant-1.4` /
-`opencode/subq-savant-1.4-free`), so **no round-5 scores exist yet** — the round-4
-table above is the latest judged state and no score is claimed for v0.5–v0.8.
-The machines and evidence are ready for a re-run as soon as the judge model is
-back:
+A fresh independent judge session read the v0.8.0 evidence on 2026-12-31 right
+after v0.8.0 deployed (commit `e761a4a`, live `main.js?v=32e9d901b0`, `game.wasm`
+sha256 `533c531e…`): `qa-shots/emberwake-*.png`, `art-review/polish/round4|5|6|7|8/`,
+README v0.5–v0.8, CHANGELOG 0.5–0.8, `main.js`/`actors.js`/`audio.js`/`styles.css`.
+No live play and audio unverified by ear. (The three older judge sessions were
+unreachable that day — `Model unavailable` for `opencode-go/subq-savant-1.4` /
+`opencode/subq-savant-1.4-free` — so this round is a fresh judge, not the round-4
+reviewer.)
 
-- `qa-shots/emberwake-*.png` (28 current shots) and `art-review/polish/round4|5|7|8/`.
-- `apps/emberwake/README.md` v0.5–v0.8 sections and `CHANGELOG.md`.
-- What is new since round 4: hero hit-flinch, strafe aim and heel-to-toe roll;
-  combat-text callout pills; distinct spell visuals and telegraph legibility;
-  per-act architecture and boss rune rings; adaptive WebAudio score; draft card
-  redesign (v0.6.0); calm hub with drawers and keycap strip (v0.6.1/0.7.1); heavy
-  wind-up swings with hit-stop, lunge, knockback and cleave slow-mo/slam (v0.7.0);
-  Vowbrand elites, Hexer hex well, typed pickups, draft reroll and per-run seeds
-  (v0.7.0); keystone boons, patron ascension, Trial/Quiet path doors, boss Final
-  Stand, per-act hazards and Blender brand sigils (v0.8.0).
-- Verified on the live deploy (non-QA): boot clean with no console errors, `W`
-  and `Enter` start the run from the hub, `#btn-start` starts from an old save,
-  movement works, and `src/actors.js` serves `BrandRig` + `brands.glb`.
-- Local checks: Blood 35/35, QA 54/54, isolated render 2.1–2.2 ms median at 1920×1200.
+| Area | Round 4 → Round 5 | Judge evidence |
+|---|---|---|
+| 1 Hero animation & movement | 8.5 → **8.5** | Rig/locomotion untouched since R4; v0.7 heavy wind-ups read in `sheet-lights` / `sheet-cleave`, but stills can't show hit-stop; contact IK and a recorded clip remain the 8.5→9 gap. |
+| 2 Combat feel & clarity | 8.0 → **8.5** | Cleave now has real weight (brake, lunge, slam star, stone chips, dust), hex well ring/spokes/wind-up reads cleanly, typed pickups and FINAL STAND stagger add tactical texture. Held below 9 by active text pile-up. |
+| 3 Enemy & boss design | 8.5 → **9.0** | Vowbrand elites (three distinct rules + underfoot ring), Hexer hex well, Blender sigils, FINAL STAND pill and stagger cycle, boss obelisks/rings. Still 3 bosses, 5 archetypes, one court footprint; obelisk cluster can hide the boss. |
+| 4 Visual art direction & readability | 9.0 → **9.0** | New screens (ascension draft, path door, vents, hub) match the round-4 acts, but Act II ice slicks are near-invisible on the blue floor (`r11-slicks`). |
+| 5 HUD / UI / UX | 8.5 → **9.0** | Calm hub + keycap strip + move-key start, Sanctum drawer with Cinder badge, draft `CARRIED`/`ASCENDANT`/`2 / 3` chips + REROLL, clean two-card path door, readable cooldown discs. Nits: phone cast buttons are bare letters, phone act title dominates the frame, top-right HUD masks world bars. |
+| 6 Audio | 8.0 → **8.5** | Contact-timed slash/cleave whooshes, `cleaveSlam`, `heavyhit`, `ascend` chime, per-pickup tones, layered adaptive score; still unverified by ear, no spatial mix or barks. |
+| 7 Performance | 8.5 → **8.5** | Isolated render 2.1–2.2 ms median (p90 2.8–3.1) at 1920×1200, but round-7 plates show the badge at 39 and 48 FPS and there is no independent re-profile. |
+| 8 Content & progression | 8.0 → **8.5** | 6 keystones, 4 ascensions, duos, reroll, per-run seeds, Trial/Quiet path, hazards, FINAL STAND and elite brands genuinely deepen builds and runs; roster volume (3 bosses, 5 enemy kinds, 1 weapon, 9 chambers) is unchanged. |
+| 9 Overall polish / first impression | 8.5 → **9.0** | Hub, draft, path door and boss intro look like a shipped game; held from 9.5 by text pile-up and the thin roster. |
+| **Average** | 8.39 → **8.72** | 78.5 / 9; round 4 was 75.5 / 9. No area regressed. |
+
+**Remaining blockers, flagged:**
+- **Code-fixable:** floater collision/merge across keys and colours (`WARDED` block callout is `noMerge` and collides with numbers in `r11-sigil-3` and `QA 25-mobile-play`; `KINDLED BURSTS` + numbers + `+130` mash in `round7/burnpatch.png`; `17/14` stack in `r11-sigil-1/2`); raise Act II slick contrast (`main.js` hazard draw: `rgba(160,228,255)` fill at 0.32 alpha + 2 px dashed stroke) and keep vents distinct from braziers; obelisk keep-out so they never occlude the boss during FINAL STAND (`r11-boss-stagger.png`); HUD safe zone so the top-right KILLS/TIME/CINDERS box stops sitting on elite bars and sigils (`r11-sigil-1`); brand sigil floats inside the elite's head silhouette from the camera angle and reads as a hat; cleave contact frame washes the hero white/gold (`sheet-cleave` frame 3); phone cast buttons show bare letters and the phone act title is oversized.
+- **Evidence gap:** independent re-profile on a quiet host (round-7 badge 39/48 vs round-8 plates 58–63); recorded motion clip for hero timing.
+- **Content / art volume:** more bosses and enemy kinds, another weapon/aspect, more court shapes, spatial audio and boss barks.
 
 ## Evidence
 
@@ -123,7 +126,7 @@ back:
   `art-review/polish/round4/` (untracked review material).
 - Earlier before/after idle and run sheets, act dressing, boss framing and mobile HUD:
   `art-review/polish/` (untracked review material).
-- QA screenshots: `qa-shots/emberwake-*.png` (26, regenerated on the shipped commit).
+- QA screenshots: `qa-shots/emberwake-*.png` (28 current shots, regenerated on the v0.8.0 commit).
 - Automated checks: `node scripts/emberwake-qa.mjs` (52/52); Blood core tests 30/30.
 - Round-7 variety and heavy-swing proof frames: `art-review/polish/round7/` (untracked review material).
 - Round-5 boon draft redesign before/after, hover, duo + carried, landscape phone:
