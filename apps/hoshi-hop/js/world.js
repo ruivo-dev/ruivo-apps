@@ -1,13 +1,16 @@
-// Gloomfall presentation layer: Three.js scene, Clay-baked GLB arena kit,
-// instanced Gloomlings, sky/backdrop and camera. All gameplay comes from the
-// Blood snapshot handed to updateAndRender().
+// Nightfall presentation layer: Three.js scene, Clay-baked GLB arena kit,
+// instanced Gloomlings and soul motes, blood-moon sky and camera. All gameplay
+// comes from the Blood snapshot handed to updateAndRender().
 import * as THREE from "three";
 import { GLTFLoader } from "../vendor/GLTFLoader.js";
 
 export const MAX_ENEMIES = 768;
 export const ENEMY_OFF = 64;
 export const ENEMY_STRIDE = 8;
-export const EVENT_OFF = ENEMY_OFF + MAX_ENEMIES * ENEMY_STRIDE;
+export const MAX_PICKUPS = 48;
+export const PICKUP_OFF = ENEMY_OFF + MAX_ENEMIES * ENEMY_STRIDE;
+export const PICKUP_STRIDE = 5;
+export const EVENT_OFF = PICKUP_OFF + MAX_PICKUPS * PICKUP_STRIDE;
 export const EVENT_STRIDE = 6;
 export const MAX_EVENTS = 96;
 export const OUT_FLOATS = EVENT_OFF + MAX_EVENTS * EVENT_STRIDE;
@@ -41,12 +44,14 @@ function loadGLTF(loader, path, onFraction) {
 
 function makeSky() {
   const uniforms = {
-    uTop: { value: new THREE.Color(0x475fdb) },
-    uMid: { value: new THREE.Color(0x8b6fe6) },
-    uLow: { value: new THREE.Color(0xff6fa9) },
-    uHorizon: { value: new THREE.Color(0xff9ba8) },
-    uSunColor: { value: new THREE.Color(0xffedb8) },
-    uSunDir: { value: new THREE.Vector3(-0.27, 0.1, -0.96).normalize() },
+    uTop: { value: new THREE.Color(0x04030b) },
+    uMid: { value: new THREE.Color(0x0f0a20) },
+    uLow: { value: new THREE.Color(0x221236) },
+    uHorizon: { value: new THREE.Color(0x3d1832) },
+    uMoonColor: { value: new THREE.Color(0xffb199) },
+    uMoonGlow: { value: new THREE.Color(0xff4060) },
+    uMoonDir: { value: new THREE.Vector3(-0.05, 0.075, -0.996).normalize() },
+    uTime: { value: 0 },
   };
   const material = new THREE.ShaderMaterial({
     uniforms,
@@ -66,25 +71,64 @@ function makeSky() {
       uniform vec3 uMid;
       uniform vec3 uLow;
       uniform vec3 uHorizon;
-      uniform vec3 uSunColor;
-      uniform vec3 uSunDir;
+      uniform vec3 uMoonColor;
+      uniform vec3 uMoonGlow;
+      uniform vec3 uMoonDir;
+      uniform float uTime;
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+      float stars(vec2 sph, float density, float twinkle) {
+        vec2 sc = sph * vec2(130.0, 190.0);
+        vec2 cell = floor(sc);
+        vec2 f = fract(sc) - 0.5;
+        float h = hash21(cell);
+        if (h < density) return 0.0;
+        vec2 off = (vec2(fract(h * 13.7), fract(h * 71.3)) - 0.5) * 0.55;
+        float d = length(f - off);
+        float size = 0.035 + 0.045 * fract(h * 3.1);
+        float tw = 0.65 + 0.35 * sin(uTime * (1.2 + twinkle) + h * 60.0);
+        return smoothstep(size, 0.0, d) * tw;
+      }
       void main() {
         vec3 d = normalize(vDir);
         float h = d.y;
-        vec3 col = mix(uHorizon, uLow, smoothstep(-0.035, 0.03, h));
-        col = mix(col, uMid, smoothstep(0.015, 0.115, h));
-        col = mix(col, uTop, smoothstep(0.10, 0.29, h));
-        float s = max(dot(d, normalize(uSunDir)), 0.0);
-        col += uSunColor * (pow(s, 1100.0) * 2.3 + pow(s, 80.0) * 0.5 + pow(s, 9.0) * 0.14);
+        vec3 col = mix(uHorizon, uLow, smoothstep(-0.04, 0.025, h));
+        col = mix(col, uMid, smoothstep(0.01, 0.12, h));
+        col = mix(col, uTop, smoothstep(0.10, 0.32, h));
+
+        // Two layers of moonlit stars, fading out near the horizon haze.
+        vec2 sph = vec2(atan(d.z, d.x), asin(clamp(d.y, -1.0, 1.0)));
+        float starMask = smoothstep(0.0, 0.22, h);
+        float st = stars(sph, 0.982, 0.9) + 0.6 * stars(sph * 1.73 + 3.7, 0.986, 1.4);
+        col += vec3(0.78, 0.82, 1.0) * st * starMask * 0.85;
+
+        // Stable aurora-like veil low on the horizon.
+        float veil = sin(d.x * 5.0 + d.z * 3.0 + uTime * 0.15) * 0.5 + 0.5;
+        col += vec3(0.26, 0.10, 0.28) * veil * smoothstep(0.02, 0.12, h) * (1.0 - smoothstep(0.12, 0.32, h)) * 0.18;
+
+        // Blood moon and its crimson corona.
+        vec3 md = normalize(uMoonDir);
+        float mdot = dot(d, md);
+        float mdisc = smoothstep(0.99842, 0.99862, mdot);
+        float halo = pow(max(mdot, 0.0), 110.0) * 0.5 + pow(max(mdot, 0.0), 16.0) * 0.2;
+        col += uMoonGlow * halo;
+        float maria = 0.82 + 0.18 * sin(d.x * 58.0 + 1.2) * sin(d.y * 44.0 - 0.7);
+        col = mix(col, uMoonColor * maria, mdisc);
+        col += uMoonGlow * smoothstep(0.9979, 0.99858, mdot) * (1.0 - mdisc) * 0.55;
+
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
     `,
   });
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(120, 40, 24), material);
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(120, 48, 28), material);
   mesh.frustumCulled = false;
   mesh.renderOrder = -100;
+  mesh.userData.uniforms = uniforms;
   return mesh;
 }
 
@@ -131,46 +175,66 @@ function setShadow(root, cast, receive) {
   });
 }
 
+function nightTint(root, tint, emissive) {
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const next = mats.map((m) => {
+      const c = m.clone();
+      if (c.color) c.color.multiply(tint);
+      if (c.emissive) {
+        c.emissive.set(emissive);
+        c.emissiveIntensity = 0.5;
+      }
+      return c;
+    });
+    o.material = Array.isArray(o.material) ? next : next[0];
+  });
+}
+
 export async function createWorld(canvas, onProgress) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.98;
+  renderer.toneMappingExposure = 1.04;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xff9fb0);
-  scene.fog = new THREE.Fog(0xefa9cf, 34, 96);
+  scene.background = new THREE.Color(0x070511);
+  scene.fog = new THREE.Fog(0x150e26, 30, 86);
 
   const camera = new THREE.PerspectiveCamera(FOV, window.innerWidth / Math.max(1, window.innerHeight), 0.1, 240);
   scene.add(camera);
 
-  // Lights: warm key, cool-pink fill, lilac rim.
-  scene.add(new THREE.HemisphereLight(0xffe9f3, 0x7a6cb8, 1.3));
-  const sun = new THREE.DirectionalLight(0xffedcf, 2.9);
-  sun.position.set(-9.5, 12.5, 11);
-  sun.target.position.set(0, 1.3, 0);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
-  sun.shadow.bias = -0.0005;
-  sun.shadow.normalBias = 0.035;
-  sun.shadow.camera.left = -10.5;
-  sun.shadow.camera.right = 10.5;
-  sun.shadow.camera.top = 9;
-  sun.shadow.camera.bottom = -8;
-  sun.shadow.camera.near = 1;
-  sun.shadow.camera.far = 42;
-  scene.add(sun, sun.target);
-  const fill = new THREE.DirectionalLight(0xffb9d8, 0.72);
-  fill.position.set(9, 5, 10);
+  // Lights: pale moon key, violet sky fill, crimson rim and a warm lantern pool.
+  scene.add(new THREE.HemisphereLight(0x9f96e8, 0x1b1432, 1.35));
+  const moonLight = new THREE.DirectionalLight(0xc7c2ff, 2.35);
+  moonLight.position.set(-7.5, 12.5, 10.5);
+  moonLight.target.position.set(0, 1.3, 0);
+  moonLight.castShadow = true;
+  moonLight.shadow.mapSize.set(1024, 1024);
+  moonLight.shadow.bias = -0.0005;
+  moonLight.shadow.normalBias = 0.035;
+  moonLight.shadow.camera.left = -10.5;
+  moonLight.shadow.camera.right = 10.5;
+  moonLight.shadow.camera.top = 9;
+  moonLight.shadow.camera.bottom = -8;
+  moonLight.shadow.camera.near = 1;
+  moonLight.shadow.camera.far = 42;
+  scene.add(moonLight, moonLight.target);
+  const crimsonRim = new THREE.DirectionalLight(0xff4d6d, 0.95);
+  crimsonRim.position.set(9, 5, -7);
+  crimsonRim.target.position.set(0, 1.6, 0);
+  scene.add(crimsonRim, crimsonRim.target);
+  const fill = new THREE.DirectionalLight(0x7b6cff, 0.55);
+  fill.position.set(8, 4, 9);
   fill.target.position.set(0, 1.5, 0);
   scene.add(fill, fill.target);
-  const rim = new THREE.DirectionalLight(0xb8a8ff, 0.9);
-  rim.position.set(-3, 8, -10);
-  rim.target.position.set(0, 2, 0);
-  scene.add(rim, rim.target);
+  const lanternLight = new THREE.PointLight(0xff9f5c, 26, 7.5, 2);
+  lanternLight.position.set(0, 1.75, 0.7);
+  scene.add(lanternLight);
 
   const sky = makeSky();
   scene.add(sky);
@@ -180,15 +244,14 @@ export async function createWorld(canvas, onProgress) {
   const files = [
     "assets/models/gloomfall-kit.glb",
     "assets/models/hoshi.glb",
-    "assets/models/spring.glb",
     "assets/models/backdrop.glb",
   ];
-  const progress = [0, 0, 0, 0];
+  const progress = [0, 0, 0];
   const report = () => {
     if (onProgress) onProgress(progress.reduce((a, b) => a + b, 0) / files.length);
   };
-  const gltfs = await Promise.all(files.map((f, i) => loadGLTF(loader, f, (p) => { progress[i] = Math.max(progress[i], p); report(); }).catch((e) => { throw e; })));
-  const [kitGltf, hoshiGltf, springGltf, backdropGltf] = gltfs;
+  const gltfs = await Promise.all(files.map((f, i) => loadGLTF(loader, f, (p) => { progress[i] = Math.max(progress[i], p); report(); })));
+  const [kitGltf, hoshiGltf, backdropGltf] = gltfs;
 
   const kit = kitGltf.scene;
   const kitTemplate = (name) => {
@@ -203,7 +266,7 @@ export async function createWorld(canvas, onProgress) {
   setShadow(hoshiRoot, true, false);
   scene.add(hoshiRoot);
 
-  // Backdrop clouds and islands (fixed arena camera: gentle drift + bob only).
+  // Backdrop clouds and far islands, darkened for Nightfall.
   const backdrop = backdropGltf.scene;
   const cloudTemplates = [0, 1, 2].map((i) => {
     const t = backdrop.getObjectByName(`cloud${i}`);
@@ -217,13 +280,15 @@ export async function createWorld(canvas, onProgress) {
   });
   const clouds = [];
   const cloudSpecs = [
-    [-11.5, 7.2, -16, 1.35, 0.7], [0.8, 8.6, -19, 1.5, 1.3, 1], [10.8, 6.8, -15, 1.3, 0.6],
-    [-6.0, 5.4, -22, 1.2, 1.0, 2], [6.8, 10.2, -24, 1.55, 1.5, 2], [-14.5, 10.0, -25, 1.5, 0.8, 1],
-    [14.0, 9.4, -23, 1.4, 1.2, 0], [-2.0, 11.5, -18, 1.15, 1.8, 0], [4.8, 5.0, -15, 0.9, 0.5, 1],
+    [-11.8, 7.2, -16, 1.3, 0.7], [11.6, 6.8, -15, 1.25, 0.6],
+    [-8.2, 6.0, -22, 1.15, 1.0, 2], [8.8, 10.4, -24, 1.4, 1.5, 2], [-15.0, 10.2, -25, 1.4, 0.8, 1],
+    [15.0, 9.6, -23, 1.3, 1.2, 0], [-6.8, 11.4, -24, 1.1, 1.8, 0], [7.0, 6.6, -18, 1.0, 0.5, 1],
   ];
+  const cloudTint = new THREE.Color(0.21, 0.19, 0.33);
   for (let i = 0; i < cloudSpecs.length; i++) {
     const s = cloudSpecs[i];
     const root = cloneModel(cloudTemplates[(s[5] || 0) % cloudTemplates.length]);
+    nightTint(root, cloudTint, 0x120d24);
     root.position.set(s[0], s[1], s[2]);
     root.scale.multiplyScalar(s[3]);
     root.rotation.y = (i % 3) * 0.22 - 0.2;
@@ -236,9 +301,11 @@ export async function createWorld(canvas, onProgress) {
     [8.6, 3.7, -20.5, 1.15, 0], [0.4, -4.6, -21.0, 1.45, 1],
   ];
   const farIslands = [];
+  const farTint = new THREE.Color(0.25, 0.27, 0.42);
   for (let i = 0; i < farSpecs.length; i++) {
     const s = farSpecs[i];
     const root = cloneModel(farTemplates[s[4] % farTemplates.length]);
+    nightTint(root, farTint, 0x080a15);
     root.position.set(s[0], s[1], s[2]);
     root.scale.multiplyScalar(s[3]);
     setShadow(root, false, false);
@@ -252,6 +319,21 @@ export async function createWorld(canvas, onProgress) {
     for (const p of parts) scene.add(p.inst);
     return { key, parts };
   });
+
+  // Instanced soul motes (core + additive halo).
+  const moteCoreMat = new THREE.MeshBasicMaterial({ color: 0xf3deff, toneMapped: false });
+  const moteHaloMat = new THREE.MeshBasicMaterial({
+    color: 0x8f62ff, transparent: true, opacity: 0.3, depthWrite: false,
+    blending: THREE.AdditiveBlending, toneMapped: false,
+  });
+  const moteCore = new THREE.InstancedMesh(new THREE.SphereGeometry(0.105, 12, 8), moteCoreMat, MAX_PICKUPS);
+  const moteHalo = new THREE.InstancedMesh(new THREE.SphereGeometry(0.23, 14, 10), moteHaloMat, MAX_PICKUPS);
+  for (const m of [moteCore, moteHalo]) {
+    m.count = 0;
+    m.frustumCulled = false;
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    scene.add(m);
+  }
 
   // Arena container (rebuilt only when a new seed changes the layout).
   const arenaGroup = new THREE.Group();
@@ -268,15 +350,15 @@ export async function createWorld(canvas, onProgress) {
 
   function buildArena(s) {
     const rnd = (n) => Math.round(n * 100) / 100;
-    const key = [s[23] | 0, s[24] | 0, s[25] | 0, rnd(s[26]), rnd(s[27]), rnd(s[28]), rnd(s[29])].join("|");
+    const key = [s[25] | 0, s[26] | 0, s[27] | 0, rnd(s[28]), rnd(s[29]), rnd(s[30]), rnd(s[31])].join("|");
     if (key === arenaKey && arena) return;
     arenaKey = key;
     arenaGroup.clear();
-    const cv = s[23] | 0;
-    const lv = s[24] | 0;
-    const rv = s[25] | 0;
-    const leftX = s[26], leftY = s[27], rightX = s[28], rightY = s[29];
-    const springLX = s[30], springRX = s[31], portalLX = s[32], portalRX = s[33];
+    const cv = s[25] | 0;
+    const lv = s[26] | 0;
+    const rv = s[27] | 0;
+    const leftX = s[28], leftY = s[29], rightX = s[30], rightY = s[31];
+    const springLX = s[32], springRX = s[33], portalLX = s[34], portalRX = s[35];
 
     const center = cloneModel(kitTemplate(`kit-center-${cv % 4}`));
     center.position.set(0, 0, 0);
@@ -293,7 +375,7 @@ export async function createWorld(canvas, onProgress) {
     setShadow(right, true, true);
     arenaGroup.add(right);
 
-    // Star Lantern shrine.
+    // Eclipse Star Lantern shrine.
     const lanternRoot = cloneModel(kitTemplate("star-lantern"));
     lanternRoot.position.set(0, 0, -0.35);
     lanternRoot.scale.setScalar(0.92);
@@ -302,7 +384,7 @@ export async function createWorld(canvas, onProgress) {
     const lanternStar = lanternRoot.getObjectByName("lanternStar");
     const lanternHalo = lanternRoot.getObjectByName("lanternHalo");
 
-    // Rift portals.
+    // Crimson rift portals.
     const portals = [];
     for (const side of [-1, 1]) {
       const root = cloneModel(kitTemplate("rift-portal"));
@@ -313,19 +395,19 @@ export async function createWorld(canvas, onProgress) {
       portals.push({ root, side, phase: side < 0 ? 0.0 : 1.7 });
     }
 
-    // Spring blooms.
+    // Shadow springs.
     const springs = [];
     const springSpecs = [
       [springLX, leftY, 0.28, -1],
       [springRX, rightY, 0.28, 1],
     ];
     for (const sp of springSpecs) {
-      const root = cloneModel(springGltf.scene);
+      const root = cloneModel(kitTemplate("gloom-spring"));
       root.position.set(sp[0], sp[1], sp[2]);
       root.scale.setScalar(0.95);
       setShadow(root, true, true);
       arenaGroup.add(root);
-      const cap = root.getObjectByName("springBloomCap");
+      const cap = root.getObjectByName("gloomSpringCap");
       springs.push({ root, cap, x: sp[0], y: sp[1], side: sp[3], bounce: 0 });
     }
 
@@ -375,6 +457,7 @@ export async function createWorld(canvas, onProgress) {
   }
 
   function updateBackdrop(elapsed) {
+    sky.userData.uniforms.uTime.value = elapsed;
     for (const c of clouds) {
       c.root.position.x = c.baseX + Math.sin(elapsed * 0.05 * c.speed + c.phase) * 0.9;
       c.root.position.y = c.baseY + Math.sin(elapsed * 0.16 + c.phase) * 0.22;
@@ -407,6 +490,10 @@ export async function createWorld(canvas, onProgress) {
       arena.lanternHalo.rotation.z = elapsed * 0.45;
       arena.lanternHalo.scale.setScalar((1 + Math.sin(elapsed * 2.3) * 0.05 + arena.lanternPulse * 0.22) * (0.9 + 0.1 * aliveFrac));
     }
+    if (lanternLight) {
+      const flicker = 0.85 + 0.15 * Math.sin(elapsed * 7.3) * Math.sin(elapsed * 2.9);
+      lanternLight.intensity = (mode === 2 ? 4 : 12 + 14 * aliveFrac) * flicker + arena.lanternPulse * 22;
+    }
     // Portals swirl/pulse more as waves escalate.
     for (const p of arena.portals) {
       const intensity = 0.92 + wave * 0.03;
@@ -438,7 +525,8 @@ export async function createWorld(canvas, onProgress) {
       const phase = s[b + 4];
       const facing = s[b + 5];
       const mode = s[b + 6] | 0;
-      const drain = s[b + 7];
+      const aux = s[b + 7];
+      const stunned = aux < -0.01;
       const idx = counts[typ]++;
       if (idx >= TYPE_MAX) continue;
 
@@ -482,6 +570,13 @@ export async function createWorld(canvas, onProgress) {
         if (mode === 3) { px += Math.sin(phase * 9.0) * 0.026; sy *= 1 + Math.sin(phase * 7.0) * 0.045; }
       }
 
+      if (stunned) {
+        // Frozen mid-shiver while the Spirit Bell holds them.
+        px += Math.sin(phase * 41.0) * 0.02;
+        tilt += Math.sin(phase * 33.0) * 0.09;
+        sy *= 0.9;
+      }
+
       tmpEuler.set(0, yaw, tilt);
       tmpQuat.setFromEuler(tmpEuler);
       tmpPos.set(px, py + 0.02, pz);
@@ -506,6 +601,32 @@ export async function createWorld(canvas, onProgress) {
     }
   }
 
+  function updatePickups(s, elapsed) {
+    const count = Math.min(MAX_PICKUPS, s[62] | 0);
+    for (let k = 0; k < count; k++) {
+      const b = PICKUP_OFF + k * PICKUP_STRIDE;
+      const x = s[b], y = s[b + 1], z = s[b + 2];
+      const value = s[b + 3] || 1;
+      const phase = s[b + 4];
+      const bob = Math.sin(elapsed * 2.7 + phase) * 0.07;
+      const size = (value > 1 ? 1.3 : 1) * (0.9 + 0.14 * Math.sin(elapsed * 4.2 + phase));
+      tmpEuler.set(0, elapsed * 1.8 + phase, 0);
+      tmpQuat.setFromEuler(tmpEuler);
+      tmpPos.set(x, y + 0.34 + bob, z + 0.15);
+      tmpScale.set(size, size, size);
+      tmpRoot.compose(tmpPos, tmpQuat, tmpScale);
+      moteCore.setMatrixAt(k, tmpRoot);
+      const pulse = size * (1.05 + 0.2 * Math.sin(elapsed * 3.1 + phase));
+      tmpScale.set(pulse, pulse, pulse);
+      tmpRoot.compose(tmpPos, tmpQuat, tmpScale);
+      moteHalo.setMatrixAt(k, tmpRoot);
+    }
+    moteCore.count = count;
+    moteHalo.count = count;
+    moteCore.instanceMatrix.needsUpdate = true;
+    moteHalo.instanceMatrix.needsUpdate = true;
+  }
+
   function updateCamera(dt, mode) {
     const baseY = 2.62;
     let targetZ = cam.baseZ;
@@ -528,6 +649,7 @@ export async function createWorld(canvas, onProgress) {
     updateBackdrop(elapsed);
     updateArena(dt, elapsed, s);
     updateEnemies(s);
+    updatePickups(s, elapsed);
     updateCamera(dt, s[0] | 0);
     renderer.render(scene, camera);
   }

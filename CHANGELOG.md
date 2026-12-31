@@ -3,6 +3,14 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Hoshi Hop: Gloomfall — Nightfall (2026-12-31)
+
+- **Nightfall redesign**: the pastel shrine becomes a dark blood-moon night. New Clay-baked Nightfall kit (`gloomfall-kit.glb`) with moonlit obsidian islands, dead trees, thorn bushes, grave lanterns, tombstones, candles and glowing spirit shrooms; dark Gloomlings; an **eclipse Star Lantern** with crimson halo and eclipse disc; crimson rift portals; and shadow springs (`gloom-spring`). The Three.js host adds a procedural blood-moon/stars sky shader, starfield stars, darkened clouds and far islands, ember motes, vignette, and a Cinzel Decorative display face (SIL OFL).
+- **Modest skills replace Bloom/Hanami Burst**: `Q` **Crescent Slash** (Lv 1 start: forward arc, 1 dmg, 2.5 → 2.0 s cooldown, 2.0 → 2.6 m reach), `E` **Foxfire** (unlock: 2–4 seeking wisps, 1 dmg each, 3.8 → 3.1 s cooldown), `F` **Spirit Bell** (unlock: stuns 1.1 → 1.4 s in 2.0 → 2.6 m, **0 damage**, 8.5 → 6.9 s cooldown). All max Lv 3 and scale modestly; stomp ring is deliberately short (1.25 → 1.38 m).
+- **Vampire-Survivors-style platforming loop**: killing enemies drops soul motes (2 drops = 1 mote); motes pull in, fill XP, and level-ups pause for a **3-card boon draft** (keyboard `1/2/3`, click, tap or gamepad). Draft pool: Crescent, Foxfire, Spirit Bell, Heavy Stomp, Fleet Step, Soul Magnet, Lantern Ward, Quickening; maxed cards never appear. HUD gains XP bar, level badge and three cooldown skill chips (also tappable on touch).
+- **Blood core rewrite (0.0.25 → WASM)**: 11/11 tests green; new 7,024-float snapshot (768 enemies × 8, 48 motes × 5, 96 events × 6), `gf_pick` draft resume, skill input bits, stun timers. Balance: 7 lantern lights, 2.4 s drain, 0.75 s ward; waves 20/26/34 s with budgets 105/250/400 and caps 96/190/230; Bloaters 3 HP split into 4 Crawlers.
+- **QA (`scripts/test-hoshi-hop.mjs`)**: 22/22 — load + real-keyboard move/jump/Q cast, idle loss + Same-seed retry, full autopilot win on seed 101 (88.5 s, 7/7 lights, level 15, 55,350 score, 964 kills, 14 drafts), 720-agent stress wave at 60.1 fps vsync (0 frames > 33 ms, 976 calls, 3.74 M tris) and mobile touch move/jump/Crescent tap. Refresh QA screenshots, portal shelf shot and card copy.
+
 ## Hoshi Hop: Gloomfall — First Flight (2026-12-31)
 
 - **New game at `/hoshi-hop/`**: Hoshi guards the Star Lantern from a Gloomling swarm across three waves on a procedurally assembled floating shrine. Stomp chains, spring blooms, splitting Bloaters, flying Flutterers, a full-Bloom **Hanami Burst**, lantern lights, finish-screen stats, seed sharing (`?seed=N`), retry/new-seed buttons, keyboard + gamepad + touch controls and a mobile rotate hint.

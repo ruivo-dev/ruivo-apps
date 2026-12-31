@@ -47,16 +47,42 @@ function buildBuffers() {
     const pop = bell(t, 880, 0.05) * envelope(t, 0.003, 0.045) * 0.42;
     return thump + pop;
   }));
-  buffers.set("burst", make(1.15, (t) => {
-    const boom = chirp(t, 110, 42, 0.8) * envelope(t, 0.008, 0.28) * 0.85;
-    let chime = 0;
+  buffers.set("crescent", make(0.28, (t) => {
+    const slash = chirp(t, 940, 250, 0.22) * envelope(t, 0.004, 0.07) * 0.55;
+    const edge = Math.sin(Math.PI * 2 * 2300 * t) * Math.exp(-t / 0.035) * 0.22;
+    const air = (Math.sin(Math.PI * 2 * 1700 * t) + Math.sin(Math.PI * 2 * 2410 * t)) * envelope(t, 0.02, 0.09) * 0.09;
+    return slash + edge + air;
+  }));
+  buffers.set("foxfire", make(0.38, (t) => {
+    const rise = chirp(t, 760, 1580, 0.3) * envelope(t, 0.01, 0.11) * 0.42;
+    const shimmer = (bell(t, 1180, 0.1) + bell(t, 1760, 0.08) * 0.6) * 0.28;
+    const hush = Math.sin(Math.PI * 2 * (420 + 240 * Math.sin(t * 18)) * t) * envelope(t, 0.03, 0.12) * 0.22;
+    return rise + shimmer + hush;
+  }));
+  buffers.set("bell", make(1.05, (t) => {
+    const toll = bell(t, 329.63, 0.42) * 0.5 + bell(t, 493.88, 0.3) * 0.2 + bell(t, 987.77, 0.18) * 0.12;
+    const strike = chirp(t, 1300, 620, 0.08) * envelope(t, 0.003, 0.03) * 0.25;
+    return toll + strike;
+  }));
+  buffers.set("levelup", make(0.95, (t) => {
     const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568.0];
+    let sum = 0;
     for (let i = 0; i < notes.length; i++) {
-      const delay = i * 0.055;
-      if (t >= delay) chime += bell(t - delay, notes[i], 0.4) * (0.32 - i * 0.025);
+      const d = i * 0.075;
+      if (t >= d) sum += bell(t - d, notes[i], 0.3) * (0.36 - i * 0.03);
     }
-    const swirl = Math.sin(Math.PI * 2 * (900 + 500 * Math.sin(t * 7)) * t) * envelope(t, 0.05, 0.32) * 0.08;
-    return boom + chime + swirl;
+    return sum;
+  }));
+  buffers.set("draft", make(0.55, (t) => bell(t, 659.25, 0.2) * 0.24 + bell(t, 987.77, 0.24) * 0.2 + bell(t, 1318.5, 0.22) * 0.12));
+  buffers.set("pickcard", make(0.36, (t) => {
+    const thump = chirp(t, 210, 110, 0.16) * envelope(t, 0.004, 0.055) * 0.5;
+    const chime = bell(t, 1046.5, 0.14) * 0.32 + bell(t, 1568.0, 0.12) * 0.2;
+    return thump + chime;
+  }));
+  buffers.set("pick", make(0.16, (t) => {
+    const a = Math.sin(Math.PI * 2 * 1320 * t) * Math.exp(-t / 0.045) * 0.34;
+    const b = Math.sin(Math.PI * 2 * 1976 * t) * Math.exp(-t / 0.032) * 0.22;
+    return a + b;
   }));
   buffers.set("lantern", make(0.46, (t) => {
     const crack = chirp(t, 300, 92, 0.25) * envelope(t, 0.003, 0.07) * 0.8;
