@@ -1417,6 +1417,14 @@ function updateAscension(s) {
   }
 }
 
+let prevInTide = false;
+function updateTideHint(s) {
+  if (uiState !== 'play' || runOver || s.act !== 1) { prevInTide = false; return; }
+  const inTide = Math.hypot(s.player.x, s.player.z) > 10.8;
+  if (inTide && !prevInTide) addFloater(s.player.x, 2.4, s.player.z, 'TIDE · −14%', '#9fe4ee', { key: 'tide', noMerge: true, size: 16, weight: 700, life: 1.5, vy: 0.8, jitter: 0.02, laneGap: 0.9 });
+  prevInTide = inTide;
+}
+
 function present(dt, dtVisual, render = true) {
   const s = snap;
   envTime += dt;
@@ -1427,6 +1435,7 @@ function present(dt, dtVisual, render = true) {
   telegraphs.update(s, envTime);
   brands.update(envTime, s);
   updateAscension(s);
+  updateTideHint(s);
   arena.update(dt, envTime);
   updateFloaters(dt * (hitstop > 0 ? 0.2 : 1));
   const aimX = s.mode === 1 ? s.player.faceX : 0, aimZ = s.mode === 1 ? s.player.faceZ : 0;
@@ -1479,7 +1488,7 @@ function drawOverlay() {
   const TAU2 = Math.PI * 2;
   // act zones: Act I tide ring (slows in the outer band), Act II ice slicks (speed the walk)
   if (uiState === 'play' && (s.act === 1 || s.act === 2)) {
-    const zone = (x, z, rad, col, dashOn, alpha) => {
+    const zone = (x, z, rad, col, dashOn, alpha, lw = 1.8) => {
       const pr = projectToScreen(x, 0.05, z); if (!pr.vis) return;
       const prx = projectToScreen(x + rad, 0.05, z), prz = projectToScreen(x, 0.05, z + rad);
       const rx = Math.hypot(prx.x - pr.x, prx.y - pr.y), ry = Math.hypot(prz.x - pr.x, prz.y - pr.y);
@@ -1493,13 +1502,23 @@ function drawOverlay() {
         g.addColorStop(1, `rgba(${col}, 0.05)`);
         octx.fillStyle = g; octx.beginPath(); octx.ellipse(pr.x, pr.y, rx, ry, 0, 0, TAU2); octx.fill();
       }
-      octx.strokeStyle = `rgba(${col}, ${dashOn ? Math.min(0.95, alpha + 0.42) : alpha})`; octx.lineWidth = dashOn ? 2.4 : 1.8; if (dashOn) { octx.setLineDash(dashOn); octx.lineDashOffset = -t * 10; }
+      octx.strokeStyle = `rgba(${col}, ${dashOn ? Math.min(0.95, alpha + 0.42) : alpha})`; octx.lineWidth = dashOn ? 2.4 : lw; if (dashOn) { octx.setLineDash(dashOn); octx.lineDashOffset = -t * 10; }
       octx.beginPath(); octx.ellipse(pr.x, pr.y, rx, ry, 0, 0, TAU2); octx.stroke();
       octx.restore();
     };
     if (s.act === 1) {
-      zone(0, 0, 10.8, '120, 220, 228', [10, 8], 0.26 + 0.05 * Math.sin(t * 1.6)); // matches TIDE_RADIUS in main.blood
-      zone(0, 0, 12.4, '120, 220, 228', null, 0.12);
+      // Act I tide band (matches TIDE_RADIUS = 10.8 in main.blood): no hard ring around the court;
+      // a soft cold wash creeps into the outermost band only as the hero nears or wades into it.
+      const heroR = Math.hypot(s.player.x, s.player.z);
+      const near = clamp((heroR - 8.9) / 1.9, 0, 1);
+      if (near > 0.01) {
+        const steps = 26;
+        for (let j = 0; j < steps; j++) {
+          const u = j / (steps - 1);
+          const pul = 1 + 0.12 * Math.sin(t * 1.8 + u * 5.0);
+          zone(0, 0, 10.8 + u * 1.5, '120, 220, 228', null, 0.06 * near * pul * (1 - u * 0.8), 3.4);
+        }
+      }
     } else {
       for (const [zx, zz] of [[-3.6, 3.4], [4.4, 2.2], [-1.2, -5.4]]) zone(zx, zz, 2.2, '176, 238, 255', [7, 6], 0.34);
     }
@@ -1528,20 +1547,27 @@ function drawOverlay() {
       const winding = h.t < 0;
       const prog = winding ? clamp(1 + h.t / 0.78, 0, 1) : 1;
       const fade = winding ? clamp(1 + h.t / 0.2, 0.45, 1) : clamp((h.life - h.t) / 0.4, 0, 1) * clamp(h.t / 0.16, 0, 1);
+      // ink pool: dark violet well, lit rim and rim-hugging rune ticks (no bright bubble fill)
       const g = octx.createRadialGradient(pr.x, pr.y, 0, pr.x, pr.y, rx);
-      g.addColorStop(0, `rgba(132, 76, 232, ${(winding ? 0.1 : 0.28) * fade})`); g.addColorStop(0.68, `rgba(96, 42, 190, ${(winding ? 0.12 : 0.26) * fade})`); g.addColorStop(1, 'rgba(60, 20, 120, 0)');
+      g.addColorStop(0, `rgba(18, 7, 38, ${(winding ? 0.34 : 0.46) * fade})`);
+      g.addColorStop(0.76, `rgba(32, 13, 66, ${(winding ? 0.4 : 0.52) * fade})`);
+      g.addColorStop(1, `rgba(78, 38, 152, ${(winding ? 0.2 : 0.3) * fade})`);
       octx.fillStyle = g; octx.beginPath(); octx.ellipse(pr.x, pr.y, rx, ry, 0, 0, TAU2); octx.fill();
-      octx.strokeStyle = `rgba(198, 154, 255, ${(winding ? 0.96 : 0.66 + 0.22 * Math.sin(t * 9 + k)) * fade})`; octx.lineWidth = winding ? 2.6 : 2;
+      octx.strokeStyle = `rgba(186, 140, 255, ${(winding ? 0.92 : 0.72 + 0.2 * Math.sin(t * 6 + k)) * fade})`; octx.lineWidth = winding ? 2.2 : 2.4;
       octx.beginPath(); octx.ellipse(pr.x, pr.y, rx, ry, 0, 0, TAU2); octx.stroke();
+      octx.strokeStyle = `rgba(150, 108, 232, ${0.5 * fade})`; octx.lineWidth = 1.3;
+      octx.beginPath(); octx.ellipse(pr.x, pr.y, rx * 0.64, ry * 0.64, 0, 0, TAU2); octx.stroke();
       if (winding) {
-        octx.strokeStyle = `rgba(255, 228, 174, ${0.92 * fade})`; octx.lineWidth = 3.2;
+        // shrinking timing ring: closes in as the well forms
+        octx.strokeStyle = `rgba(255, 228, 174, ${0.9 * fade})`; octx.lineWidth = 2.4; octx.setLineDash([10, 6]); octx.lineDashOffset = -t * 30;
         octx.beginPath(); octx.ellipse(pr.x, pr.y, Math.max(1, rx * prog), Math.max(1, ry * prog), 0, 0, TAU2); octx.stroke();
+        octx.setLineDash([]);
       }
-      octx.strokeStyle = `rgba(214, 176, 255, ${(winding ? 0.62 : 0.78) * fade})`; octx.lineWidth = 1.6;
-      const rot = t * (winding ? 1.5 : -0.95) + k;
+      octx.strokeStyle = `rgba(206, 170, 255, ${(winding ? 0.7 : 0.8) * fade})`; octx.lineWidth = 1.6;
+      const rot = t * (winding ? 1.2 : -0.8) + k;
       for (let j = 0; j < 8; j++) {
         const a = rot + (j / 8) * TAU2;
-        octx.beginPath(); octx.moveTo(pr.x + Math.cos(a) * rx * 0.52, pr.y + Math.sin(a) * ry * 0.52); octx.lineTo(pr.x + Math.cos(a) * rx * 0.86, pr.y + Math.sin(a) * ry * 0.86); octx.stroke();
+        octx.beginPath(); octx.moveTo(pr.x + Math.cos(a) * rx * 0.82, pr.y + Math.sin(a) * ry * 0.82); octx.lineTo(pr.x + Math.cos(a) * rx * 0.95, pr.y + Math.sin(a) * ry * 0.95); octx.stroke();
       }
     } else if (h.kind === 3) { // Deep ascension frost trail
       const fade = clamp((h.life - h.t) / 0.5, 0, 1) * clamp(h.t / 0.15, 0, 1);
