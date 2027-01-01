@@ -1485,7 +1485,15 @@ function drawOverlay() {
       const rx = Math.hypot(prx.x - pr.x, prx.y - pr.y), ry = Math.hypot(prz.x - pr.x, prz.y - pr.y);
       if (!(rx > 2 && ry > 2)) return;
       octx.save();
-      octx.strokeStyle = `rgba(${col}, ${alpha})`; octx.lineWidth = 1.8; if (dashOn) { octx.setLineDash(dashOn); octx.lineDashOffset = -t * 10; }
+      if (dashOn) {
+        // ice slick: glassy cold fill + bright rim so it reads on the blue-grey vault floor
+        const g = octx.createRadialGradient(pr.x, pr.y, 0, pr.x, pr.y, rx);
+        g.addColorStop(0, `rgba(${col}, ${Math.min(0.46, alpha + 0.1)})`);
+        g.addColorStop(0.74, `rgba(${col}, ${alpha * 0.72})`);
+        g.addColorStop(1, `rgba(${col}, 0.05)`);
+        octx.fillStyle = g; octx.beginPath(); octx.ellipse(pr.x, pr.y, rx, ry, 0, 0, TAU2); octx.fill();
+      }
+      octx.strokeStyle = `rgba(${col}, ${dashOn ? Math.min(0.95, alpha + 0.42) : alpha})`; octx.lineWidth = dashOn ? 2.4 : 1.8; if (dashOn) { octx.setLineDash(dashOn); octx.lineDashOffset = -t * 10; }
       octx.beginPath(); octx.ellipse(pr.x, pr.y, rx, ry, 0, 0, TAU2); octx.stroke();
       octx.restore();
     };
@@ -1493,7 +1501,7 @@ function drawOverlay() {
       zone(0, 0, 9.3, '120, 220, 228', [10, 8], 0.26 + 0.05 * Math.sin(t * 1.6));
       zone(0, 0, 12.4, '120, 220, 228', null, 0.12);
     } else {
-      for (const [zx, zz] of [[-3.6, 3.4], [4.4, 2.2], [-1.2, -5.4]]) zone(zx, zz, 2.2, '160, 228, 255', [7, 6], 0.32);
+      for (const [zx, zz] of [[-3.6, 3.4], [4.4, 2.2], [-1.2, -5.4]]) zone(zx, zz, 2.2, '176, 238, 255', [7, 6], 0.34);
     }
   }
   // ground hazards: burn patches, hex wells, frost trails (slots 0..3) and foundry vents (slots 4..7)
