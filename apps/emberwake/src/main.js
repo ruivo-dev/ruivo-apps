@@ -1498,7 +1498,7 @@ function drawOverlay() {
       octx.restore();
     };
     if (s.act === 1) {
-      zone(0, 0, 9.3, '120, 220, 228', [10, 8], 0.26 + 0.05 * Math.sin(t * 1.6));
+      zone(0, 0, 10.8, '120, 220, 228', [10, 8], 0.26 + 0.05 * Math.sin(t * 1.6)); // matches TIDE_RADIUS in main.blood
       zone(0, 0, 12.4, '120, 220, 228', null, 0.12);
     } else {
       for (const [zx, zz] of [[-3.6, 3.4], [4.4, 2.2], [-1.2, -5.4]]) zone(zx, zz, 2.2, '176, 238, 255', [7, 6], 0.34);
